@@ -1,0 +1,205 @@
+{
+  "positions": [
+    {
+      "name": "start",
+      "fen": "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1",
+      "rows": ["rnbakabnr", "         ", " c     c ", "p p p p p", "         ", "         ", "P P P P P", " C     C ", "         ", "RNBAKABNR"],
+      "reversed": false,
+      "valid": true,
+      "jiangRed": false,
+      "jiangBlack": false,
+      "shaRed": false,
+      "shaBlack": false,
+      "tacticsRed": ["a0a1", "a0a2", "a3a4", "b0a2", "b0c2", "b2a2", "b2b1", "b2b3", "b2b4", "b2b5", "b2b6", "b2b9", "b2c2", "b2d2", "b2e2", "b2f2", "b2g2", "c0a2", "c0e2", "c3c4", "d0e1", "e0e1", "e3e4", "f0e1", "g0e2", "g0i2", "g3g4", "h0g2", "h0i2", "h2c2", "h2d2", "h2e2", "h2f2", "h2g2", "h2h1", "h2h3", "h2h4", "h2h5", "h2h6", "h2h9", "h2i2", "i0i1", "i0i2", "i3i4"],
+      "tacticsBlack": ["a6a5", "a9a7", "a9a8", "b7a7", "b7b0", "b7b3", "b7b4", "b7b5", "b7b6", "b7b8", "b7c7", "b7d7", "b7e7", "b7f7", "b7g7", "b9a7", "b9c7", "c6c5", "c9a7", "c9e7", "d9e8", "e6e5", "e9e8", "f9e8", "g6g5", "g9e7", "g9i7", "h7c7", "h7d7", "h7e7", "h7f7", "h7g7", "h7h0", "h7h3", "h7h4", "h7h5", "h7h6", "h7h8", "h7i7", "h9g7", "h9i7", "i6i5", "i9i7", "i9i8"]
+    },
+    {
+      "name": "start-reversed",
+      "fen": "RNBAKABNR/9/1C5C1/P1P1P1P1P/9/9/p1p1p1p1p/1c5c1/9/rnbakabnr w - - 0 1",
+      "rows": ["rnbakabnr", "         ", " c     c ", "p p p p p", "         ", "         ", "P P P P P", " C     C ", "         ", "RNBAKABNR"],
+      "reversed": true,
+      "valid": true,
+      "jiangRed": false,
+      "jiangBlack": false,
+      "shaRed": false,
+      "shaBlack": false,
+      "tacticsRed": ["a0a1", "a0a2", "a3a4", "b0a2", "b0c2", "b2a2", "b2b1", "b2b3", "b2b4", "b2b5", "b2b6", "b2b9", "b2c2", "b2d2", "b2e2", "b2f2", "b2g2", "c0a2", "c0e2", "c3c4", "d0e1", "e0e1", "e3e4", "f0e1", "g0e2", "g0i2", "g3g4", "h0g2", "h0i2", "h2c2", "h2d2", "h2e2", "h2f2", "h2g2", "h2h1", "h2h3", "h2h4", "h2h5", "h2h6", "h2h9", "h2i2", "i0i1", "i0i2", "i3i4"],
+      "tacticsBlack": ["a6a5", "a9a7", "a9a8", "b7a7", "b7b0", "b7b3", "b7b4", "b7b5", "b7b6", "b7b8", "b7c7", "b7d7", "b7e7", "b7f7", "b7g7", "b9a7", "b9c7", "c6c5", "c9a7", "c9e7", "d9e8", "e6e5", "e9e8", "f9e8", "g6g5", "g9e7", "g9i7", "h7c7", "h7d7", "h7e7", "h7f7", "h7g7", "h7h0", "h7h3", "h7h4", "h7h5", "h7h6", "h7h8", "h7i7", "h9g7", "h9i7", "i6i5", "i9i7", "i9i8"]
+    },
+    {
+      "name": "kings-facing",
+      "fen": "4k4/9/9/9/9/9/9/9/9/4K4 w - - 0 1",
+      "rows": ["    k    ", "         ", "         ", "         ", "         ", "         ", "         ", "         ", "         ", "    K    "],
+      "reversed": false,
+      "valid": true,
+      "jiangRed": true,
+      "jiangBlack": true,
+      "shaRed": false,
+      "shaBlack": false,
+      "tacticsRed": ["e0d0", "e0e1", "e0f0"],
+      "tacticsBlack": ["e9d9", "e9e8", "e9f9"]
+    },
+    {
+      "name": "rook-check",
+      "fen": "4k4/9/9/9/9/9/9/9/4R4/4K4 w - - 0 1",
+      "rows": ["    k    ", "         ", "         ", "         ", "         ", "         ", "         ", "         ", "    R    ", "    K    "],
+      "reversed": false,
+      "valid": true,
+      "jiangRed": false,
+      "jiangBlack": true,
+      "shaRed": false,
+      "shaBlack": false,
+      "tacticsRed": ["e0d0", "e0f0", "e1a1", "e1b1", "e1c1", "e1d1", "e1e2", "e1e3", "e1e4", "e1e5", "e1e6", "e1e7", "e1e8", "e1e9", "e1f1", "e1g1", "e1h1", "e1i1"],
+      "tacticsBlack": ["e9d9", "e9e8", "e9f9"]
+    },
+    {
+      "name": "cannon-check",
+      "fen": "4k4/9/9/9/4p4/9/9/4C4/9/4K4 w - - 0 1",
+      "rows": ["    k    ", "         ", "         ", "         ", "    p    ", "         ", "         ", "    C    ", "         ", "    K    "],
+      "reversed": false,
+      "valid": true,
+      "jiangRed": false,
+      "jiangBlack": true,
+      "shaRed": false,
+      "shaBlack": false,
+      "tacticsRed": ["e0d0", "e0e1", "e0f0", "e2a2", "e2b2", "e2c2", "e2d2", "e2e1", "e2e3", "e2e4", "e2e9", "e2f2", "e2g2", "e2h2", "e2i2"],
+      "tacticsBlack": ["e5e4", "e9d9", "e9e8", "e9f9"]
+    },
+    {
+      "name": "horse-check",
+      "fen": "4k4/9/5N3/9/4P4/9/9/9/9/4K4 w - - 0 1",
+      "rows": ["    k    ", "         ", "     N   ", "         ", "    P    ", "         ", "         ", "         ", "         ", "    K    "],
+      "reversed": false,
+      "valid": true,
+      "jiangRed": false,
+      "jiangBlack": true,
+      "shaRed": false,
+      "shaBlack": false,
+      "tacticsRed": ["e0d0", "e0e1", "e0f0", "e5d5", "e5e6", "e5f5", "f7d6", "f7d8", "f7e9", "f7g5", "f7g9", "f7h6", "f7h8"],
+      "tacticsBlack": ["e9d9", "e9e8", "e9f9"]
+    },
+    {
+      "name": "pawn-check",
+      "fen": "4k4/4P4/9/9/9/9/9/9/9/4K4 w - - 0 1",
+      "rows": ["    k    ", "    P    ", "         ", "         ", "         ", "         ", "         ", "         ", "         ", "    K    "],
+      "reversed": false,
+      "valid": true,
+      "jiangRed": false,
+      "jiangBlack": true,
+      "shaRed": false,
+      "shaBlack": false,
+      "tacticsRed": ["e0d0", "e0e1", "e0f0", "e8d8", "e8e9", "e8f8"],
+      "tacticsBlack": ["e9d9", "e9e8", "e9f9"]
+    },
+    {
+      "name": "ladder-mate",
+      "fen": "R2k5/9/9/9/9/9/9/9/3R5/4K4 w - - 0 1",
+      "rows": ["R  k     ", "         ", "         ", "         ", "         ", "         ", "         ", "         ", "   R     ", "    K    "],
+      "reversed": false,
+      "valid": true,
+      "jiangRed": false,
+      "jiangBlack": true,
+      "shaRed": false,
+      "shaBlack": true,
+      "tacticsRed": ["a9a0", "a9a1", "a9a2", "a9a3", "a9a4", "a9a5", "a9a6", "a9a7", "a9a8", "a9b9", "a9c9", "a9d9", "d1a1", "d1b1", "d1c1", "d1d0", "d1d2", "d1d3", "d1d4", "d1d5", "d1d6", "d1d7", "d1d8", "d1d9", "d1e1", "d1f1", "d1g1", "d1h1", "d1i1", "e0d0", "e0e1", "e0f0"],
+      "tacticsBlack": ["d9d8", "d9e9"]
+    },
+    {
+      "name": "duplicate-rooks",
+      "fen": "r3k4/9/9/9/9/r8/9/9/9/4K4 w - - 0 1",
+      "rows": ["r   k    ", "         ", "         ", "         ", "         ", "r        ", "         ", "         ", "         ", "    K    "],
+      "reversed": false,
+      "valid": true,
+      "jiangRed": true,
+      "jiangBlack": true,
+      "shaRed": false,
+      "shaBlack": false,
+      "tacticsRed": ["e0d0", "e0e1", "e0f0"],
+      "tacticsBlack": ["a4a0", "a4a1", "a4a2", "a4a3", "a4a5", "a4a6", "a4a7", "a4a8", "a4b4", "a4c4", "a4d4", "a4e4", "a4f4", "a4g4", "a4h4", "a4i4", "a9a5", "a9a6", "a9a7", "a9a8", "a9b9", "a9c9", "a9d9", "e9d9", "e9e8", "e9f9"]
+    },
+    {
+      "name": "four-pawns",
+      "fen": "4k4/9/9/P8/P8/P8/P8/9/9/4K4 w - - 0 1",
+      "rows": ["    k    ", "         ", "         ", "P        ", "P        ", "P        ", "P        ", "         ", "         ", "    K    "],
+      "reversed": false,
+      "valid": true,
+      "jiangRed": true,
+      "jiangBlack": true,
+      "shaRed": false,
+      "shaBlack": false,
+      "tacticsRed": ["a5b5", "a6a7", "a6b6", "e0d0", "e0e1", "e0f0"],
+      "tacticsBlack": ["e9d9", "e9e8", "e9f9"]
+    },
+    {
+      "name": "midgame",
+      "fen": "r1bakabr1/9/2n3nc1/pCp1p1p1p/9/1c7/P1P1P1P1P/4C1N2/9/RNBAKABR1",
+      "rows": ["r bakabr ", "         ", "  n   nc ", "pCp p p p", "         ", " c       ", "P P P P P", "    C N  ", "         ", "RNBAKABR "],
+      "reversed": false,
+      "valid": true,
+      "jiangRed": false,
+      "jiangBlack": false,
+      "shaRed": false,
+      "shaBlack": false,
+      "tacticsRed": ["a0a1", "a0a2", "a3a4", "b0a2", "b0c2", "b6b5", "b6b7", "b6b8", "b6b9", "b6e6", "c0a2", "c3c4", "d0e1", "e0e1", "e2a2", "e2b2", "e2c2", "e2d2", "e2e1", "e2e6", "e2f2", "e3e4", "f0e1", "g0i2", "g2e1", "g2i1", "g3g4", "h0h1", "h0h2", "h0h3", "h0h4", "h0h5", "h0h6", "h0h7", "h0i0", "i3i4"],
+      "tacticsBlack": ["a6a5", "a9a7", "a9a8", "a9b9", "b4a4", "b4b1", "b4b2", "b4b3", "b4b5", "b4c4", "b4d4", "b4e4", "b4f4", "b4g4", "b4h4", "b4i4", "c6c5", "c7a8", "c7b9", "c7e8", "c9a7", "c9e7", "d9e8", "e6e5", "e9e8", "f9e8", "g6g5", "g7e8", "g9e7", "g9i7", "h7h1", "h7h2", "h7h3", "h7h4", "h7h5", "h7h6", "h7h8", "h7i7", "h9h8", "h9i9", "i6i5"]
+    }
+  ],
+  "translations": [
+    {
+      "name": "start-open",
+      "fen": "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1",
+      "moves": ["h2e2", "h9g7", "h0g2", "i9h9", "i0h0", "b9c7", "b2b6", "b7b4"],
+      "cn": ["炮二平五", "马８进７", "马二进三", "车９平８", "车一平二", "马２进３", "炮八进四", "炮２进３"],
+      "finalFen": "r1bakabr1/9/2n3nc1/pCp1p1p1p/9/1c7/P1P1P1P1P/4C1N2/9/RNBAKABR1"
+    },
+    {
+      "name": "start-pieces",
+      "fen": "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1",
+      "moves": ["b0c2", "c9e7", "d9e8", "e0e1"],
+      "cn": ["马八进七", "象３进５", "士４进５", "帅五进一"],
+      "finalFen": "rn2kabnr/4a4/1c2b2c1/p1p1p1p1p/9/9/P1P1P1P1P/1CN4C1/4K4/R1BA1ABNR"
+    },
+    {
+      "name": "start-cannons",
+      "fen": "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1",
+      "moves": ["b2b6", "h2h6"],
+      "cn": ["炮八进四", "炮二进四"],
+      "finalFen": "rnbakabnr/9/1c5c1/pCp1p1pCp/9/9/P1P1P1P1P/9/9/RNBAKABNR"
+    },
+    {
+      "name": "duplicate-rooks",
+      "fen": "r3k4/9/9/9/9/r8/9/9/9/4K4 w - - 0 1",
+      "moves": ["a4a5", "a9a8"],
+      "cn": ["前车退１", "后车进１"],
+      "finalFen": "4k4/r8/9/9/r8/9/9/9/9/4K4"
+    },
+    {
+      "name": "three-pawns",
+      "fen": "4k4/9/9/9/P8/P8/P8/9/9/4K4 w - - 0 1",
+      "moves": ["a3a4", "a4a5", "a5a6"],
+      "cn": ["后兵进一", "后兵进一", "兵九进一"],
+      "finalFen": "4k4/9/9/P8/9/9/9/9/9/4K4"
+    },
+    {
+      "name": "three-pawns-side",
+      "fen": "4k4/9/9/9/P8/P8/P8/9/9/4K4 w - - 0 1",
+      "moves": ["a4b4"],
+      "cn": ["中兵平八"],
+      "finalFen": "4k4/9/9/9/P8/1P7/P8/9/9/4K4"
+    },
+    {
+      "name": "four-pawns",
+      "fen": "4k4/9/9/P8/P8/P8/P8/9/9/4K4 w - - 0 1",
+      "moves": ["a3a4"],
+      "cn": ["四兵进一"],
+      "finalFen": "4k4/9/9/P8/P8/P8/9/9/9/4K4"
+    },
+    {
+      "name": "black-pawn",
+      "fen": "4k4/9/9/9/9/4p4/9/9/9/4K4 w - - 0 1",
+      "moves": ["e4e3"],
+      "cn": ["卒５进１"],
+      "finalFen": "4k4/9/9/9/9/9/4p4/9/9/4K4"
+    }
+  ]
+}

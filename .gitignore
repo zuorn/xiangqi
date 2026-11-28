@@ -1,0 +1,13 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/schemas/
+*.local
+.DS_Store
+src/
+dist/
+.github/
+tools/
+LICENSE
+MANUAL.md
+pom.xml
