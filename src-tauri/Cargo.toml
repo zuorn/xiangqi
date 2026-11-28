@@ -19,3 +19,4 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 xq-core = { path = "../crates/xq-core" }
 xq-engine = { path = "../crates/xq-engine" }
+xq-formats = { path = "../crates/xq-formats" }
