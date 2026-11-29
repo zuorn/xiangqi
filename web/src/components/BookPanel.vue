@@ -101,7 +101,7 @@ async function removeBook(path: string) {
 
 async function playHit(hit: BookHit) {
   if (game.gameOver) return;
-  if (game.engineSide === game.turn) return;
+  if (game.enginePlays(game.turn)) return;
   await game.playEngineMove(hit.mv);
 }
 </script>

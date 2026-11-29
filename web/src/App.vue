@@ -4,7 +4,9 @@ import BookPanel from "./components/BookPanel.vue";
 import ChessBoardCanvas from "./components/ChessBoardCanvas.vue";
 import EnginePanel from "./components/EnginePanel.vue";
 import ManualPanel from "./components/ManualPanel.vue";
+import NavBar from "./components/NavBar.vue";
 import ScoreChart from "./components/ScoreChart.vue";
+import ToolBar from "./components/ToolBar.vue";
 import { useGameStore } from "./stores/game";
 import { useEngineStore } from "./stores/engine";
 import { useManualStore } from "./stores/manual";
@@ -16,11 +18,6 @@ const manual = useManualStore();
 onMounted(() => {
   void game.load();
 });
-
-function restart() {
-  manual.close();
-  void game.restart();
-}
 </script>
 
 <template>
@@ -30,18 +27,21 @@ function restart() {
       <span class="status" :class="{ alert: game.message === '将军！' || game.gameOver }">
         {{ game.error || game.message }}
       </span>
-      <button class="restart" type="button" @click="restart()">重新开始</button>
     </header>
+    <ToolBar />
     <div class="game-body">
-      <section class="board-area">
-        <ChessBoardCanvas
-          v-if="game.ready"
-          :rows="game.rows"
-          :selected="game.selected"
-          :last-step="game.lastStep"
-          :tips="engine.tips"
-          @cell-click="game.clickCell"
-        />
+      <section class="board-col">
+        <div class="board-area">
+          <ChessBoardCanvas
+            v-if="game.ready"
+            :rows="game.rows"
+            :selected="game.selected"
+            :last-step="game.lastStep"
+            :tips="engine.tips"
+            @cell-click="game.clickCell"
+          />
+        </div>
+        <NavBar />
       </section>
       <aside class="side-area">
         <EnginePanel />

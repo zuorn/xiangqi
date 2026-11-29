@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { open, save } from "@tauri-apps/plugin-dialog";
 import { useGameStore } from "../stores/game";
 import { useManualStore } from "../stores/manual";
 
@@ -86,41 +85,6 @@ watch(
 
 watch(() => manual.cursor, () => void nextTick(scrollCurrent));
 watch(() => manual.record.length, () => void nextTick(scrollCurrent));
-
-async function openFile() {
-  try {
-    const path = await open({
-      multiple: false,
-      directory: false,
-      title: "打开棋谱",
-      filters: [{ name: "PGN 棋谱", extensions: ["pgn"] }]
-    });
-    if (typeof path === "string" && path) {
-      await manual.openFile(path);
-    }
-  } catch (e) {
-    manual.error = String(e);
-  }
-}
-
-async function saveGame(asNew: boolean) {
-  try {
-    const path =
-      !asNew && game.savedPath
-        ? game.savedPath
-        : await save({
-            title: "保存棋谱",
-            defaultPath: "对局.pgn",
-            filters: [{ name: "PGN 棋谱", extensions: ["pgn"] }]
-          });
-    if (typeof path === "string" && path) {
-      const target = /\.pgn$/i.test(path) ? path : `${path}.pgn`;
-      await manual.saveTo(target);
-    }
-  } catch (e) {
-    manual.error = String(e);
-  }
-}
 </script>
 
 <template>
@@ -130,14 +94,6 @@ async function saveGame(asNew: boolean) {
       <span v-if="manual.open" class="file-name" :title="manual.path">
         {{ manual.fileName }}
       </span>
-      <button
-        class="mini"
-        type="button"
-        :disabled="manual.loading"
-        @click="openFile"
-      >
-        {{ manual.loading ? "打开中…" : "打开…" }}
-      </button>
       <button v-if="manual.open" class="mini" type="button" @click="manual.close()">
         关闭
       </button>
@@ -147,43 +103,6 @@ async function saveGame(asNew: boolean) {
       <p v-if="manual.name || manual.metaLine" class="manual-meta">
         {{ manual.name }}<span v-if="manual.name && manual.metaLine"> · </span>{{ manual.metaLine }}
       </p>
-      <div class="controls">
-        <button
-          class="mini"
-          type="button"
-          :disabled="manual.cursor <= -1"
-          @click="manual.first()"
-        >
-          首
-        </button>
-        <button
-          class="mini"
-          type="button"
-          :disabled="manual.cursor <= -1"
-          @click="manual.prev()"
-        >
-          上
-        </button>
-        <button
-          class="mini"
-          type="button"
-          :disabled="manual.cursor >= manual.nodes.length - 1"
-          @click="manual.next()"
-        >
-          下
-        </button>
-        <button
-          class="mini"
-          type="button"
-          :disabled="manual.cursor >= manual.nodes.length - 1"
-          @click="manual.last()"
-        >
-          末
-        </button>
-        <span class="step-count">
-          {{ manual.cursor + 1 }}/{{ manual.nodes.length }}
-        </span>
-      </div>
     </template>
     <div v-else class="record-row">
       <span class="record-label">当前对局</span>
@@ -191,22 +110,6 @@ async function saveGame(asNew: boolean) {
       <span class="record-state" :class="{ dirty: game.dirty }">
         {{ recordState }}
       </span>
-      <button
-        class="mini"
-        type="button"
-        :disabled="!game.history.length || manual.saving"
-        @click="saveGame(false)"
-      >
-        保存
-      </button>
-      <button
-        class="mini"
-        type="button"
-        :disabled="!game.history.length || manual.saving"
-        @click="saveGame(true)"
-      >
-        另存为
-      </button>
     </div>
 
     <div ref="listEl" class="move-list">
@@ -248,7 +151,7 @@ async function saveGame(asNew: boolean) {
     </div>
 
     <p v-if="manual.error" class="panel-error">{{ manual.error }}</p>
-    <p v-else-if="manual.open" class="panel-hint">点击着法或使用按钮回放；回放为只读浏览。</p>
+    <p v-else-if="manual.open" class="panel-hint">点击着法或用棋盘下方按钮回放；回放为只读浏览。</p>
     <p v-else-if="manual.notice" class="panel-hint">{{ manual.notice }}</p>
   </section>
 </template>
@@ -333,7 +236,6 @@ async function saveGame(asNew: boolean) {
 }
 
 .record-state {
-  margin-right: auto;
   padding: 1px 7px;
   border-radius: 999px;
   background: #232427;
@@ -343,19 +245,6 @@ async function saveGame(asNew: boolean) {
 
 .record-state.dirty {
   color: #e0a33a;
-}
-
-.controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.step-count {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--fg-dim);
-  font-variant-numeric: tabular-nums;
 }
 
 .move-list {

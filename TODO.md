@@ -67,6 +67,11 @@
   - 回放与当前对局统一为「行号 | 红方 | 黑方」两列网格，顶部「开始」行；红方着法红色加粗，当前步描边高亮（对局取最后一步）
   - 新增 Tauri `manual_annotate`（复用 `build_linear` 主链中文记谱）为对局历史生成逐步记谱；`historyVersion` 驱动刷新，回放浏览期间不刷新
   - 验收：`cargo test --workspace` 94 项（93 通过 + 1 忽略）；`npm run build` 绿；`npm run tauri dev` 启动无运行时错误；真实窗口布局留待人工核对
+- [x] M4b3 界面重构：工具栏 / 导航条 / 引擎双侧 2026-11-29
+  - 顶部 `tool-buttons-container tool-buttons-container--labels` 工具栏：新局、导入、保存/另存为、引擎执红/执黑、分析、立即出着（图标+文字、激活/禁用态）；侧栏与棋谱面板中的同类按钮移除
+  - 棋盘下方导航条：局面标签（当前对局步数 / 第 X / Y 步）与首/上/下/末按钮，打开棋谱后可用
+  - 引擎由单一 `engineSide` 改为 `engineRed` / `engineBlack` 双开关，可同时开启（单引擎自对弈）；窗口默认高度 860 → 960、最小 900
+  - 验收：`cargo test --workspace` 94 项（93 通过 + 1 忽略）；`npm run build` 绿；`npm run tauri dev` 启动无运行时错误；内置浏览器 + IPC 桩核对工具栏/导航条/双侧同时激活；真实引擎自对弈与完整窗口布局留待人工核对
 - [ ] M4b2b 备注编辑、分支树、自动保存（时间戳备份）
 - [ ] XQF、CBR、TXQ 读写
 - 验收：Java 版样本全部可读；保存文件用 Java 版可读回
@@ -85,6 +90,6 @@
 
 ## 当前状态
 
-已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a、M4b1、M4b2a（含两列着法表补充）。
+已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a、M4b1、M4b2a（含两列着法表补充）、M4b3。
 进行中：无。
-下一步：M4b1/M4b2a/M3a 真实窗口人工核对（夹具见 `crates/xq-formats/tests/fixtures/`）；M4b2b 备注编辑/分支/自动保存与 XQF/CBR/TXQ 待开；PGN 库/云库按需再开。
+下一步：M4b1/M4b2a/M4b3/M3a 真实窗口人工核对（夹具见 `crates/xq-formats/tests/fixtures/`）；M4b2b 备注编辑/分支/自动保存与 XQF/CBR/TXQ 待开；PGN 库/云库按需再开。

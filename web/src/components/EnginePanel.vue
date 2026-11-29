@@ -27,25 +27,6 @@ onMounted(() => {
   void engine.init();
 });
 
-async function toggleAnalyze() {
-  if (engine.analyzing) {
-    await engine.stop();
-    return;
-  }
-  await engine.start(game.fen, game.history, {
-    ply: game.history.length,
-    redToMove: game.redGo
-  });
-}
-
-async function toggleSide(side: "red" | "black") {
-  await game.setEngineSide(side);
-}
-
-async function moveNow() {
-  await engine.moveNow();
-}
-
 async function addEngine() {
   try {
     const path = await open({
@@ -67,7 +48,7 @@ async function addEngine() {
 async function onSelect(e: Event) {
   const name = (e.target as HTMLSelectElement).value;
   if (!name) return;
-  const wasAnalyzing = engine.analyzing && !game.engineSide;
+  const wasAnalyzing = engine.analyzing && !game.autoPlaying;
   await engine.select(name);
   if (wasAnalyzing) {
     await engine.start(game.fen, game.history, {
@@ -75,12 +56,12 @@ async function onSelect(e: Event) {
       redToMove: game.redGo
     });
   }
-  if (game.engineSide) game.maybeTriggerEngineMove();
+  if (game.autoPlaying) game.maybeTriggerEngineMove();
 }
 
 async function onMultipv(e: Event) {
   const n = Number((e.target as HTMLSelectElement).value);
-  const wasAnalyzing = engine.analyzing && !game.engineSide;
+  const wasAnalyzing = engine.analyzing && !game.autoPlaying;
   await engine.setMultipv(n);
   if (wasAnalyzing) {
     await engine.start(game.fen, game.history, {
@@ -88,7 +69,7 @@ async function onMultipv(e: Event) {
       redToMove: game.redGo
     });
   }
-  if (game.engineSide) game.maybeTriggerEngineMove();
+  if (game.autoPlaying) game.maybeTriggerEngineMove();
 }
 
 async function removeEngine() {
@@ -96,7 +77,7 @@ async function removeEngine() {
   await engine.removeSelected();
   if (!engine.selected) {
     await game.stopAutoPlay();
-  } else if (game.engineSide) {
+  } else if (game.autoPlaying) {
     game.maybeTriggerEngineMove();
   }
 }
@@ -137,35 +118,6 @@ function timeText(ms: number | null): string {
       <button class="mini" type="button" :disabled="!engine.selected" @click="removeEngine">删除</button>
     </div>
 
-    <div class="engine-row play-row">
-      <button
-        class="mini side"
-        type="button"
-        :class="{ active: game.engineSide === 'red' }"
-        :disabled="!game.ready || !engine.selected"
-        @click="toggleSide('red')"
-      >
-        引擎执红
-      </button>
-      <button
-        class="mini side"
-        type="button"
-        :class="{ active: game.engineSide === 'black' }"
-        :disabled="!game.ready || !engine.selected"
-        @click="toggleSide('black')"
-      >
-        引擎执黑
-      </button>
-      <button
-        class="mini"
-        type="button"
-        :disabled="!engine.awaitingMove"
-        @click="moveNow"
-      >
-        立即走子
-      </button>
-    </div>
-
     <div class="engine-row think-row">
       <label class="think">
         思考
@@ -180,18 +132,6 @@ function timeText(ms: number | null): string {
         <input v-model.number="engine.playValue" type="number" min="1" />
         <span>{{ thinkUnit }}</span>
       </label>
-    </div>
-
-    <div class="engine-row">
-      <button
-        class="analyze"
-        type="button"
-        :class="{ active: engine.analyzing }"
-        :disabled="busy || !game.ready || !!game.engineSide"
-        @click="toggleAnalyze"
-      >
-        {{ engine.analyzing ? "停止分析" : "开始分析" }}
-      </button>
       <label v-if="engine.selectedConfig?.options.MultiPV !== undefined" class="multipv">
         路数
         <select :value="String(engine.multipv)" @change="onMultipv">
@@ -215,7 +155,7 @@ function timeText(ms: number | null): string {
         <div class="pv">{{ line.cn || line.pv.join(" ") || "—" }}</div>
       </article>
       <p v-if="!engine.lines.length" class="panel-hint">
-        {{ engine.engines.length ? "点击「开始分析」查看引擎意见" : "尚未添加引擎" }}
+        {{ engine.engines.length ? "在顶部工具栏开始分析或让引擎执子" : "尚未添加引擎" }}
       </p>
     </div>
   </section>
@@ -253,6 +193,10 @@ function timeText(ms: number | null): string {
   align-items: center;
 }
 
+.think-row {
+  flex-wrap: wrap;
+}
+
 .engine-select {
   flex: 1;
   min-width: 0;
@@ -277,12 +221,6 @@ function timeText(ms: number | null): string {
 .mini:disabled {
   opacity: 0.45;
   cursor: default;
-}
-
-.side.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
 }
 
 .think {
@@ -314,27 +252,6 @@ function timeText(ms: number | null): string {
 
 .think-value input {
   width: 80px;
-}
-
-.analyze {
-  flex: 1;
-  padding: 6px 10px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--fg);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.analyze.active {
-  background: var(--accent);
-  color: #fff;
-}
-
-.analyze:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 .multipv {

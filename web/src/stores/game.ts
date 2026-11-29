@@ -33,7 +33,8 @@ export interface SessionSnapshot {
   startFen: string;
   savedPath: string | null;
   savedMoves: number;
-  engineSide: Side | null;
+  engineRed: boolean;
+  engineBlack: boolean;
 }
 
 function moveString(from: CellPoint, to: CellPoint): string {
@@ -57,7 +58,8 @@ export const useGameStore = defineStore("game", {
     message: "",
     gameOver: false,
     ready: false,
-    engineSide: null as Side | null,
+    engineRed: false,
+    engineBlack: false,
     replayMode: false,
     startFen: "",
     savedPath: null as string | null,
@@ -68,6 +70,12 @@ export const useGameStore = defineStore("game", {
   getters: {
     turn(state): Side {
       return state.redGo ? "red" : "black";
+    },
+    autoPlaying(state): boolean {
+      return state.engineRed || state.engineBlack;
+    },
+    enginePlays(state) {
+      return (side: Side) => (side === "red" ? state.engineRed : state.engineBlack);
     },
     dirty(state): boolean {
       return state.history.length !== state.savedMoves;
@@ -100,7 +108,7 @@ export const useGameStore = defineStore("game", {
         setEngineMoveHandler((mv) => void this.onEngineBestMove(mv));
         setEngineScoreHandler((ply, score) => this.setScore(ply, score));
         const engine = useEngineStore();
-        if (this.engineSide) {
+        if (this.autoPlaying) {
           this.maybeTriggerEngineMove();
         } else if (engine.analyzing) {
           void engine.start(this.fen, this.history, {
@@ -122,7 +130,8 @@ export const useGameStore = defineStore("game", {
         const engine = useEngineStore();
         const wasAnalyzing = engine.analyzing;
         await engine.stop();
-        this.engineSide = null;
+        this.engineRed = false;
+        this.engineBlack = false;
         this.replayMode = true;
         this.fen = state.fen;
         this.rows = state.rows;
@@ -173,7 +182,8 @@ export const useGameStore = defineStore("game", {
         startFen: this.startFen,
         savedPath: this.savedPath,
         savedMoves: this.savedMoves,
-        engineSide: this.engineSide
+        engineRed: this.engineRed,
+        engineBlack: this.engineBlack
       };
     },
     restoreSession(snap: SessionSnapshot) {
@@ -190,13 +200,14 @@ export const useGameStore = defineStore("game", {
       this.startFen = snap.startFen;
       this.savedPath = snap.savedPath;
       this.savedMoves = snap.savedMoves;
-      this.engineSide = snap.engineSide;
+      this.engineRed = snap.engineRed;
+      this.engineBlack = snap.engineBlack;
       this.error = "";
       this.historyVersion++;
       const engine = useEngineStore();
       engine.clearLines();
-      if (this.engineSide) {
-        if (this.engineSide === this.turn) {
+      if (this.autoPlaying) {
+        if (this.enginePlays(this.turn)) {
           this.maybeTriggerEngineMove();
         } else {
           void engine.stop();
@@ -217,7 +228,7 @@ export const useGameStore = defineStore("game", {
     },
     clickCell(x: number, y: number) {
       if (!this.ready || this.gameOver || this.replayMode) return;
-      if (this.engineSide === this.turn) return;
+      if (this.enginePlays(this.turn)) return;
       const ch = this.pieceAt(x, y);
       const sel = this.selected;
       if (sel) {
@@ -251,13 +262,14 @@ export const useGameStore = defineStore("game", {
         const engine = useEngineStore();
         if (result.mate) {
           this.gameOver = true;
-          this.engineSide = null;
+          this.engineRed = false;
+          this.engineBlack = false;
           this.message = this.redGo ? "黑方胜" : "红方胜";
           void engine.stop();
         } else {
           this.message = result.check ? "将军！" : this.redGo ? "红方走棋" : "黑方走棋";
-          if (this.engineSide) {
-            if (this.engineSide === this.turn) {
+          if (this.autoPlaying) {
+            if (this.enginePlays(this.turn)) {
               this.maybeTriggerEngineMove();
             } else {
               engine.clearLines();
@@ -275,30 +287,37 @@ export const useGameStore = defineStore("game", {
         }
       }
     },
-    async setEngineSide(side: Side) {
+    async toggleEngineSide(side: Side) {
       if (this.replayMode) {
         this.message = "回放中，退出回放后可对弈";
         return;
       }
-      if (this.engineSide === side) {
-        await this.stopAutoPlay();
-        return;
+      if (side === "red") {
+        this.engineRed = !this.engineRed;
+      } else {
+        this.engineBlack = !this.engineBlack;
       }
-      this.engineSide = side;
-      await useEngineStore().stop();
-      this.maybeTriggerEngineMove();
+      if (this.gameOver) return;
+      const engine = useEngineStore();
+      if (this.enginePlays(this.turn)) {
+        if (!engine.awaitingMove) this.maybeTriggerEngineMove();
+      } else {
+        await engine.stop();
+        this.message = this.redGo ? "红方走棋" : "黑方走棋";
+      }
     },
     async stopAutoPlay() {
-      if (!this.engineSide) return;
-      this.engineSide = null;
+      if (!this.autoPlaying) return;
+      this.engineRed = false;
+      this.engineBlack = false;
       await useEngineStore().stop();
       if (!this.gameOver) {
         this.message = this.redGo ? "红方走棋" : "黑方走棋";
       }
     },
     maybeTriggerEngineMove() {
-      if (!this.ready || this.gameOver || !this.engineSide) return;
-      if (this.engineSide !== this.turn) return;
+      if (!this.ready || this.gameOver || !this.autoPlaying) return;
+      if (!this.enginePlays(this.turn)) return;
       this.message = "引擎思考中…";
       void useEngineStore().move(this.fen, this.history, {
         ply: this.history.length,
@@ -317,8 +336,8 @@ export const useGameStore = defineStore("game", {
       await this.play(parsed.from, parsed.to);
     },
     async onEngineBestMove(mv: string | null) {
-      if (!mv || this.gameOver || !this.engineSide) return;
-      if (this.engineSide !== this.turn) return;
+      if (!mv || this.gameOver || !this.autoPlaying) return;
+      if (!this.enginePlays(this.turn)) return;
       const parsed = parseEngineMove(mv);
       if (!parsed) return;
       await this.play(parsed.from, parsed.to);
