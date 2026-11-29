@@ -91,6 +91,22 @@ pub fn manual_save(fen: String, moves: Vec<String>, path: String) -> Result<usiz
     Ok(moves.len())
 }
 
+/// 为对局历史生成逐步中文记谱，供棋谱面板显示。
+#[tauri::command]
+pub fn manual_annotate(fen: String, moves: Vec<String>) -> Result<Vec<String>, String> {
+    if moves.is_empty() {
+        return Ok(Vec::new());
+    }
+    let cm = build_linear(&fen, &moves)?;
+    let mut out = Vec::with_capacity(moves.len());
+    let mut cur = &cm.head;
+    while let Some(child) = cur.children.get(cur.next) {
+        out.push(child.cn.clone().unwrap_or_default());
+        cur = child;
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,5 +185,27 @@ mod tests {
         assert_eq!(view.nodes[0].cn.as_deref(), Some("炮二平五"));
         assert_eq!(view.nodes[1].mv, "h9g7");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn annotate_returns_chinese_notation_per_move() {
+        let cn = manual_annotate(INIT_FEN.into(), vec!["h2e2".into(), "h9g7".into()]).unwrap();
+        assert_eq!(cn, ["炮二平五", "马８进７"]);
+    }
+
+    #[test]
+    fn annotate_handles_black_to_move_and_empty_history() {
+        let fen = "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C4/9/RNBAKABNR b - - 0 1";
+        let cn = manual_annotate(fen.into(), vec!["h9g7".into()]).unwrap();
+        assert_eq!(cn, ["马８进７"]);
+        assert!(manual_annotate(String::new(), vec![]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn annotate_rejects_illegal_move() {
+        assert_eq!(
+            manual_annotate(INIT_FEN.into(), vec!["b0b1".into()]).unwrap_err(),
+            "illegal"
+        );
     }
 }

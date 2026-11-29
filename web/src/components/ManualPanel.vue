@@ -4,6 +4,19 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { useGameStore } from "../stores/game";
 import { useManualStore } from "../stores/manual";
 
+interface MoveCell {
+  text: string;
+  remark: string | null;
+  index: number | null;
+  current: boolean;
+}
+
+interface MoveRow {
+  no: number;
+  red: MoveCell | null;
+  black: MoveCell | null;
+}
+
 const manual = useManualStore();
 const game = useGameStore();
 const listEl = ref<HTMLElement | null>(null);
@@ -13,23 +26,66 @@ const recordState = computed(() => {
   return game.dirty ? "未保存" : "已保存";
 });
 
-watch(
-  () => game.history.length,
-  () => {
-    manual.notice = "";
+function toRows(
+  items: { text: string; remark?: string | null }[],
+  currentIndex: number,
+  jumpable: boolean
+): MoveRow[] {
+  const cell = (k: number): MoveCell | null => {
+    const item = items[k];
+    if (!item) return null;
+    return {
+      text: item.text,
+      remark: item.remark ?? null,
+      index: jumpable ? k : null,
+      current: k === currentIndex
+    };
+  };
+  const rows: MoveRow[] = [];
+  for (let i = 0; i < items.length; i += 2) {
+    rows.push({ no: i / 2 + 1, red: cell(i), black: cell(i + 1) });
   }
+  return rows;
+}
+
+const rows = computed<MoveRow[]>(() =>
+  manual.open
+    ? toRows(
+        manual.nodes.map((n) => ({ text: n.cn || n.mv, remark: n.remark })),
+        manual.cursor,
+        true
+      )
+    : toRows(
+        manual.record.map((cn) => ({ text: cn })),
+        manual.record.length - 1,
+        false
+      )
 );
 
+const startCurrent = computed(() => manual.open && manual.cursor === -1);
+
+function jumpTo(cell: MoveCell | null) {
+  if (!cell || cell.index === null) return;
+  void manual.jump(cell.index);
+}
+
+function scrollCurrent() {
+  listEl.value
+    ?.querySelector<HTMLElement>(".current")
+    ?.scrollIntoView({ block: "nearest" });
+}
+
 watch(
-  () => manual.cursor,
+  () => game.historyVersion,
   () => {
-    void nextTick(() => {
-      listEl.value
-        ?.querySelector<HTMLElement>(".move-row.current")
-        ?.scrollIntoView({ block: "nearest" });
-    });
-  }
+    manual.notice = "";
+    void manual.refreshRecord();
+  },
+  { immediate: true }
 );
+
+watch(() => manual.cursor, () => void nextTick(scrollCurrent));
+watch(() => manual.record.length, () => void nextTick(scrollCurrent));
 
 async function openFile() {
   try {
@@ -45,10 +101,6 @@ async function openFile() {
   } catch (e) {
     manual.error = String(e);
   }
-}
-
-function stepNo(id: number): string {
-  return id % 2 === 1 ? `${(id + 1) / 2}.` : "";
 }
 
 async function saveGame(asNew: boolean) {
@@ -132,59 +184,72 @@ async function saveGame(asNew: boolean) {
           {{ manual.cursor + 1 }}/{{ manual.nodes.length }}
         </span>
       </div>
-      <div ref="listEl" class="move-list">
-        <button
-          class="move-row"
-          :class="{ current: manual.cursor === -1 }"
-          type="button"
-          @click="manual.jump(-1)"
-        >
-          <span class="move-no"></span>
-          <span class="move-cn">开始局面</span>
-        </button>
-        <button
-          v-for="(node, i) in manual.nodes"
-          :key="node.id"
-          class="move-row"
-          :class="{ current: manual.cursor === i }"
-          type="button"
-          @click="manual.jump(i)"
-        >
-          <span class="move-no">{{ stepNo(node.id) }}</span>
-          <span class="move-cn">{{ node.cn || node.mv }}</span>
-          <span v-if="node.remark" class="move-remark">{{ node.remark }}</span>
-        </button>
-      </div>
-      <p v-if="manual.error" class="panel-error">{{ manual.error }}</p>
-      <p v-else class="panel-hint">点击着法或使用按钮回放；回放为只读浏览。</p>
     </template>
-    <template v-else>
-      <div class="record-row">
-        <span class="record-label">当前对局</span>
-        <span class="record-count">{{ game.history.length }} 步</span>
-        <span class="record-state" :class="{ dirty: game.dirty }">
-          {{ recordState }}
-        </span>
+    <div v-else class="record-row">
+      <span class="record-label">当前对局</span>
+      <span class="record-count">{{ game.history.length }} 步</span>
+      <span class="record-state" :class="{ dirty: game.dirty }">
+        {{ recordState }}
+      </span>
+      <button
+        class="mini"
+        type="button"
+        :disabled="!game.history.length || manual.saving"
+        @click="saveGame(false)"
+      >
+        保存
+      </button>
+      <button
+        class="mini"
+        type="button"
+        :disabled="!game.history.length || manual.saving"
+        @click="saveGame(true)"
+      >
+        另存为
+      </button>
+    </div>
+
+    <div ref="listEl" class="move-list">
+      <button
+        class="start-row"
+        :class="{ current: startCurrent, jumpable: manual.open }"
+        type="button"
+        @click="manual.jump(-1)"
+      >
+        <span class="start-line"></span>
+        <span class="start-text">开始</span>
+        <span class="start-line"></span>
+      </button>
+      <div v-for="row in rows" :key="row.no" class="move-row">
+        <span class="move-no">{{ row.no }}.</span>
         <button
-          class="mini"
+          v-if="row.red"
+          class="move-cell red"
+          :class="{ current: row.red.current, jumpable: manual.open }"
           type="button"
-          :disabled="!game.history.length || manual.saving"
-          @click="saveGame(false)"
+          @click="jumpTo(row.red)"
         >
-          保存
+          <span class="move-text">{{ row.red.text }}</span>
+          <span v-if="row.red.remark" class="move-remark">{{ row.red.remark }}</span>
         </button>
+        <span v-else class="move-cell"></span>
         <button
-          class="mini"
+          v-if="row.black"
+          class="move-cell"
+          :class="{ current: row.black.current, jumpable: manual.open }"
           type="button"
-          :disabled="!game.history.length || manual.saving"
-          @click="saveGame(true)"
+          @click="jumpTo(row.black)"
         >
-          另存为
+          <span class="move-text">{{ row.black.text }}</span>
+          <span v-if="row.black.remark" class="move-remark">{{ row.black.remark }}</span>
         </button>
+        <span v-else class="move-cell"></span>
       </div>
-      <p v-if="manual.error" class="panel-error">{{ manual.error }}</p>
-      <p v-else-if="manual.notice" class="panel-hint">{{ manual.notice }}</p>
-    </template>
+    </div>
+
+    <p v-if="manual.error" class="panel-error">{{ manual.error }}</p>
+    <p v-else-if="manual.open" class="panel-hint">点击着法或使用按钮回放；回放为只读浏览。</p>
+    <p v-else-if="manual.notice" class="panel-hint">{{ manual.notice }}</p>
   </section>
 </template>
 
@@ -271,7 +336,7 @@ async function saveGame(asNew: boolean) {
   margin-right: auto;
   padding: 1px 7px;
   border-radius: 999px;
-  background: #2b2d31;
+  background: #232427;
   color: var(--fg-dim);
   font-size: 11px;
 }
@@ -299,52 +364,107 @@ async function saveGame(asNew: boolean) {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   padding-right: 2px;
 }
 
-.move-row {
+.manual-panel:not(.expanded) .move-list {
+  max-height: 168px;
+}
+
+.start-row {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
   flex: none;
-  padding: 3px 8px;
+  padding: 2px 0;
   border: none;
-  border-left: 3px solid transparent;
-  border-radius: 5px;
-  background: #232427;
-  color: var(--fg);
-  font-size: 13px;
-  text-align: left;
+  background: none;
+  color: var(--fg-dim);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  cursor: default;
+}
+
+.start-row.jumpable {
   cursor: pointer;
 }
 
-.move-row:hover {
-  border-left-color: #55585e;
+.start-row.jumpable:hover .start-text {
+  color: var(--fg);
 }
 
-.move-row.current {
-  border-left-color: var(--accent);
-  background: #2b2d31;
+.start-row.current .start-text {
+  color: var(--accent);
+}
+
+.start-line {
+  flex: 1;
+  height: 1px;
+  background: #3a3d43;
+}
+
+.move-row {
+  display: grid;
+  grid-template-columns: 26px 1fr 1fr;
+  gap: 2px 4px;
+  align-items: center;
+  flex: none;
 }
 
 .move-no {
-  width: 26px;
-  flex: none;
   color: var(--fg-dim);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
-.move-cn {
-  flex: none;
+.move-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: default;
+}
+
+.move-cell.jumpable {
+  cursor: pointer;
+}
+
+.move-cell.jumpable:hover {
+  background: #232427;
+}
+
+.move-cell.current {
+  border-color: var(--accent);
+  background: #34373c;
+}
+
+.move-cell.red .move-text {
+  color: #e0604a;
+}
+
+.move-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .move-remark {
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
+  font-weight: 400;
   color: var(--fg-dim);
 }
 

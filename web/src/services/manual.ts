@@ -25,5 +25,7 @@ export const manualIpc = {
   position: (fen: string, moves: string[]) =>
     invoke<GameState>("manual_position", { fen, moves }),
   save: (fen: string, moves: string[], path: string) =>
-    invoke<number>("manual_save", { fen, moves, path })
+    invoke<number>("manual_save", { fen, moves, path }),
+  annotate: (fen: string, moves: string[]) =>
+    invoke<string[]>("manual_annotate", { fen, moves })
 };

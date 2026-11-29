@@ -63,6 +63,10 @@
   - 侧栏「棋谱」当前对局行：步数、未保存/已保存、保存/另存为（自动补 `.pgn` 扩展名）；重新开始重置记录
   - 浏览棋谱时快照原对局（局面、历史、比分、引擎执子），关闭后恢复；浏览期间不记录当前对局
   - 验收：`cargo test --workspace` 91 项（90 通过 + 1 忽略）；`npm run build` 绿；`npm run tauri dev` 启动无运行时错误；真实窗口保存/读回待人工核对
+- [x] M4b2a 补充：棋谱两列着法表 2026-11-29
+  - 回放与当前对局统一为「行号 | 红方 | 黑方」两列网格，顶部「开始」行；红方着法红色加粗，当前步描边高亮（对局取最后一步）
+  - 新增 Tauri `manual_annotate`（复用 `build_linear` 主链中文记谱）为对局历史生成逐步记谱；`historyVersion` 驱动刷新，回放浏览期间不刷新
+  - 验收：`cargo test --workspace` 94 项（93 通过 + 1 忽略）；`npm run build` 绿；`npm run tauri dev` 启动无运行时错误；真实窗口布局留待人工核对
 - [ ] M4b2b 备注编辑、分支树、自动保存（时间戳备份）
 - [ ] XQF、CBR、TXQ 读写
 - 验收：Java 版样本全部可读；保存文件用 Java 版可读回
@@ -81,6 +85,6 @@
 
 ## 当前状态
 
-已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a、M4b1、M4b2a。
+已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a、M4b1、M4b2a（含两列着法表补充）。
 进行中：无。
 下一步：M4b1/M4b2a/M3a 真实窗口人工核对（夹具见 `crates/xq-formats/tests/fixtures/`）；M4b2b 备注编辑/分支/自动保存与 XQF/CBR/TXQ 待开；PGN 库/云库按需再开。

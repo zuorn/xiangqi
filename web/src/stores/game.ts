@@ -62,6 +62,7 @@ export const useGameStore = defineStore("game", {
     startFen: "",
     savedPath: null as string | null,
     savedMoves: 0,
+    historyVersion: 0,
     error: ""
   }),
   getters: {
@@ -92,6 +93,7 @@ export const useGameStore = defineStore("game", {
         this.startFen = state.fen;
         this.savedPath = null;
         this.savedMoves = 0;
+        this.historyVersion++;
         this.error = "";
         this.ready = true;
         this.message = state.redGo ? "红方走棋" : "黑方走棋";
@@ -127,6 +129,7 @@ export const useGameStore = defineStore("game", {
         this.redGo = state.redGo;
         this.history = [...moves];
         this.scores = new Array(moves.length + 1).fill(null);
+        this.historyVersion++;
         this.selected = null;
         const parsed = moves.length
           ? parseEngineMove(moves[moves.length - 1])
@@ -189,6 +192,7 @@ export const useGameStore = defineStore("game", {
       this.savedMoves = snap.savedMoves;
       this.engineSide = snap.engineSide;
       this.error = "";
+      this.historyVersion++;
       const engine = useEngineStore();
       engine.clearLines();
       if (this.engineSide) {
@@ -240,6 +244,7 @@ export const useGameStore = defineStore("game", {
         this.rows = result.rows;
         this.history.push(mv);
         this.scores.push(null);
+        this.historyVersion++;
         this.redGo = result.redGo;
         this.lastStep = { from, to };
         this.selected = null;

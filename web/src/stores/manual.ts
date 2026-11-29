@@ -41,6 +41,8 @@ export const useManualStore = defineStore("manual", {
     fen: "",
     nodes: [] as ManualNode[],
     cursor: -1,
+    record: [] as string[],
+    recordSeq: 0,
     live: null as SessionSnapshot | null,
     saving: false,
     notice: "",
@@ -60,6 +62,21 @@ export const useManualStore = defineStore("manual", {
     }
   },
   actions: {
+    async refreshRecord() {
+      const game = useGameStore();
+      if (game.replayMode) return;
+      const seq = ++this.recordSeq;
+      if (!game.history.length) {
+        this.record = [];
+        return;
+      }
+      try {
+        const cn = await manualIpc.annotate(game.startFen, game.history);
+        if (seq === this.recordSeq) this.record = cn;
+      } catch {
+        if (seq === this.recordSeq) this.record = [];
+      }
+    },
     async openFile(path: string) {
       if (!inTauri()) {
         this.error = "请在 Tauri 桌面环境中运行";

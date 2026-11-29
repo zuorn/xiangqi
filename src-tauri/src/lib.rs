@@ -47,7 +47,8 @@ pub fn run() {
             books::book_query,
             manual::manual_open,
             manual::manual_position,
-            manual::manual_save
+            manual::manual_save,
+            manual::manual_annotate
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
