@@ -187,7 +187,7 @@ export const useLinkStore = defineStore("link", {
       try {
         this.reverse = p.reverse;
         game.flipped = p.reverse;
-        await engine.stop();
+        await engine.stop(false);
         if (this.mode === "watch") {
           game.engineRed = false;
           game.engineBlack = false;
@@ -224,7 +224,7 @@ export const useLinkStore = defineStore("link", {
       const engine = useEngineStore();
       this.applying = true;
       try {
-        await engine.stop();
+        await engine.stop(false);
         if (this.mode === "watch") {
           game.engineRed = false;
           game.engineBlack = false;

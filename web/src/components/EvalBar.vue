@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
 import { useNavStore } from "../stores/nav";
 
 const game = useGameStore();
 const nav = useNavStore();
+const engine = useEngineStore();
 
-// 与局势图、棋谱共用当前步：scores 下标 0 为初始局面，第 k 步对应下标 k
+// 与局势图、棋谱共用当前步：scores 下标 0 为初始局面，第 k 步对应下标 k。
+// 停止引擎后用最后一次评分兜底，避免评估条瞬间回到初始 50/50。
 const score = computed(() => {
   const index = Math.max(0, Math.min(game.scores.length - 1, nav.cursor + 1));
-  return game.scores[index] ?? null;
+  const current = game.scores[index] ?? null;
+  if (current != null) return current;
+  if (!engine.analyzing && nav.atEnd) return engine.lastScore;
+  return null;
 });
 
 // xiangqiai.com eval-vbar 逻辑：chess.com 风格压缩映射

@@ -120,6 +120,8 @@ export const useGameStore = defineStore("game", {
         setEngineMoveHandler((mv) => void this.onEngineBestMove(mv));
         setEngineScoreHandler((ply, score) => this.setScore(ply, score));
         const engine = useEngineStore();
+        engine.clearLines();
+        engine.clearEvaluation();
         if (this.autoPlaying) {
           this.maybeTriggerEngineMove();
         } else if (engine.analyzing) {
@@ -141,7 +143,7 @@ export const useGameStore = defineStore("game", {
         const state = await manualIpc.position(fen, moves);
         const engine = useEngineStore();
         const wasAnalyzing = engine.analyzing;
-        await engine.stop();
+        await engine.stop(false);
         this.engineRed = false;
         this.engineBlack = false;
         this.oneShotSide = null;
@@ -224,7 +226,7 @@ export const useGameStore = defineStore("game", {
         if (this.enginePlays(this.turn)) {
           this.maybeTriggerEngineMove();
         } else {
-          void engine.stop();
+          void engine.stop(false);
         }
       } else if (engine.analyzing) {
         void engine.start(this.fen, this.history, {
@@ -322,7 +324,7 @@ export const useGameStore = defineStore("game", {
       if (!toggled) return false;
       try {
         const result = await ipc.playMove(toggled, moveString(from, to));
-        await useEngineStore().stop();
+        await useEngineStore().stop(false);
         this.engineRed = false;
         this.engineBlack = false;
         await this.load(result.fen);

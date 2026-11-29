@@ -71,6 +71,8 @@ export const useEngineStore = defineStore("engine", {
     selected: null as string | null,
     lines: [] as EngineLine[],
     tips: [] as BoardTip[],
+    // 最后一次引擎评分，停止分析后仍保留，用于评估条不回到初始 50/50。
+    lastScore: null as number | null,
     analyzing: false,
     awaitingMove: false,
     playModel: "time" as ThinkModel,
@@ -170,6 +172,7 @@ export const useEngineStore = defineStore("engine", {
       this.searchRedToMove = ctx?.redToMove ?? true;
       this.lines = [];
       this.tips = [];
+      this.lastScore = null;
       try {
         await engineIpc.analyze(fen, moves);
       } catch (e) {
@@ -193,6 +196,7 @@ export const useEngineStore = defineStore("engine", {
       this.searchRedToMove = ctx?.redToMove ?? true;
       this.lines = [];
       this.tips = [];
+      this.lastScore = null;
       try {
         await engineIpc.analyze(fen, moves, this.playModel, value);
       } catch (e) {
@@ -209,28 +213,37 @@ export const useEngineStore = defineStore("engine", {
         // 引擎可能已退出
       }
     },
-    async stop() {
-      this.stopLocal();
+    // 用户主动停止引擎时默认保留最后一批分析输出与评分；
+    // 载入新局面/回放等内部切换可传 false 清空。
+    async stop(preserveOutput = true) {
+      this.stopLocal(preserveOutput);
       try {
         await engineIpc.stop();
       } catch {
         // 引擎可能已退出
       }
     },
-    stopLocal() {
+    stopLocal(preserveOutput = false) {
       this.analyzing = false;
       this.awaitingMove = false;
-      this.lines = [];
-      this.tips = [];
+      if (!preserveOutput) {
+        this.lines = [];
+        this.tips = [];
+        this.lastScore = null;
+      }
     },
     clearLines() {
       this.lines = [];
       this.tips = [];
     },
+    clearEvaluation() {
+      this.lastScore = null;
+    },
     onPositionChanged(fen: string, moves: string[], ctx?: SearchContext) {
       const wasAnalyzing = this.analyzing;
       this.lines = [];
       this.tips = [];
+      this.lastScore = null;
       if (wasAnalyzing) {
         void this.start(fen, moves, ctx);
       }
@@ -256,7 +269,10 @@ export const useEngineStore = defineStore("engine", {
       } else if (info.scoreCp != null) {
         score = this.searchRedToMove ? info.scoreCp : -info.scoreCp;
       }
-      if (score != null) scoreHandler?.(this.searchPly, score);
+      if (score != null) {
+        this.lastScore = score;
+        scoreHandler?.(this.searchPly, score);
+      }
     }
   }
 });
