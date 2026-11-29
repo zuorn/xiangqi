@@ -1,62 +1,113 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { useManualStore } from "../stores/manual";
+import { onBeforeUnmount } from "vue";
+import { useNavStore } from "../stores/nav";
 
-const manual = useManualStore();
+const nav = useNavStore();
 
-const atStart = computed(() => !manual.open || manual.cursor <= -1);
-const atEnd = computed(
-  () => !manual.open || manual.cursor >= manual.nodes.length - 1
-);
+let holdTimer: number | null = null;
+let holdRepeat: number | null = null;
+let holdFired = false;
+
+function holdStart(action: () => void) {
+  holdFired = false;
+  holdTimer = window.setTimeout(() => {
+    holdFired = true;
+    action();
+    holdRepeat = window.setInterval(action, 180);
+  }, 350);
+}
+
+function holdEnd() {
+  if (holdTimer != null) window.clearTimeout(holdTimer);
+  if (holdRepeat != null) window.clearInterval(holdRepeat);
+  holdTimer = null;
+  holdRepeat = null;
+}
+
+function clickOrHold(action: () => void) {
+  if (holdFired) {
+    holdFired = false;
+    return;
+  }
+  action();
+}
+
+onBeforeUnmount(() => {
+  nav.stopPlay();
+  holdEnd();
+});
 </script>
 
 <template>
   <div class="nav-bar">
     <div class="nav-buttons">
       <button
-        class="nav-btn"
+        class="nav-btn nav-btn--start"
         type="button"
         title="回到开始"
-        :disabled="atStart"
-        @click="manual.first()"
+        :disabled="nav.atStart"
+        @click="clickOrHold(nav.first)"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M6 5v14" />
-          <path d="M18 5l-8 7 8 7z" />
+        <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
+          <path d="M200.49,199.51a12,12,0,0,1-17,17l-80-80a12,12,0,0,1,0-17l80-80a12,12,0,0,1,17,17L129,128ZM72,36A12,12,0,0,0,60,48V208a12,12,0,0,0,24,0V48A12,12,0,0,0,72,36Z" />
         </svg>
       </button>
       <button
-        class="nav-btn"
+        class="nav-btn nav-btn--prev"
         type="button"
-        title="上一步"
-        :disabled="atStart"
-        @click="manual.prev()"
+        title="上一步（长按连续）"
+        :disabled="nav.atStart"
+        @pointerdown="holdStart(goPrev)"
+        @pointerup="holdEnd"
+        @pointerleave="holdEnd"
+        @click="clickOrHold(goPrev)"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M15 5l-8 7 8 7z" />
+        <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
+          <path d="M168.49,199.51a12,12,0,0,1-17,17l-80-80a12,12,0,0,1,0-17l80-80a12,12,0,0,1,17,17L97,128Z" />
         </svg>
       </button>
       <button
-        class="nav-btn"
+        class="nav-btn nav-btn--play"
         type="button"
-        title="下一步"
-        :disabled="atEnd"
-        @click="manual.next()"
+        role="button"
+        :title="`自动播放棋谱 · 右键改每步播放时间（当前 ${nav.interval}ms）`"
+        aria-label="自动播放棋谱"
+        :aria-pressed="nav.playing"
+        :class="{ active: nav.playing }"
+        :disabled="nav.total === 0"
+        @click="nav.togglePlay"
+        @contextmenu.prevent="nav.cycleSpeed"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M9 5l8 7-8 7z" />
+        <svg v-if="!nav.playing" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
+          <path d="M240,128a15.74,15.74,0,0,1-7.6,13.51L88.32,229.65a16,16,0,0,1-16.2.3A15.86,15.86,0,0,1,64,216.13V39.87a15.86,15.86,0,0,1,8.12-13.82,16,16,0,0,1,16.2.3L232.4,114.49A15.74,15.74,0,0,1,240,128Z" />
+        </svg>
+        <svg v-else viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
+          <path d="M208,32H184a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8h24a8,8,0,0,0,8-8V40a8,8,0,0,0-8-8ZM80,32H56a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H80a8,8,0,0,0,8-8V40a8,8,0,0,0-8-8Z" />
         </svg>
       </button>
       <button
-        class="nav-btn"
+        class="nav-btn nav-btn--next"
+        type="button"
+        title="下一步（长按连续）"
+        :disabled="nav.atEnd"
+        @pointerdown="holdStart(goNext)"
+        @pointerup="holdEnd"
+        @pointerleave="holdEnd"
+        @click="clickOrHold(goNext)"
+      >
+        <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
+          <path d="M184.49,136.49l-80,80a12,12,0,0,1-17-17L159,128,87.51,56.49a12,12,0,1,1,17-17l80,80A12,12,0,0,1,184.49,136.49Z" />
+        </svg>
+      </button>
+      <button
+        class="nav-btn nav-btn--end"
         type="button"
         title="跳到最后"
-        :disabled="atEnd"
-        @click="manual.last()"
+        :disabled="nav.atEnd"
+        @click="clickOrHold(goLast)"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M18 5v14" />
-          <path d="M6 5l8 7-8 7z" />
+        <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
+          <path d="M152.49,119.51a12,12,0,0,1,0,17l-80,80a12,12,0,0,1-17-17L127,128,55.51,56.49a12,12,0,0,1,17-17ZM184,36a12,12,0,0,0-12,12V208a12,12,0,0,0,24,0V48a12,12,0,0,0-12-12Z" />
         </svg>
       </button>
     </div>
@@ -82,10 +133,11 @@ const atEnd = computed(
   display: flex;
   align-items: center;
   justify-content: space-evenly;
+  gap: 6px;
 }
 
 .nav-btn {
-  width: 36px;
+  width: 40px;
   height: 26px;
   display: flex;
   align-items: center;
@@ -102,18 +154,20 @@ const atEnd = computed(
   border-color: var(--accent);
 }
 
+.nav-btn.active:not(:disabled) {
+  border-color: #3aa6c9;
+  background: rgba(58, 166, 201, 0.16);
+  color: #6cc8e4;
+}
+
 .nav-btn:disabled {
   opacity: 0.4;
   cursor: default;
 }
 
 .nav-btn svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
 }
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
 import LinkPanel from "./LinkPanel.vue";
 import { ipc } from "../services/ipc";
@@ -15,7 +15,56 @@ const link = useLinkStore();
 const manual = useManualStore();
 const recognizing = ref(false);
 const showLinkSettings = ref(false);
+const saveMenuOpen = ref(false);
 const soundOn = ref(isSoundEnabled());
+const toolbarRef = ref<HTMLElement | null>(null);
+const compact = ref(false);
+let toolbarObserver: ResizeObserver | null = null;
+
+function closeSaveMenu() {
+  saveMenuOpen.value = false;
+}
+
+// 以「完整文字」状态逐个测量按钮实际宽度：放不下则切换到纯图标模式
+function measureToolbar() {
+  const el = toolbarRef.value;
+  if (!el) return;
+  el.classList.add("measuring");
+  const style = getComputedStyle(el);
+  const gap = Number.parseFloat(style.columnGap) || 0;
+  const items = Array.from(el.children).filter(
+    (child) => !child.classList.contains("tool-save-menu")
+  ) as HTMLElement[];
+  const needed = items.reduce(
+    (sum, child) => sum + child.getBoundingClientRect().width,
+    0
+  ) + gap * Math.max(0, items.length - 1);
+  const available =
+    el.clientWidth -
+    (Number.parseFloat(style.paddingLeft) || 0) -
+    (Number.parseFloat(style.paddingRight) || 0);
+  el.classList.remove("measuring");
+  compact.value = needed > available + 1;
+}
+
+function scheduleMeasure() {
+  requestAnimationFrame(measureToolbar);
+}
+
+onMounted(() => {
+  window.addEventListener("click", closeSaveMenu);
+  window.addEventListener("resize", scheduleMeasure);
+  if (toolbarRef.value) {
+    toolbarObserver = new ResizeObserver(scheduleMeasure);
+    toolbarObserver.observe(toolbarRef.value);
+  }
+  scheduleMeasure();
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("click", closeSaveMenu);
+  window.removeEventListener("resize", scheduleMeasure);
+  toolbarObserver?.disconnect();
+});
 
 function toggleSound() {
   soundOn.value = !soundOn.value;
@@ -35,6 +84,14 @@ const canSave = computed(
 );
 const sideDisabled = computed(
   () => !game.ready || !engine.selected || manual.open || link.running
+);
+const canPlayNow = computed(
+  () =>
+    game.ready &&
+    !game.gameOver &&
+    !game.replayMode &&
+    !manual.open &&
+    !link.running
 );
 
 async function stopLink() {
@@ -94,7 +151,8 @@ async function importBoardImage() {
   }
 }
 
-async function saveGame(asNew: boolean) {  try {
+async function saveGame(asNew: boolean) {
+  try {
     const path =
       !asNew && game.savedPath
         ? game.savedPath
@@ -122,110 +180,167 @@ async function toggleAnalyze() {
     redToMove: game.redGo
   });
 }
+
+async function playNow() {
+  if (!canPlayNow.value) return;
+  // 启动引擎只走一步；思考中再次点击则立即取当前最佳着法
+  await game.playOneMove();
+}
 </script>
 
 <template>
-  <div class="tool-buttons-container tool-buttons-container--labels">
-    <button class="tool-btn-outer" type="button" @click="restart">
+  <div
+    ref="toolbarRef"
+    class="tool-buttons-container tool-buttons-container--labels"
+    :class="{ compact }"
+  >
+    <button
+      class="tool-btn-outer"
+      type="button"
+      title="新建棋谱"
+      @click="restart"
+    >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 5v14M5 12h14" />
+        <path d="M6 3h8l4 4v14H6z" />
+        <path d="M14 3v4h4" />
+        <path d="M12 10v6M9 13h6" />
       </svg>
       <span class="tool-btn-label">新局</span>
     </button>
+
     <button
       class="tool-btn-outer"
       type="button"
+      title="导入棋谱"
       :disabled="manual.loading"
       @click="importPgn"
     >
-      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 4v10M8 10l4 4 4-4" />
-        <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+      <svg class="tool-btn-icon tool-btn-icon--import" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="5" y="4" width="14" height="16" rx="1.5" />
+        <path d="M9 4V3.2a3 3 0 0 1 6 0V4" />
+        <rect x="8" y="4" width="8" height="3.5" rx="0.6" />
+        <path d="M8.5 12h7M8.5 16h7" />
       </svg>
       <span class="tool-btn-label">{{ manual.loading ? "打开中" : "导入" }}</span>
     </button>
+
+    <div class="tool-save-group" @click.stop>
+      <button
+        class="tool-btn-outer"
+        type="button"
+        title="保存棋谱"
+        :disabled="!canSave"
+        @click="saveGame(false)"
+      >
+        <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 3h11l3 3v15H5z" />
+          <path d="M8 3v5h7V3" />
+          <rect x="8" y="14" width="8" height="6" />
+        </svg>
+        <span class="tool-btn-label">保存</span>
+      </button>
+      <button
+        class="tool-save-more"
+        type="button"
+        title="保存选项"
+        :disabled="!canSave"
+        @click="saveMenuOpen = !saveMenuOpen"
+      >
+        <svg class="tool-btn-chevron" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="m2 4 4 4 4-4" />
+        </svg>
+      </button>
+      <div v-if="saveMenuOpen" class="tool-save-menu">
+        <button type="button" @click.stop="saveGame(false); closeSaveMenu()">
+          保存棋谱
+        </button>
+        <button type="button" @click.stop="saveGame(true); closeSaveMenu()">
+          另存为…
+        </button>
+      </div>
+    </div>
+
+    <span class="tool-btn-divider" aria-hidden="true">|</span>
+
     <button
-      class="tool-btn-outer"
+      class="tool-btn-outer tool-btn-red"
       type="button"
-      :disabled="!canSave"
-      @click="saveGame(false)"
-    >
-      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M5 3h11l3 3v15H5z" />
-        <path d="M8 3v5h7V3" />
-        <path d="M8 14h8v7H8z" />
-      </svg>
-      <span class="tool-btn-label">保存</span>
-    </button>
-    <button
-      class="tool-btn-outer"
-      type="button"
-      :disabled="!canSave"
-      @click="saveGame(true)"
-    >
-      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M5 3h11l3 3v8M5 3v18h7" />
-        <path d="M8 3v5h7V3" />
-        <path d="M18 14v7M14.5 17.5h7" />
-      </svg>
-      <span class="tool-btn-label">另存为</span>
-    </button>
-    <span class="tool-btn-divider"></span>
-    <button
-      class="tool-btn-outer"
-      type="button"
+      title="引擎执红"
       :class="{ active: game.engineRed }"
       :disabled="sideDisabled"
       @click="game.toggleEngineSide('red')"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="8" />
-        <circle cx="12" cy="12" r="3" />
+        <rect x="4" y="5" width="16" height="11" rx="1.5" />
+        <path d="M12 16v3M8 19h8" />
       </svg>
-      <span class="tool-btn-label">引擎执红</span>
+      <span class="tool-btn-label">执红</span>
     </button>
+
     <button
       class="tool-btn-outer"
       type="button"
+      title="引擎执黑"
       :class="{ active: game.engineBlack }"
       :disabled="sideDisabled"
       @click="game.toggleEngineSide('black')"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="8" />
-        <circle cx="12" cy="12" r="3" />
+        <rect x="4" y="5" width="16" height="11" rx="1.5" />
+        <path d="M12 16v3M8 19h8" />
       </svg>
-      <span class="tool-btn-label">引擎执黑</span>
+      <span class="tool-btn-label">执黑</span>
     </button>
-    <span class="tool-btn-divider"></span>
+
+    <span class="tool-btn-divider" aria-hidden="true">|</span>
+
     <button
       class="tool-btn-outer"
       type="button"
+      title="局面分析"
       :class="{ active: engine.analyzing }"
       :disabled="!game.ready || game.autoPlaying || link.running"
       @click="toggleAnalyze"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 19V5M4 19h16" />
-        <path d="M8 15l4-5 3 3 5-7" />
+        <circle cx="10.5" cy="10.5" r="5.5" />
+        <path d="M14.5 14.5 20 20" />
       </svg>
       <span class="tool-btn-label">分析</span>
     </button>
+
     <button
       class="tool-btn-outer"
       type="button"
-      :disabled="!engine.awaitingMove"
-      @click="engine.moveNow()"
+      title="立即出着（未开启引擎时自动让当前行棋方由引擎执子）"
+      :disabled="!canPlayNow"
+      @click="playNow"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M8 5l11 7-11 7z" />
+        <path d="M13 2 5 13h6l-1 9 9-12h-6z" />
       </svg>
-      <span class="tool-btn-label">立即出着</span>
+      <span class="tool-btn-label">出着</span>
     </button>
-    <span class="tool-btn-divider"></span>
+
+    <button
+      class="tool-btn-outer tool-btn-placeholder"
+      type="button"
+      title="换着（暂未实现）"
+      aria-disabled="true"
+    >
+      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="8" />
+        <path d="M6.5 6.5l11 11" />
+      </svg>
+      <span class="tool-btn-label">换着</span>
+    </button>
+
+    <span class="tool-btn-divider" aria-hidden="true">|</span>
+
     <button
       class="tool-btn-outer"
       type="button"
+      title="图片识局"
       :disabled="recognizing || manual.loading"
       @click="importBoardImage"
     >
@@ -236,24 +351,28 @@ async function toggleAnalyze() {
       </svg>
       <span class="tool-btn-label">{{ recognizing ? "识别中" : "识局" }}</span>
     </button>
+
     <button
       class="tool-btn-outer"
       type="button"
+      title="翻转棋盘"
       :class="{ active: game.flipped }"
       :disabled="!game.ready"
-      title="翻转棋盘"
       @click="game.toggleFlip()"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M20 9a8 8 0 0 0-14-4M4 5v4h4" />
-        <path d="M4 15a8 8 0 0 0 14 4M20 19v-4h-4" />
+        <path d="M4 20 11 5v15z" />
+        <path d="M20 20 13 5v15z" />
       </svg>
       <span class="tool-btn-label">翻转</span>
     </button>
-    <span class="tool-btn-divider"></span>
+
+    <span class="tool-btn-divider" aria-hidden="true">|</span>
+
     <button
       class="tool-btn-outer"
       type="button"
+      :class="{ 'mode-auto': link.mode === 'auto' }"
       :title="`连线模式：${linkModeLabel}（点击切换）`"
       @click="toggleLinkMode"
     >
@@ -263,6 +382,7 @@ async function toggleAnalyze() {
       </svg>
       <span class="tool-btn-label">{{ linkModeLabel }}</span>
     </button>
+
     <button
       class="tool-btn-outer"
       type="button"
@@ -277,9 +397,11 @@ async function toggleAnalyze() {
       </svg>
       <span class="tool-btn-label">{{ link.running ? "停止" : "连线" }}</span>
     </button>
+
     <button
       class="tool-btn-outer"
       type="button"
+      title="连线设置"
       @click="showLinkSettings = true"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -287,8 +409,11 @@ async function toggleAnalyze() {
         <circle cx="16" cy="7" r="2" />
         <circle cx="8" cy="17" r="2" />
       </svg>
-      <span class="tool-btn-label">连线设置</span>
+      <span class="tool-btn-label">设置</span>
     </button>
+
+    <span class="tool-btn-divider" aria-hidden="true">|</span>
+
     <button
       class="tool-btn-outer"
       type="button"
@@ -309,27 +434,30 @@ async function toggleAnalyze() {
 <style scoped>
 .tool-buttons-container {
   width: 100%;
-  height: 54px;
+  min-height: 46px;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 5px 10px;
+  column-gap: 8px;
+  padding: 4px 8px;
   border-radius: 8px;
   background: var(--bg-panel);
   border: 1px solid #3a3d43;
 }
 
 .tool-btn-outer {
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
+  flex: none;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  width: 64px;
-  height: 42px;
+  gap: 7px;
+  height: 36px;
+  padding: 0 7px;
+  white-space: nowrap;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 5px;
   background: none;
   color: var(--fg);
   font: inherit;
@@ -343,7 +471,6 @@ async function toggleAnalyze() {
 .tool-btn-outer.active {
   border-color: var(--accent);
   background: rgba(200, 64, 47, 0.15);
-  color: #fff;
 }
 
 .tool-btn-outer:disabled {
@@ -355,18 +482,70 @@ async function toggleAnalyze() {
   background: none;
 }
 
+.tool-btn-outer.tool-btn-red,
+.tool-btn-outer.tool-btn-red:hover,
+.tool-btn-outer.tool-btn-red.active,
+.tool-btn-outer.tool-btn-red:disabled {
+  color: #e34234;
+}
+
+.tool-btn-outer.tool-btn-red.active {
+  border-color: #e34234;
+  background: rgba(227, 66, 52, 0.16);
+}
+
+/* 连线模式为「自动走棋」时用蓝色状态，和执红/连线中的红色区分 */
+.tool-btn-outer.mode-auto,
+.tool-btn-outer.mode-auto:hover {
+  border-color: #3aa6c9;
+  background: rgba(58, 166, 201, 0.16);
+  color: #6cc8e4;
+}
+
+.tool-btn-outer.mode-auto .tool-btn-label,
+.tool-btn-outer.mode-auto:hover .tool-btn-label {
+  color: #6cc8e4;
+}
+
+.tool-btn-placeholder {
+  cursor: default;
+}
+
+.tool-btn-placeholder:hover {
+  background: none;
+}
+
+.tool-btn-divider {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 34px;
+  color: #5a5d63;
+  font-size: 13px;
+  user-select: none;
+}
+
 .tool-btn-icon {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
+  flex: none;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.8;
+  stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
+.tool-btn-icon--import {
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.85;
+}
+
 .tool-btn-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--fg-dim);
   white-space: nowrap;
 }
@@ -376,10 +555,120 @@ async function toggleAnalyze() {
   color: var(--fg);
 }
 
-.tool-btn-divider {
-  width: 1px;
-  height: 28px;
-  margin: 0 4px;
-  background: #3a3d43;
+.tool-btn-outer.tool-btn-red .tool-btn-label,
+.tool-btn-outer.tool-btn-red:hover .tool-btn-label,
+.tool-btn-outer.tool-btn-red.active .tool-btn-label {
+  color: #e34234;
+}
+
+.tool-save-group {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.tool-save-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--fg-dim);
+  cursor: pointer;
+}
+
+.tool-save-more:hover:not(:disabled) {
+  color: var(--fg);
+}
+
+.tool-save-more:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tool-btn-chevron {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tool-save-menu {
+  position: absolute;
+  top: 38px;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 112px;
+  padding: 4px;
+  border: 1px solid #3a3d43;
+  border-radius: 6px;
+  background: var(--bg-panel);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.tool-save-menu button {
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tool-save-menu button:hover {
+  background: #232427;
+}
+
+/* 宽度不足：只保留图标，仍用 title 显示名称 */
+.tool-buttons-container.compact .tool-btn-outer {
+  width: 36px;
+  min-width: 36px;
+  padding: 0;
+  gap: 0;
+}
+
+.tool-buttons-container.compact .tool-btn-label {
+  display: none;
+}
+
+.tool-buttons-container.compact .tool-btn-divider {
+  width: 10px;
+}
+
+.tool-buttons-container.compact .tool-save-more {
+  width: 14px;
+}
+
+/* 测量时临时按完整文字布局，判断是否需要切换紧凑模式 */
+.tool-buttons-container.measuring .tool-btn-outer {
+  width: auto !important;
+  min-width: 0 !important;
+  padding: 0 7px !important;
+  gap: 7px !important;
+}
+
+.tool-buttons-container.measuring .tool-btn-label {
+  display: inline !important;
+}
+
+.tool-buttons-container.measuring .tool-btn-divider {
+  width: 14px !important;
+}
+
+.tool-buttons-container.measuring .tool-save-more {
+  width: 16px !important;
 }
 </style>

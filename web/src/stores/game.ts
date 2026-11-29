@@ -69,6 +69,7 @@ export const useGameStore = defineStore("game", {
     ready: false,
     engineRed: false,
     engineBlack: false,
+    oneShotSide: null as Side | null,
     flipped: false,
     replayMode: false,
     startFen: "",
@@ -109,6 +110,7 @@ export const useGameStore = defineStore("game", {
         this.gameOver = false;
         this.replayMode = false;
         this.startFen = state.fen;
+        this.oneShotSide = null;
         this.savedPath = null;
         this.savedMoves = 0;
         this.historyVersion++;
@@ -142,6 +144,7 @@ export const useGameStore = defineStore("game", {
         await engine.stop();
         this.engineRed = false;
         this.engineBlack = false;
+        this.oneShotSide = null;
         this.replayMode = true;
         this.fen = state.fen;
         this.rows = state.rows;
@@ -210,9 +213,10 @@ export const useGameStore = defineStore("game", {
       this.startFen = snap.startFen;
       this.savedPath = snap.savedPath;
       this.savedMoves = snap.savedMoves;
-      this.engineRed = snap.engineRed;
-      this.engineBlack = snap.engineBlack;
-      this.error = "";
+        this.engineRed = snap.engineRed;
+        this.engineBlack = snap.engineBlack;
+        this.oneShotSide = null;
+        this.error = "";
       this.historyVersion++;
       const engine = useEngineStore();
       engine.clearLines();
@@ -349,8 +353,31 @@ export const useGameStore = defineStore("game", {
         this.message = this.redGo ? "红方走棋" : "黑方走棋";
       }
     },
+    // 「出着」专用：直接启动引擎走一步，不改动执红/执黑的持久配置。
+    async playOneMove() {
+      if (!this.ready || this.gameOver || this.replayMode) return;
+      const engine = useEngineStore();
+      // 引擎正在思考时点击：立即取当前最佳着法（仍然只走一步）
+      if (engine.awaitingMove) {
+        await engine.moveNow();
+        return;
+      }
+      const side = this.turn;
+      this.oneShotSide = side;
+      this.message = "引擎思考中…";
+      void engine.move(this.fen, this.history, {
+        ply: this.history.length,
+        redToMove: this.redGo
+      }).then(() => {
+        // 启动失败时清理一次性标记，避免影响后续引擎着法
+        if (!engine.awaitingMove && this.oneShotSide === side) {
+          this.oneShotSide = null;
+        }
+      });
+    },
     async stopAutoPlay() {
       if (!this.autoPlaying) return;
+      this.oneShotSide = null;
       this.engineRed = false;
       this.engineBlack = false;
       await useEngineStore().stop();
@@ -379,10 +406,13 @@ export const useGameStore = defineStore("game", {
       await this.play(parsed.from, parsed.to);
     },
     async onEngineBestMove(mv: string | null) {
-      if (!mv || this.gameOver || !this.autoPlaying) return;
-      if (!this.enginePlays(this.turn)) return;
+      if (!mv || this.gameOver) return;
+      const oneShot = this.oneShotSide === this.turn;
+      // 一次性出着不依赖执红/执黑开关，单独放行
+      if (!oneShot && (!this.autoPlaying || !this.enginePlays(this.turn))) return;
       const parsed = parseEngineMove(mv);
       if (!parsed) return;
+      if (oneShot) this.oneShotSide = null;
       await this.play(parsed.from, parsed.to);
     }
   }
