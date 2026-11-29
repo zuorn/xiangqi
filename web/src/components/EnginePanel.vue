@@ -120,19 +120,7 @@ function timeText(ms: number | null): string {
       </button>
     </header>
 
-    <div class="engine-row">
-      <select class="engine-select" :value="engine.selected ?? ''" @change="onSelect">
-        <option value="" disabled>选择引擎</option>
-        <option v-for="cfg in engineOptions" :key="cfg.name" :value="cfg.name">
-          {{ cfg.name }}
-        </option>
-      </select>
-      <button class="mini" type="button" :disabled="busy" @click="addEngine">添加</button>
-      <button class="mini" type="button" :disabled="!engine.selected" @click="removeEngine">删除</button>
-    </div>
-
     <p v-if="engine.error" class="panel-error">{{ engine.error }}</p>
-    <p v-if="busy" class="panel-hint">正在探测引擎…</p>
 
     <div v-if="showSettings" class="modal-mask" @click.self="showSettings = false">
       <div class="modal-card">
@@ -140,6 +128,28 @@ function timeText(ms: number | null): string {
           <h3 class="modal-title">引擎设置</h3>
           <button class="mini" type="button" @click="showSettings = false">关闭</button>
         </header>
+        <div class="engine-row">
+          <select class="engine-select" :value="engine.selected ?? ''" @change="onSelect">
+            <option value="" disabled>选择引擎</option>
+            <option v-for="cfg in engineOptions" :key="cfg.name" :value="cfg.name">
+              {{ cfg.name }}
+            </option>
+          </select>
+        </div>
+        <div class="engine-row">
+          <button class="mini" type="button" :disabled="busy" @click="addEngine">
+            添加引擎
+          </button>
+          <button
+            class="mini"
+            type="button"
+            :disabled="!engine.selected || busy"
+            @click="removeEngine"
+          >
+            删除引擎
+          </button>
+        </div>
+        <p v-if="busy" class="panel-hint">正在探测引擎…</p>
         <div class="engine-row think-row">
           <label class="think">
             思考
@@ -150,8 +160,13 @@ function timeText(ms: number | null): string {
               <option value="infinite">无限思考</option>
             </select>
           </label>
-          <label v-if="engine.playModel !== 'infinite'" class="think-value">
-            <input v-model.number="engine.playValue" type="number" min="1" />
+          <label class="think-value">
+            <input
+              v-model.number="engine.playValue"
+              type="number"
+              min="1"
+              :disabled="engine.playModel === 'infinite'"
+            />
             <span>{{ thinkUnit }}</span>
           </label>
         </div>
@@ -178,7 +193,13 @@ function timeText(ms: number | null): string {
         <div class="pv">{{ line.cn || line.pv.join(" ") || "—" }}</div>
       </article>
       <p v-if="!engine.lines.length" class="panel-hint">
-        {{ engine.engines.length ? "在顶部工具栏开始分析或让引擎执子" : "尚未添加引擎" }}
+        {{
+          engine.selected
+            ? "在顶部工具栏开始分析或让引擎执子"
+            : engine.engines.length
+              ? "请在引擎设置中选择引擎"
+              : "尚未添加引擎，请在引擎设置中添加"
+        }}
       </p>
     </div>
   </section>
@@ -332,6 +353,10 @@ function timeText(ms: number | null): string {
 
 .think-value input {
   width: 80px;
+}
+
+.think-value input:disabled {
+  opacity: 0.45;
 }
 
 .multipv {

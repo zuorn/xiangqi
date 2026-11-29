@@ -43,28 +43,6 @@ body {
   gap: 8px;
 }
 
-.game-header {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.game-header .title {
-  font-size: 20px;
-  letter-spacing: 2px;
-}
-
-.status {
-  color: var(--fg-dim);
-  font-size: 14px;
-}
-
-.status.alert {
-  color: #e0a33a;
-  font-weight: 600;
-}
-
 .game-body {
   width: 100%;
   flex: 1 1 auto;

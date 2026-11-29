@@ -1,6 +1,7 @@
 mod books;
 mod commands;
 mod engine;
+mod link;
 mod manual;
 mod recognition;
 
@@ -22,6 +23,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(engine::EngineManager::new())
         .manage(books::BookManager::new())
+        .manage(link::LinkManager::new())
         .setup(|app| {
             use tauri::Manager;
             books::init(app.handle());
@@ -52,6 +54,10 @@ pub fn run() {
             manual::manual_position,
             manual::manual_save,
             manual::manual_annotate,
+            link::link_start,
+            link::link_stop,
+            link::link_config,
+            link::link_update,
             recognition::recognize_image
         ])
         .build(tauri::generate_context!())
@@ -60,6 +66,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
             use tauri::Manager;
+            app_handle.state::<link::LinkManager>().stop();
             app_handle.state::<engine::EngineManager>().shutdown();
         }
     });

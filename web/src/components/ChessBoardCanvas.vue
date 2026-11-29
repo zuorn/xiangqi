@@ -6,6 +6,7 @@ const props = defineProps<{
   rows: string[];
   selected: CellPoint | null;
   lastStep: StepPair | null;
+  flipped?: boolean;
   tips?: { rank: number; from: CellPoint; to: CellPoint }[];
 }>();
 
@@ -40,6 +41,15 @@ let viewScale = 1;
 const CHART_MIN = 80;
 const GAP = 6;
 const MAX_SCALE = 2;
+
+// 棋盘坐标 → 屏幕坐标：翻转时左右、上下同时镜像（棋子和标记保持正向）。
+function viewX(x: number): number {
+  return props.flipped ? 8 - x : x;
+}
+
+function viewY(y: number): number {
+  return props.flipped ? 9 - y : y;
+}
 
 function chartReserved(col: HTMLElement): number {
   const raw = getComputedStyle(col).getPropertyValue("--chart-h");
@@ -165,8 +175,8 @@ function drawCenterText(c: CanvasRenderingContext2D) {
 }
 
 function drawRemark(c: CanvasRenderingContext2D, x: number, y: number, isPrev: boolean) {
-  const px = POS + PIECE * x;
-  const py = POS + PIECE * y;
+  const px = POS + PIECE * viewX(x);
+  const py = POS + PIECE * viewY(y);
   const len = PIECE / 1.08;
   const tick = len / 6;
   c.strokeStyle = isPrev ? PREV_MARK : SELECT_MARK;
@@ -198,8 +208,8 @@ function drawPieces(c: CanvasRenderingContext2D) {
       const ch = line.charAt(col);
       const word = WORDS[ch];
       if (!word) continue;
-      const x = POS + PIECE * col;
-      const y = POS + PIECE * row;
+      const x = POS + PIECE * viewX(col);
+      const y = POS + PIECE * viewY(row);
       const color = ch >= "A" && ch <= "Z" ? RED : BLACK;
       c.fillStyle = "#ffffff";
       c.beginPath();
@@ -229,10 +239,10 @@ function drawTips(c: CanvasRenderingContext2D) {
   const tmpX1 = -PIECE / 4;
   const fontSize = PIECE / 3.6;
   for (const tip of list) {
-    const x1 = POS + PIECE * tip.from.x;
-    const y1 = POS + PIECE * tip.from.y;
-    const x2 = POS + PIECE * tip.to.x;
-    const y2 = POS + PIECE * tip.to.y;
+    const x1 = POS + PIECE * viewX(tip.from.x);
+    const y1 = POS + PIECE * viewY(tip.from.y);
+    const x2 = POS + PIECE * viewX(tip.to.x);
+    const y2 = POS + PIECE * viewY(tip.to.y);
     const len = Math.hypot(x2 - x1, y2 - y1);
     if (len < 1) continue;
     const rad = Math.atan2(y1 - y2, x1 - x2);
@@ -305,7 +315,7 @@ function onClick(e: MouseEvent) {
   const col = Math.floor((x - PADDING) / PIECE);
   const row = Math.floor((y - PADDING) / PIECE);
   if (col < 0 || col > 8 || row < 0 || row > 9) return;
-  emit("cell-click", col, row);
+  emit("cell-click", viewX(col), viewY(row));
 }
 
 onMounted(() => {
@@ -337,7 +347,7 @@ onBeforeUnmount(() => {
   ro = null;
 });
 
-watch(() => [props.rows, props.selected, props.lastStep, props.tips], () => draw(), { deep: true });
+watch(() => [props.rows, props.selected, props.lastStep, props.flipped, props.tips], () => draw(), { deep: true });
 </script>
 
 <template>

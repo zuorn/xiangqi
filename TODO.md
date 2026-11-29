@@ -99,7 +99,12 @@
   - ONNX Runtime 采用 `ort` load-dynamic + api-19 加载本地 1.19.2 DLL；`npm run ort` 从 Maven jar 提取到 `target/ort`（不入库）；模型经 Tauri 资源映射复用 `src/main/resources/model/yolov11.onnx`
   - 新增 Tauri `recognize_image`（懒加载模型，线程 2）与工具栏「识局」按钮：选图片 → 识别 → 不合法时确认 → 载入局面；`tools/recognition-probe` 提供 Java 对拍探针与棋盘合成器
   - 验收：`cargo test -p xq-recognition` 5 项全绿、`cargo check --workspace` 通过、`npm run build` 绿；合成整盘图 Java/Rust 识别结果逐格一致（标准开局 FEN，valid=true）；天天象棋网页版真实截图识别留待人工核对
-- [ ] M5b 前台连线（截屏 + 点击 + 扫描自动走棋/观战）
+- [x] M5b 前台连线（截屏 + 点击 + 扫描自动走棋/观战）2026-11-29
+  - 新增 `src-tauri/src/link`：逐行移植 Java `AbstractGraphLinker` 扫描循环（1s 重建/识别重试、思考中跳过、反向归一化、compareBoard 四分支配对、动画二次确认、2s/3s/5s 定时器）与 `ChessRecognizer.findBoardPosition` 外扩 0.8 格；11 项单测对齐 Java 语义
+  - `link/win.rs`：BitBlt 抓屏、GetAsyncKeyState 拾取目标窗口、SetCursorPos + mouse_event 点击（物理像素）；Tauri 命令 `link_start`/`link_stop`/`link_config`/`link_update`，事件 `link://status|init|move`
+  - 前端：工具栏「自动走子/观战分析」模式切换、「连线」「连线设置」，按钮组居中、去掉顶部标题/状态行；`LinkPanel` 弹窗（扫描/点击/走子/确认间隔、动画确认、混合识别默认勾选，持久化 `ui.linkSettings`/`ui.linkMode`）；`stores/link.ts` 管理状态机、按 reverse 设定引擎方、观战强制分析、失步换边重载与自动停止；新局/导入/识局时自动断开；引擎选择与「添加/删除」移入引擎设置弹窗
+  - 棋盘翻转：工具栏「翻转」按钮（`game.flipped`，棋子/标记/箭头镜像而文字保持正向，点击坐标同步映射）；连线初始化按 `reverse` 自动翻转棋盘；引擎设置「思考」数值恒显示（默认 1000ms，无限思考时置灰）
+  - 验收：`cargo test --workspace` 全绿（含 link 11 项）；`npm run build` 绿；天天象棋网页版真实连线留待人工核对
 - [ ] M5c 模板混识 + 后台连线
 - 验收：常见平台自动走棋稳定
 
@@ -111,6 +116,6 @@
 
 ## 当前状态
 
-已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a、M4b1、M4b2a（含两列着法表补充）、M4b3、M4b4、M4b5、M4b6。
+已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a、M4b1、M4b2a（含两列着法表补充）、M4b3、M4b4、M4b5、M4b6、M5a、M5b。
 进行中：无。
-下一步：M4b1/M4b2a/M4b3/M4b4/M4b5/M4b6/M3a 真实窗口人工核对（夹具见 `crates/xq-formats/tests/fixtures/`；M4b4/M4b5/M4b6 重点核对最小窗口 980×720、侧栏拖宽、局势图/右侧面板纵向拖拽手感）；M4b2b 备注编辑/分支/自动保存与 XQF/CBR/TXQ 待开；PGN 库/云库按需再开。
+下一步：M5b 天天象棋网页版人工核对（自动走子 + 观战分析、窗口移动/缩放、停止路径）；M4b1/M4b2a/M4b3/M4b4/M4b5/M4b6/M3a 真实窗口人工核对（夹具见 `crates/xq-formats/tests/fixtures/`；M4b4/M4b5/M4b6 重点核对最小窗口 980×720、侧栏拖宽、局势图/右侧面板纵向拖拽手感）；M4b2b 备注编辑/分支/自动保存与 XQF/CBR/TXQ 待开；PGN 库/云库按需再开。

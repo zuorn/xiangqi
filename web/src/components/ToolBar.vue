@@ -1,26 +1,45 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
+import LinkPanel from "./LinkPanel.vue";
 import { ipc } from "../services/ipc";
 import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
+import { useLinkStore } from "../stores/link";
 import { useManualStore } from "../stores/manual";
 
 const game = useGameStore();
 const engine = useEngineStore();
+const link = useLinkStore();
 const manual = useManualStore();
 const recognizing = ref(false);
+const showLinkSettings = ref(false);
+
+const linkModeLabel = computed(() =>
+  link.mode === "watch" ? "观战分析" : "自动走子"
+);
+
+function toggleLinkMode() {
+  link.setMode(link.mode === "watch" ? "auto" : "watch");
+}
 
 const canSave = computed(
   () => game.history.length > 0 && !manual.open && !manual.saving
 );
 const sideDisabled = computed(
-  () => !game.ready || !engine.selected || manual.open
+  () => !game.ready || !engine.selected || manual.open || link.running
 );
 
-function restart() {
+async function stopLink() {
+  if (link.running) {
+    await link.stop();
+  }
+}
+
+async function restart() {
+  await stopLink();
   manual.close();
-  void game.restart();
+  await game.restart();
 }
 
 async function importPgn() {
@@ -32,6 +51,7 @@ async function importPgn() {
       filters: [{ name: "PGN 棋谱", extensions: ["pgn"] }]
     });
     if (typeof path === "string" && path) {
+      await stopLink();
       await manual.openFile(path);
     }
   } catch (e) {
@@ -48,6 +68,7 @@ async function importBoardImage() {
       filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "bmp"] }]
     });
     if (typeof path !== "string" || !path) return;
+    await stopLink();
     recognizing.value = true;
     const result = await ipc.recognizeImage(path);
     if (!result.valid) {
@@ -174,7 +195,7 @@ async function toggleAnalyze() {
       class="tool-btn-outer"
       type="button"
       :class="{ active: engine.analyzing }"
-      :disabled="!game.ready || game.autoPlaying"
+      :disabled="!game.ready || game.autoPlaying || link.running"
       @click="toggleAnalyze"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -208,7 +229,61 @@ async function toggleAnalyze() {
       </svg>
       <span class="tool-btn-label">{{ recognizing ? "识别中" : "识局" }}</span>
     </button>
+    <button
+      class="tool-btn-outer"
+      type="button"
+      :class="{ active: game.flipped }"
+      :disabled="!game.ready"
+      title="翻转棋盘"
+      @click="game.toggleFlip()"
+    >
+      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M20 9a8 8 0 0 0-14-4M4 5v4h4" />
+        <path d="M4 15a8 8 0 0 0 14 4M20 19v-4h-4" />
+      </svg>
+      <span class="tool-btn-label">翻转</span>
+    </button>
+    <span class="tool-btn-divider"></span>
+    <button
+      class="tool-btn-outer"
+      type="button"
+      :title="`连线模式：${linkModeLabel}（点击切换）`"
+      @click="toggleLinkMode"
+    >
+      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M8 4v16M8 20l-3-3M8 20l3-3" />
+        <path d="M16 20V4M16 4l-3 3M16 4l3 3" />
+      </svg>
+      <span class="tool-btn-label">{{ linkModeLabel }}</span>
+    </button>
+    <button
+      class="tool-btn-outer"
+      type="button"
+      :class="{ active: link.running }"
+      :disabled="!game.ready || manual.open || recognizing"
+      :title="link.running ? '停止连线' : '连线目标窗口'"
+      @click="link.toggle()"
+    >
+      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="7" />
+        <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+      </svg>
+      <span class="tool-btn-label">{{ link.running ? "停止" : "连线" }}</span>
+    </button>
+    <button
+      class="tool-btn-outer"
+      type="button"
+      @click="showLinkSettings = true"
+    >
+      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+        <circle cx="16" cy="7" r="2" />
+        <circle cx="8" cy="17" r="2" />
+      </svg>
+      <span class="tool-btn-label">连线设置</span>
+    </button>
   </div>
+  <LinkPanel v-if="showLinkSettings" @close="showLinkSettings = false" />
 </template>
 
 <style scoped>
@@ -217,6 +292,7 @@ async function toggleAnalyze() {
   height: 54px;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   padding: 5px 10px;
   border-radius: 8px;
@@ -272,6 +348,7 @@ async function toggleAnalyze() {
 .tool-btn-label {
   font-size: 11px;
   color: var(--fg-dim);
+  white-space: nowrap;
 }
 
 .tool-btn-outer:hover .tool-btn-label,

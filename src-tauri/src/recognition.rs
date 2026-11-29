@@ -67,7 +67,7 @@ impl RecognitionManager {
         }
     }
 
-    fn with_model<T>(
+    pub(crate) fn with_model<T>(
         &self,
         f: impl FnOnce(&mut Yolo11) -> Result<T, String>,
     ) -> Result<T, String> {

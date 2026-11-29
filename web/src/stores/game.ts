@@ -46,6 +46,14 @@ function isRedChar(ch: string): boolean {
   return ch >= "A" && ch <= "Z";
 }
 
+// 连线失步时以对侧行棋方重演一步，等价于 Java 版 switchPlayer 的重载棋盘。
+function toggleFenSide(fen: string): string | null {
+  const parts = fen.trim().split(/\s+/);
+  if (parts.length < 2) return null;
+  const side = parts[1] === "w" ? "b" : "w";
+  return `${parts[0]} ${side} - - 0 1`;
+}
+
 export const useGameStore = defineStore("game", {
   state: () => ({
     fen: "",
@@ -60,6 +68,7 @@ export const useGameStore = defineStore("game", {
     ready: false,
     engineRed: false,
     engineBlack: false,
+    flipped: false,
     replayMode: false,
     startFen: "",
     savedPath: null as string | null,
@@ -246,8 +255,8 @@ export const useGameStore = defineStore("game", {
         this.selected = { x, y };
       }
     },
-    async play(from: CellPoint, to: CellPoint) {
-      if (this.replayMode) return;
+    async play(from: CellPoint, to: CellPoint): Promise<boolean> {
+      if (this.replayMode) return false;
       try {
         const mv = moveString(from, to);
         const result = await ipc.playMove(this.fen, mv);
@@ -281,11 +290,38 @@ export const useGameStore = defineStore("game", {
             });
           }
         }
+        return true;
       } catch (e) {
         if (String(e) === "self_check") {
           this.message = "不可送将";
         }
+        return false;
       }
+    },
+    async applyLinkedMove(from: CellPoint, to: CellPoint): Promise<boolean> {
+      if (!this.ready || this.gameOver) return false;
+      const ch = this.pieceAt(from.x, from.y);
+      if (ch === " " || isRedChar(ch) !== this.redGo) {
+        return this.applyDesyncedMove(from, to);
+      }
+      return this.play(from, to);
+    },
+    async applyDesyncedMove(from: CellPoint, to: CellPoint): Promise<boolean> {
+      const toggled = toggleFenSide(this.fen);
+      if (!toggled) return false;
+      try {
+        const result = await ipc.playMove(toggled, moveString(from, to));
+        await useEngineStore().stop();
+        this.engineRed = false;
+        this.engineBlack = false;
+        await this.load(result.fen);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    toggleFlip() {
+      this.flipped = !this.flipped;
     },
     async toggleEngineSide(side: Side) {
       if (this.replayMode) {

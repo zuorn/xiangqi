@@ -9,10 +9,12 @@ import ScoreChart from "./components/ScoreChart.vue";
 import ToolBar from "./components/ToolBar.vue";
 import { useGameStore } from "./stores/game";
 import { useEngineStore } from "./stores/engine";
+import { useLinkStore } from "./stores/link";
 import { useManualStore } from "./stores/manual";
 
 const game = useGameStore();
 const engine = useEngineStore();
+const link = useLinkStore();
 const manual = useManualStore();
 
 const SIDE_MIN = 264;
@@ -167,6 +169,7 @@ const manualStyle = computed(() =>
 
 onMounted(() => {
   void game.load();
+  void link.init();
 });
 
 onBeforeUnmount(() => {
@@ -177,12 +180,6 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="game-shell">
-    <header class="game-header">
-      <h1 class="title">RCHESS</h1>
-      <span class="status" :class="{ alert: game.message === '将军！' || game.gameOver }">
-        {{ game.error || game.message }}
-      </span>
-    </header>
     <ToolBar />
     <div class="game-body" :style="{ '--side-w': `${sideWidth}px` }">
       <section class="board-col" :style="boardColStyle">
@@ -192,6 +189,7 @@ onBeforeUnmount(() => {
             :rows="game.rows"
             :selected="game.selected"
             :last-step="game.lastStep"
+            :flipped="game.flipped"
             :tips="engine.tips"
             @cell-click="game.clickCell"
           />
