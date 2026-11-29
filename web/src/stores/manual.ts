@@ -1,7 +1,16 @@
 import { defineStore } from "pinia";
 import { inTauri } from "../services/ipc";
 import { manualIpc, type ManualNode } from "../services/manual";
-import { useGameStore } from "./game";
+import { useGameStore, type SessionSnapshot } from "./game";
+
+function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() || path;
+}
+
+// Java 把 null 元数据写成字面 "null"，展示时按空处理
+function cleanMeta(value: string | null): string {
+  return value === "null" ? "" : value ?? "";
+}
 
 function friendlyError(e: unknown): string {
   switch (String(e)) {
@@ -32,11 +41,14 @@ export const useManualStore = defineStore("manual", {
     fen: "",
     nodes: [] as ManualNode[],
     cursor: -1,
+    live: null as SessionSnapshot | null,
+    saving: false,
+    notice: "",
     error: ""
   }),
   getters: {
     fileName(state): string {
-      return state.path.split(/[\\/]/).pop() || state.path;
+      return fileName(state.path);
     },
     metaLine(state): string {
       const players =
@@ -57,16 +69,20 @@ export const useManualStore = defineStore("manual", {
       try {
         const view = await manualIpc.open(path);
         this.path = view.path;
-        this.name = view.name ?? "";
-        this.red = view.red ?? "";
-        this.black = view.black ?? "";
-        this.date = view.date ?? "";
-        this.city = view.city ?? "";
+        this.name = cleanMeta(view.name);
+        this.red = cleanMeta(view.red);
+        this.black = cleanMeta(view.black);
+        this.date = cleanMeta(view.date);
+        this.city = cleanMeta(view.city);
         this.fen = view.fen;
         this.nodes = view.nodes;
         this.cursor = -1;
         this.error = "";
+        this.notice = "";
         this.open = true;
+        if (!this.live) {
+          this.live = useGameStore().snapshotSession();
+        }
         await this.jump(-1);
       } catch (e) {
         this.error = friendlyError(e);
@@ -94,7 +110,25 @@ export const useManualStore = defineStore("manual", {
     last() {
       void this.jump(this.nodes.length - 1);
     },
+    async saveTo(path: string) {
+      const game = useGameStore();
+      if (this.open || game.replayMode) return;
+      this.saving = true;
+      try {
+        await manualIpc.save(game.startFen, game.history, path);
+        game.markSaved(path);
+        this.error = "";
+        this.notice = `已保存：${fileName(path)}`;
+      } catch (e) {
+        this.notice = "";
+        this.error = friendlyError(e);
+      } finally {
+        this.saving = false;
+      }
+    },
     close() {
+      const live = this.live;
+      this.live = null;
       this.open = false;
       this.loading = false;
       this.path = "";
@@ -106,8 +140,15 @@ export const useManualStore = defineStore("manual", {
       this.fen = "";
       this.nodes = [];
       this.cursor = -1;
+      this.saving = false;
+      this.notice = "";
       this.error = "";
-      useGameStore().exitReplay();
+      const game = useGameStore();
+      if (live) {
+        game.restoreSession(live);
+      } else {
+        game.exitReplay();
+      }
     }
   }
 });

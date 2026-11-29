@@ -5,7 +5,10 @@
 
 pub mod pgn;
 
-use xq_core::{cn_to_step, fen_to_board, in_bounds, step_for_board, step_for_engine, translate, Grid, Step, EMPTY};
+use xq_core::{
+    cn_to_step, fen_to_board, in_bounds, step_for_board, step_for_engine, translate, try_move, Grid,
+    MoveError, Step, EMPTY,
+};
 
 pub use pgn::{parse_pgn_text, pgn_text, read_pgn, save_pgn};
 
@@ -135,6 +138,36 @@ fn walk_iccs(rec: &mut ManualRecord, grid: &mut Grid) {
     }
 }
 
+/// 由起始 FEN 与引擎坐标着法序列构建线性主链棋谱，用于保存对局记录。
+/// 中文记谱由 `xq-core::translate` 按每步走子前的局面生成。
+pub fn build_linear(fen: &str, moves: &[String]) -> Result<ChessManual, String> {
+    let mut grid = fen_to_board(fen).ok_or("bad_fen")?;
+    let mut flat = Vec::with_capacity(moves.len());
+    for (i, mv) in moves.iter().enumerate() {
+        let step = step_for_board(mv).ok_or("bad_move")?;
+        let cn = translate(&grid, mv, false);
+        let (next, _) = try_move(&grid, step.start, step.end).map_err(|e| match e {
+            MoveError::Illegal => "illegal",
+            MoveError::SelfCheck => "self_check",
+        })?;
+        grid = next;
+        flat.push(ManualRecord::new(i as i32 + 1, Some(mv), Some(&cn)));
+    }
+    let mut cm = ChessManual::new(fen);
+    let mut nested: Option<ManualRecord> = None;
+    for mut rec in flat.into_iter().rev() {
+        if let Some(child) = nested.take() {
+            rec.children.push(child);
+        }
+        rec.next = 0;
+        nested = Some(rec);
+    }
+    if let Some(first) = nested {
+        cm.head.children.push(first);
+    }
+    Ok(cm)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,5 +224,47 @@ mod tests {
         assert!(text.contains("[Event \"null\"]\r\n"));
         assert!(text.contains("[Site \"null\"]\r\n"));
         assert!(text.ends_with("\r\n\r\n*"));
+    }
+
+    #[test]
+    fn build_linear_nests_main_line_with_cn() {
+        let moves = vec!["h2e2".to_string(), "h9g7".to_string()];
+        let cm = build_linear(FEN, &moves).unwrap();
+        assert_eq!(cm.fen, FEN);
+        let first = &cm.head.children[0];
+        assert_eq!(first.id, 1);
+        assert_eq!(first.mv.as_deref(), Some("h2e2"));
+        assert_eq!(first.cn.as_deref(), Some("炮二平五"));
+        assert_eq!(first.next, 0);
+        let second = &first.children[0];
+        assert_eq!(second.id, 2);
+        assert_eq!(second.mv.as_deref(), Some("h9g7"));
+        assert_eq!(second.cn.as_deref(), Some("马８进７"));
+    }
+
+    #[test]
+    fn build_linear_handles_black_to_move_fen() {
+        let fen = "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C4/9/RNBAKABNR b - - 0 1";
+        let cm = build_linear(fen, &["h9g7".to_string()]).unwrap();
+        assert_eq!(cm.head.children[0].cn.as_deref(), Some("马８进７"));
+    }
+
+    #[test]
+    fn build_linear_rejects_illegal_move() {
+        assert_eq!(
+            build_linear(FEN, &["b0b1".to_string()]).unwrap_err(),
+            "illegal"
+        );
+    }
+
+    #[test]
+    fn build_linear_roundtrips_through_pgn_text() {
+        let moves = vec!["h2e2".to_string(), "h9g7".to_string()];
+        let cm = build_linear(FEN, &moves).unwrap();
+        let back = parse_pgn_text(&pgn_text(&cm));
+        assert_eq!(back.fen, FEN);
+        let first = &back.head.children[0];
+        assert_eq!(first.mv.as_deref(), Some("h2e2"));
+        assert_eq!(first.children[0].mv.as_deref(), Some("h9g7"));
     }
 }

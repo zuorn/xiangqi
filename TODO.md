@@ -58,7 +58,12 @@
   - 后端 `manual_open`（主链视图：元数据、FEN、节点 id/mv/cn/remark；主链含无法解析着法返回 `unparsed_moves`）与 `manual_position`（按着法序列回放局面，非法着法/送将报错）
   - 侧栏「棋谱」面板：打开 PGN、主链着法列表（步号/中文/备注）、首/上/下/末与点击回放、当前步高亮与自动滚动；回放时棋盘只读、自动对弈停止、引擎分析同步当前局面、开局库面板临时收起
   - 验收：`cargo test --workspace` 86 项全绿（`tchess` 新增 5 项：主链解析、BOM 拒绝、初始/黑先回放、非法与送将）；`npm run build` 绿；`npm run tauri dev` 启动无运行时错误；真实窗口点选夹具 PGN 回放留待人工核对
-- [ ] M4b2 记谱/保存/自动保存（编辑、备注、自动保存）
+- [x] M4b2a 记谱 + 保存 PGN 2026-11-29
+  - `xq-formats::manual::build_linear`：起始 FEN + 着法序列重建主链，中文记谱按走子前局面生成；Tauri `manual_save` 写出 PGN（临时文件回读测试）
+  - 侧栏「棋谱」当前对局行：步数、未保存/已保存、保存/另存为（自动补 `.pgn` 扩展名）；重新开始重置记录
+  - 浏览棋谱时快照原对局（局面、历史、比分、引擎执子），关闭后恢复；浏览期间不记录当前对局
+  - 验收：`cargo test --workspace` 91 项（90 通过 + 1 忽略）；`npm run build` 绿；`npm run tauri dev` 启动无运行时错误；真实窗口保存/读回待人工核对
+- [ ] M4b2b 备注编辑、分支树、自动保存（时间戳备份）
 - [ ] XQF、CBR、TXQ 读写
 - 验收：Java 版样本全部可读；保存文件用 Java 版可读回
 
@@ -76,6 +81,6 @@
 
 ## 当前状态
 
-已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a、M4b1。
+已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a、M4b1、M4b2a。
 进行中：无。
-下一步：M4b1/M3a 真实窗口人工核对（夹具见 `crates/xq-formats/tests/fixtures/`）；M4b2 记谱/保存/自动保存与 XQF/CBR/TXQ 待开；PGN 库/云库按需再开。
+下一步：M4b1/M4b2a/M3a 真实窗口人工核对（夹具见 `crates/xq-formats/tests/fixtures/`）；M4b2b 备注编辑/分支/自动保存与 XQF/CBR/TXQ 待开；PGN 库/云库按需再开。

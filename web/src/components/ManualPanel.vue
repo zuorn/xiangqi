@@ -1,10 +1,24 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue";
-import { open } from "@tauri-apps/plugin-dialog";
+import { computed, nextTick, ref, watch } from "vue";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { useGameStore } from "../stores/game";
 import { useManualStore } from "../stores/manual";
 
 const manual = useManualStore();
+const game = useGameStore();
 const listEl = ref<HTMLElement | null>(null);
+
+const recordState = computed(() => {
+  if (!game.history.length) return "尚无着法";
+  return game.dirty ? "未保存" : "已保存";
+});
+
+watch(
+  () => game.history.length,
+  () => {
+    manual.notice = "";
+  }
+);
 
 watch(
   () => manual.cursor,
@@ -35,6 +49,25 @@ async function openFile() {
 
 function stepNo(id: number): string {
   return id % 2 === 1 ? `${(id + 1) / 2}.` : "";
+}
+
+async function saveGame(asNew: boolean) {
+  try {
+    const path =
+      !asNew && game.savedPath
+        ? game.savedPath
+        : await save({
+            title: "保存棋谱",
+            defaultPath: "对局.pgn",
+            filters: [{ name: "PGN 棋谱", extensions: ["pgn"] }]
+          });
+    if (typeof path === "string" && path) {
+      const target = /\.pgn$/i.test(path) ? path : `${path}.pgn`;
+      await manual.saveTo(target);
+    }
+  } catch (e) {
+    manual.error = String(e);
+  }
 }
 </script>
 
@@ -125,7 +158,33 @@ function stepNo(id: number): string {
       <p v-if="manual.error" class="panel-error">{{ manual.error }}</p>
       <p v-else class="panel-hint">点击着法或使用按钮回放；回放为只读浏览。</p>
     </template>
-    <p v-else-if="manual.error" class="panel-error">{{ manual.error }}</p>
+    <template v-else>
+      <div class="record-row">
+        <span class="record-label">当前对局</span>
+        <span class="record-count">{{ game.history.length }} 步</span>
+        <span class="record-state" :class="{ dirty: game.dirty }">
+          {{ recordState }}
+        </span>
+        <button
+          class="mini"
+          type="button"
+          :disabled="!game.history.length || manual.saving"
+          @click="saveGame(false)"
+        >
+          保存
+        </button>
+        <button
+          class="mini"
+          type="button"
+          :disabled="!game.history.length || manual.saving"
+          @click="saveGame(true)"
+        >
+          另存为
+        </button>
+      </div>
+      <p v-if="manual.error" class="panel-error">{{ manual.error }}</p>
+      <p v-else-if="manual.notice" class="panel-hint">{{ manual.notice }}</p>
+    </template>
   </section>
 </template>
 
@@ -190,6 +249,35 @@ function stepNo(id: number): string {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.record-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.record-label {
+  color: var(--fg-dim);
+}
+
+.record-count {
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.record-state {
+  margin-right: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #2b2d31;
+  color: var(--fg-dim);
+  font-size: 11px;
+}
+
+.record-state.dirty {
+  color: #e0a33a;
 }
 
 .controls {

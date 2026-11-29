@@ -23,5 +23,7 @@ export interface ManualView {
 export const manualIpc = {
   open: (path: string) => invoke<ManualView>("manual_open", { path }),
   position: (fen: string, moves: string[]) =>
-    invoke<GameState>("manual_position", { fen, moves })
+    invoke<GameState>("manual_position", { fen, moves }),
+  save: (fen: string, moves: string[], path: string) =>
+    invoke<number>("manual_save", { fen, moves, path })
 };

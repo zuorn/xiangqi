@@ -20,6 +20,22 @@ export interface StepPair {
 
 export type Side = "red" | "black";
 
+export interface SessionSnapshot {
+  fen: string;
+  rows: string[];
+  redGo: boolean;
+  history: string[];
+  scores: (number | null)[];
+  selected: CellPoint | null;
+  lastStep: StepPair | null;
+  message: string;
+  gameOver: boolean;
+  startFen: string;
+  savedPath: string | null;
+  savedMoves: number;
+  engineSide: Side | null;
+}
+
 function moveString(from: CellPoint, to: CellPoint): string {
   const col = (x: number) => String.fromCharCode("a".charCodeAt(0) + x);
   return `${col(from.x)}${9 - from.y}${col(to.x)}${9 - to.y}`;
@@ -43,11 +59,17 @@ export const useGameStore = defineStore("game", {
     ready: false,
     engineSide: null as Side | null,
     replayMode: false,
+    startFen: "",
+    savedPath: null as string | null,
+    savedMoves: 0,
     error: ""
   }),
   getters: {
     turn(state): Side {
       return state.redGo ? "red" : "black";
+    },
+    dirty(state): boolean {
+      return state.history.length !== state.savedMoves;
     }
   },
   actions: {
@@ -67,6 +89,9 @@ export const useGameStore = defineStore("game", {
         this.lastStep = null;
         this.gameOver = false;
         this.replayMode = false;
+        this.startFen = state.fen;
+        this.savedPath = null;
+        this.savedMoves = 0;
         this.error = "";
         this.ready = true;
         this.message = state.redGo ? "红方走棋" : "黑方走棋";
@@ -128,6 +153,60 @@ export const useGameStore = defineStore("game", {
       if (!this.gameOver) {
         this.message = this.redGo ? "红方走棋" : "黑方走棋";
       }
+    },
+    snapshotSession(): SessionSnapshot {
+      return {
+        fen: this.fen,
+        rows: [...this.rows],
+        redGo: this.redGo,
+        history: [...this.history],
+        scores: [...this.scores],
+        selected: this.selected ? { ...this.selected } : null,
+        lastStep: this.lastStep
+          ? { from: { ...this.lastStep.from }, to: { ...this.lastStep.to } }
+          : null,
+        message: this.message,
+        gameOver: this.gameOver,
+        startFen: this.startFen,
+        savedPath: this.savedPath,
+        savedMoves: this.savedMoves,
+        engineSide: this.engineSide
+      };
+    },
+    restoreSession(snap: SessionSnapshot) {
+      this.fen = snap.fen;
+      this.rows = snap.rows;
+      this.redGo = snap.redGo;
+      this.history = snap.history;
+      this.scores = snap.scores;
+      this.selected = snap.selected;
+      this.lastStep = snap.lastStep;
+      this.message = snap.message;
+      this.gameOver = snap.gameOver;
+      this.replayMode = false;
+      this.startFen = snap.startFen;
+      this.savedPath = snap.savedPath;
+      this.savedMoves = snap.savedMoves;
+      this.engineSide = snap.engineSide;
+      this.error = "";
+      const engine = useEngineStore();
+      engine.clearLines();
+      if (this.engineSide) {
+        if (this.engineSide === this.turn) {
+          this.maybeTriggerEngineMove();
+        } else {
+          void engine.stop();
+        }
+      } else if (engine.analyzing) {
+        void engine.start(this.fen, this.history, {
+          ply: this.history.length,
+          redToMove: this.redGo
+        });
+      }
+    },
+    markSaved(path: string) {
+      this.savedPath = path;
+      this.savedMoves = this.history.length;
     },
     pieceAt(x: number, y: number): string {
       return this.rows[y]?.charAt(x) ?? " ";

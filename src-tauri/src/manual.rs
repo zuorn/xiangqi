@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde::Serialize;
 use xq_core::{fen_to_board, step_for_board, try_move, MoveError};
-use xq_formats::manual::{read_pgn, ChessManual};
+use xq_formats::manual::{build_linear, read_pgn, save_pgn, ChessManual};
 
 use crate::commands::GameState;
 
@@ -84,6 +84,13 @@ pub fn manual_position(fen: String, moves: Vec<String>) -> Result<GameState, Str
     Ok(GameState::from_grid(&grid, red_go))
 }
 
+#[tauri::command]
+pub fn manual_save(fen: String, moves: Vec<String>, path: String) -> Result<usize, String> {
+    let cm = build_linear(&fen, &moves)?;
+    save_pgn(&cm, Path::new(&path))?;
+    Ok(moves.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,5 +155,19 @@ mod tests {
             manual_position(fen.into(), vec!["e4d4".into()]).unwrap_err(),
             "self_check"
         );
+    }
+
+    #[test]
+    fn save_writes_pgn_that_reads_back() {
+        let path = std::env::temp_dir().join(format!("tchess-manual-{}.pgn", std::process::id()));
+        let p = path.to_string_lossy().into_owned();
+        let moves = vec!["h2e2".to_string(), "h9g7".to_string()];
+        assert_eq!(manual_save(INIT_FEN.into(), moves, p.clone()).unwrap(), 2);
+        let view = manual_open(p).unwrap();
+        assert_eq!(view.fen, INIT_FEN);
+        assert_eq!(view.nodes.len(), 2);
+        assert_eq!(view.nodes[0].cn.as_deref(), Some("炮二平五"));
+        assert_eq!(view.nodes[1].mv, "h9g7");
+        let _ = std::fs::remove_file(&path);
     }
 }
