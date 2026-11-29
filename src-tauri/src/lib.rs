@@ -2,6 +2,7 @@ mod books;
 mod commands;
 mod engine;
 mod manual;
+mod recognition;
 
 #[tauri::command]
 fn app_version() -> &'static str {
@@ -22,7 +23,9 @@ pub fn run() {
         .manage(engine::EngineManager::new())
         .manage(books::BookManager::new())
         .setup(|app| {
+            use tauri::Manager;
             books::init(app.handle());
+            app.manage(recognition::RecognitionManager::new(app.handle()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -48,7 +51,8 @@ pub fn run() {
             manual::manual_open,
             manual::manual_position,
             manual::manual_save,
-            manual::manual_annotate
+            manual::manual_annotate,
+            recognition::recognize_image
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

@@ -94,8 +94,13 @@
 
 ## M5 识别与连线
 
-- [ ] 图片识局（YOLO + 模板匹配）
-- [ ] 截屏 + 前台/后台连线自动走棋
+- [x] M5a 图片识局（YOLO）2026-11-29
+  - 新增 `crates/xq-recognition`：YOLO11 ONNX 预处理（640 等比 + 灰边）、类别阈值 0.5、分类 NMS 0.45、棋盘框棋子中心回归与逐子落格，公式逐条对齐 Java `Yolo11Model`/`Yolo5Model`
+  - ONNX Runtime 采用 `ort` load-dynamic + api-19 加载本地 1.19.2 DLL；`npm run ort` 从 Maven jar 提取到 `target/ort`（不入库）；模型经 Tauri 资源映射复用 `src/main/resources/model/yolov11.onnx`
+  - 新增 Tauri `recognize_image`（懒加载模型，线程 2）与工具栏「识局」按钮：选图片 → 识别 → 不合法时确认 → 载入局面；`tools/recognition-probe` 提供 Java 对拍探针与棋盘合成器
+  - 验收：`cargo test -p xq-recognition` 5 项全绿、`cargo check --workspace` 通过、`npm run build` 绿；合成整盘图 Java/Rust 识别结果逐格一致（标准开局 FEN，valid=true）；天天象棋网页版真实截图识别留待人工核对
+- [ ] M5b 前台连线（截屏 + 点击 + 扫描自动走棋/观战）
+- [ ] M5c 模板混识 + 后台连线
 - 验收：常见平台自动走棋稳定
 
 ## M6 发布

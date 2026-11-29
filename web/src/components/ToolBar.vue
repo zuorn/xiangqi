@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { computed, ref } from "vue";
+import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
+import { ipc } from "../services/ipc";
 import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
 import { useManualStore } from "../stores/manual";
@@ -8,6 +9,7 @@ import { useManualStore } from "../stores/manual";
 const game = useGameStore();
 const engine = useEngineStore();
 const manual = useManualStore();
+const recognizing = ref(false);
 
 const canSave = computed(
   () => game.history.length > 0 && !manual.open && !manual.saving
@@ -37,8 +39,34 @@ async function importPgn() {
   }
 }
 
-async function saveGame(asNew: boolean) {
+async function importBoardImage() {
   try {
+    const path = await open({
+      multiple: false,
+      directory: false,
+      title: "图片识局",
+      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "bmp"] }]
+    });
+    if (typeof path !== "string" || !path) return;
+    recognizing.value = true;
+    const result = await ipc.recognizeImage(path);
+    if (!result.valid) {
+      const ok = await confirm(
+        "检测到局面不合法，可能会导致引擎退出或者崩溃，是否继续？",
+        { title: "提示", kind: "warning" }
+      );
+      if (!ok) return;
+    }
+    manual.close();
+    await game.load(result.fen);
+  } catch (e) {
+    await message(String(e), { title: "图片识局失败", kind: "error" });
+  } finally {
+    recognizing.value = false;
+  }
+}
+
+async function saveGame(asNew: boolean) {  try {
     const path =
       !asNew && game.savedPath
         ? game.savedPath
@@ -165,6 +193,20 @@ async function toggleAnalyze() {
         <path d="M8 5l11 7-11 7z" />
       </svg>
       <span class="tool-btn-label">立即出着</span>
+    </button>
+    <span class="tool-btn-divider"></span>
+    <button
+      class="tool-btn-outer"
+      type="button"
+      :disabled="recognizing || manual.loading"
+      @click="importBoardImage"
+    >
+      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <circle cx="9" cy="9.5" r="1.6" />
+        <path d="M4 17l5-5 3.5 3.5L16 11l4 4" />
+      </svg>
+      <span class="tool-btn-label">{{ recognizing ? "识别中" : "识局" }}</span>
     </button>
   </div>
 </template>
