@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { inTauri, ipc } from "../services/ipc";
+import { manualIpc } from "../services/manual";
 import {
   parseEngineMove,
   setEngineMoveHandler,
@@ -41,6 +42,7 @@ export const useGameStore = defineStore("game", {
     gameOver: false,
     ready: false,
     engineSide: null as Side | null,
+    replayMode: false,
     error: ""
   }),
   getters: {
@@ -64,6 +66,7 @@ export const useGameStore = defineStore("game", {
         this.selected = null;
         this.lastStep = null;
         this.gameOver = false;
+        this.replayMode = false;
         this.error = "";
         this.ready = true;
         this.message = state.redGo ? "红方走棋" : "黑方走棋";
@@ -85,11 +88,52 @@ export const useGameStore = defineStore("game", {
     async restart() {
       await this.load();
     },
+    async loadReplay(fen: string, moves: string[]) {
+      this.error = "";
+      try {
+        const state = await manualIpc.position(fen, moves);
+        const engine = useEngineStore();
+        const wasAnalyzing = engine.analyzing;
+        await engine.stop();
+        this.engineSide = null;
+        this.replayMode = true;
+        this.fen = state.fen;
+        this.rows = state.rows;
+        this.redGo = state.redGo;
+        this.history = [...moves];
+        this.scores = new Array(moves.length + 1).fill(null);
+        this.selected = null;
+        const parsed = moves.length
+          ? parseEngineMove(moves[moves.length - 1])
+          : null;
+        this.lastStep = parsed;
+        this.gameOver = false;
+        this.error = "";
+        this.message = state.redGo ? "红方走棋" : "黑方走棋";
+        if (wasAnalyzing) {
+          void engine.start(this.fen, this.history, {
+            ply: this.history.length,
+            redToMove: this.redGo
+          });
+        } else {
+          engine.clearLines();
+        }
+      } catch (e) {
+        this.error = `回放失败：${String(e)}`;
+      }
+    },
+    exitReplay() {
+      if (!this.replayMode) return;
+      this.replayMode = false;
+      if (!this.gameOver) {
+        this.message = this.redGo ? "红方走棋" : "黑方走棋";
+      }
+    },
     pieceAt(x: number, y: number): string {
       return this.rows[y]?.charAt(x) ?? " ";
     },
     clickCell(x: number, y: number) {
-      if (!this.ready || this.gameOver) return;
+      if (!this.ready || this.gameOver || this.replayMode) return;
       if (this.engineSide === this.turn) return;
       const ch = this.pieceAt(x, y);
       const sel = this.selected;
@@ -109,6 +153,7 @@ export const useGameStore = defineStore("game", {
       }
     },
     async play(from: CellPoint, to: CellPoint) {
+      if (this.replayMode) return;
       try {
         const mv = moveString(from, to);
         const result = await ipc.playMove(this.fen, mv);
@@ -147,6 +192,10 @@ export const useGameStore = defineStore("game", {
       }
     },
     async setEngineSide(side: Side) {
+      if (this.replayMode) {
+        this.message = "回放中，退出回放后可对弈";
+        return;
+      }
       if (this.engineSide === side) {
         await this.stopAutoPlay();
         return;

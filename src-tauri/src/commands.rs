@@ -6,9 +6,19 @@ use xq_core::{
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameState {
-    fen: String,
-    red_go: bool,
-    rows: Vec<String>,
+    pub(crate) fen: String,
+    pub(crate) red_go: bool,
+    pub(crate) rows: Vec<String>,
+}
+
+impl GameState {
+    pub(crate) fn from_grid(grid: &Grid, red_go: bool) -> Self {
+        Self {
+            fen: board_to_fen(grid, Some(red_go)),
+            red_go,
+            rows: rows_of(grid),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]

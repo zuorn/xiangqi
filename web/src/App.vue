@@ -3,16 +3,24 @@ import { onMounted } from "vue";
 import BookPanel from "./components/BookPanel.vue";
 import ChessBoardCanvas from "./components/ChessBoardCanvas.vue";
 import EnginePanel from "./components/EnginePanel.vue";
+import ManualPanel from "./components/ManualPanel.vue";
 import ScoreChart from "./components/ScoreChart.vue";
 import { useGameStore } from "./stores/game";
 import { useEngineStore } from "./stores/engine";
+import { useManualStore } from "./stores/manual";
 
 const game = useGameStore();
 const engine = useEngineStore();
+const manual = useManualStore();
 
 onMounted(() => {
   void game.load();
 });
+
+function restart() {
+  manual.close();
+  void game.restart();
+}
 </script>
 
 <template>
@@ -22,7 +30,7 @@ onMounted(() => {
       <span class="status" :class="{ alert: game.message === '将军！' || game.gameOver }">
         {{ game.error || game.message }}
       </span>
-      <button class="restart" type="button" @click="game.restart()">重新开始</button>
+      <button class="restart" type="button" @click="restart()">重新开始</button>
     </header>
     <div class="game-body">
       <section class="board-area">
@@ -37,7 +45,8 @@ onMounted(() => {
       </section>
       <aside class="side-area">
         <EnginePanel />
-        <BookPanel />
+        <ManualPanel />
+        <BookPanel v-show="!manual.open" />
         <ScoreChart />
       </aside>
     </div>

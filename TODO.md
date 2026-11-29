@@ -54,7 +54,11 @@
   - 编码探测 UTF-8→GBK→ISO-8859-1（BOM 优先且保留 BOM 字符，复刻 Java 怪癖）；写出固定标签序、`null` 元数据、`\r\n`、UTF-8
   - Java fixtures：`tools/fixture-gen/PgnFixtureGen.java`（最小 ChessBoard 桩规避 JavaFX 初始化）+ `manual.json`、7 个 PGN 样本；BOM 样本记录 Java NPE，Rust 侧安全跳过非法记谱
   - 验收：`cargo test --workspace` 80 项全绿（含 PGN 差分 4 项：cnMoves、逐文件树/保存文本、BOM 安全解析、分支只写主链）；`npm run build` 绿
-- [ ] M4b 棋谱树/回放/自动保存（UI 接入）
+- [x] M4b1 打开与回放 2026-11-29（只读）
+  - 后端 `manual_open`（主链视图：元数据、FEN、节点 id/mv/cn/remark；主链含无法解析着法返回 `unparsed_moves`）与 `manual_position`（按着法序列回放局面，非法着法/送将报错）
+  - 侧栏「棋谱」面板：打开 PGN、主链着法列表（步号/中文/备注）、首/上/下/末与点击回放、当前步高亮与自动滚动；回放时棋盘只读、自动对弈停止、引擎分析同步当前局面、开局库面板临时收起
+  - 验收：`cargo test --workspace` 86 项全绿（`tchess` 新增 5 项：主链解析、BOM 拒绝、初始/黑先回放、非法与送将）；`npm run build` 绿；`npm run tauri dev` 启动无运行时错误；真实窗口点选夹具 PGN 回放留待人工核对
+- [ ] M4b2 记谱/保存/自动保存（编辑、备注、自动保存）
 - [ ] XQF、CBR、TXQ 读写
 - 验收：Java 版样本全部可读；保存文件用 Java 版可读回
 
@@ -72,6 +76,6 @@
 
 ## 当前状态
 
-已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a。
+已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a、M4b1。
 进行中：无。
-下一步：M3 人工窗口核对（可选夹具见 `crates/xq-formats/tests/fixtures/`）；M4b 棋谱 UI 与 XQF/CBR/TXQ 待开；PGN 库/云库按需再开。
+下一步：M4b1/M3a 真实窗口人工核对（夹具见 `crates/xq-formats/tests/fixtures/`）；M4b2 记谱/保存/自动保存与 XQF/CBR/TXQ 待开；PGN 库/云库按需再开。

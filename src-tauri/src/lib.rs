@@ -1,6 +1,7 @@
 mod books;
 mod commands;
 mod engine;
+mod manual;
 
 #[tauri::command]
 fn app_version() -> &'static str {
@@ -43,7 +44,9 @@ pub fn run() {
             books::book_set_move_rule,
             books::book_set_off_manual,
             books::book_set_delay,
-            books::book_query
+            books::book_query,
+            manual::manual_open,
+            manual::manual_position
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
