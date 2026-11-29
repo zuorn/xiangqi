@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useGameStore } from "../stores/game";
 import { useManualStore } from "../stores/manual";
+import { useNavStore } from "../stores/nav";
 
 interface MoveCell {
   text: string;
@@ -18,7 +19,35 @@ interface MoveRow {
 
 const manual = useManualStore();
 const game = useGameStore();
+const nav = useNavStore();
 const listEl = ref<HTMLElement | null>(null);
+const panelEl = ref<HTMLElement | null>(null);
+const twoCol = ref(false);
+const scrolling = ref(false);
+let panelObserver: ResizeObserver | null = null;
+let scrollTimer: number | null = null;
+
+function onScroll() {
+  scrolling.value = true;
+  if (scrollTimer != null) window.clearTimeout(scrollTimer);
+  scrollTimer = window.setTimeout(() => {
+    scrolling.value = false;
+    scrollTimer = null;
+  }, 800);
+}
+
+onMounted(() => {
+  if (!panelEl.value) return;
+  panelObserver = new ResizeObserver(() => {
+    twoCol.value = (panelEl.value?.clientWidth ?? 0) >= 520;
+  });
+  panelObserver.observe(panelEl.value);
+});
+
+onBeforeUnmount(() => {
+  panelObserver?.disconnect();
+  if (scrollTimer != null) window.clearTimeout(scrollTimer);
+});
 
 function toRows(
   items: { text: string; remark?: string | null }[],
@@ -42,31 +71,33 @@ function toRows(
   return rows;
 }
 
-const rows = computed<MoveRow[]>(() =>
-  manual.open
-    ? toRows(
-        manual.nodes.map((n) => ({ text: n.cn || n.mv, remark: n.remark })),
-        manual.cursor,
-        true
-      )
-    : toRows(
-        manual.record.map((cn) => ({ text: cn })),
-        manual.record.length - 1,
-        false
-      )
+const moveCount = computed(() =>
+  manual.open ? manual.nodes.length : manual.record.length
 );
 
-const startCurrent = computed(() => manual.open && manual.cursor === -1);
+const rows = computed<MoveRow[]>(() =>
+  toRows(
+    manual.open
+      ? manual.nodes.map((n) => ({ text: n.cn || n.mv, remark: n.remark }))
+      : manual.record.map((cn) => ({ text: cn })),
+    nav.cursor,
+    true
+  )
+);
 
+const startCurrent = computed(() => nav.cursor === -1);
+
+// 棋谱中 1 步 = 红黑各走一手，与局势图横轴一致
+const roundCount = computed(() => Math.ceil(moveCount.value / 2));
 const stepText = computed(() =>
-  manual.cursor < 0
-    ? `开始 · 共 ${manual.nodes.length} 步`
-    : `第 ${manual.cursor + 1} / ${manual.nodes.length} 步`
+  nav.cursor < 0
+    ? `开始 · 共 ${roundCount.value} 步`
+    : `第 ${Math.ceil((nav.cursor + 1) / 2)} / ${roundCount.value} 步`
 );
 
 function jumpTo(cell: MoveCell | null) {
   if (!cell || cell.index === null) return;
-  void manual.jump(cell.index);
+  void nav.jump(cell.index);
 }
 
 function scrollCurrent() {
@@ -84,18 +115,18 @@ watch(
   { immediate: true }
 );
 
-watch(() => manual.cursor, () => void nextTick(scrollCurrent));
+watch(() => nav.cursor, () => void nextTick(scrollCurrent));
 watch(() => manual.record.length, () => void nextTick(scrollCurrent));
 </script>
 
 <template>
-  <section class="manual-panel" :class="{ expanded: manual.open }">
+  <section ref="panelEl" class="manual-panel" :class="{ expanded: manual.open }">
     <header class="panel-head">
       <h2 class="panel-title">棋谱</h2>
       <span v-if="manual.open" class="file-name" :title="manual.path">
         {{ manual.fileName }}
       </span>
-      <span v-if="manual.open" class="step-count">{{ stepText }}</span>
+      <span v-if="moveCount > 0" class="step-count">{{ stepText }}</span>
       <button v-if="manual.open" class="mini" type="button" @click="manual.close()">
         关闭
       </button>
@@ -107,12 +138,17 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
       </p>
     </template>
 
-    <div ref="listEl" class="move-list">
+    <div
+      ref="listEl"
+      class="move-list"
+      :class="{ 'two-col': twoCol, scrolling }"
+      @scroll="onScroll"
+    >
       <button
         class="start-row"
-        :class="{ current: startCurrent, jumpable: manual.open }"
+        :class="{ current: startCurrent, jumpable: moveCount > 0 }"
         type="button"
-        @click="manual.jump(-1)"
+        @click="nav.jump(-1)"
       >
         <span class="start-line"></span>
         <span class="start-text">开始</span>
@@ -123,7 +159,7 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
         <button
           v-if="row.red"
           class="move-cell red"
-          :class="{ current: row.red.current, jumpable: manual.open }"
+          :class="{ current: row.red.current, jumpable: moveCount > 0 }"
           type="button"
           @click="jumpTo(row.red)"
         >
@@ -134,7 +170,7 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
         <button
           v-if="row.black"
           class="move-cell"
-          :class="{ current: row.black.current, jumpable: manual.open }"
+          :class="{ current: row.black.current, jumpable: moveCount > 0 }"
           type="button"
           @click="jumpTo(row.black)"
         >
@@ -146,7 +182,6 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
     </div>
 
     <p v-if="manual.error" class="panel-error">{{ manual.error }}</p>
-    <p v-else-if="manual.open" class="panel-hint">点击着法或用棋盘下方按钮回放；回放为只读浏览。</p>
     <p v-else-if="manual.notice" class="panel-hint">{{ manual.notice }}</p>
   </section>
 </template>
@@ -225,10 +260,43 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: row;
+  align-content: start;
+  gap: 2px 12px;
   padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.15s;
+}
+
+.move-list.two-col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.move-list:hover,
+.move-list.scrolling {
+  scrollbar-color: #5a5d63 transparent;
+}
+
+.move-list::-webkit-scrollbar {
+  width: 6px;
+  background: transparent;
+}
+
+.move-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.move-list::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: transparent;
+}
+
+.move-list:hover::-webkit-scrollbar-thumb,
+.move-list.scrolling::-webkit-scrollbar-thumb {
+  background: #5a5d63;
 }
 
 .manual-panel:not(.expanded) .move-list {
@@ -239,6 +307,7 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
   display: flex;
   align-items: center;
   gap: 8px;
+  grid-column: 1 / -1;
   flex: none;
   padding: 2px 0;
   border: none;

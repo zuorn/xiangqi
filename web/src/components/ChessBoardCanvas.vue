@@ -20,21 +20,26 @@ const POS = PADDING + PIECE / 2;
 const W = 2 * PADDING + PIECE * 9;
 const H = 2 * PADDING + PIECE * 10;
 
-const RED = "#AD1A02";
-const BLACK = "#167B7F";
-const PREV_MARK = "#bf242a";
-const SELECT_MARK = "#0000FF";
-const TIP_FIRST = "#800080";
-const TIP_OTHER = "#008000";
+// Piece character colors (Tiantian Xiangqi style)
+const RED = "#a3261c";
+const BLACK = "#17343a";
+const PREV_MARK = "#c0392b";
+const SELECT_MARK = "#2e86de";
+const TIP_FIRST = "#8e44ad";
+const TIP_OTHER = "#27ae60";
+const LINE_COLOR = "#6f5a40";
+const RIVER_COLOR = "#806a4d";
 
+// Traditional glyphs, as in the reference style.
 const WORDS: Record<string, string> = {
-  r: "车", n: "马", b: "象", a: "士", k: "将", c: "炮", p: "卒",
-  R: "车", N: "马", B: "相", A: "仕", K: "帅", C: "炮", P: "兵"
+  r: "車", n: "馬", b: "象", a: "士", k: "將", c: "炮", p: "卒",
+  R: "車", N: "馬", B: "相", A: "仕", K: "帥", C: "炮", P: "兵"
 };
+
+const FACE_FONT = '"KaiTi", "STKaiti", "楷体", "Kaiti SC", "SimSun", "宋体", "Microsoft YaHei", serif';
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 let ctx: CanvasRenderingContext2D | null = null;
-let boardImage: HTMLImageElement | null = null;
 let ro: ResizeObserver | null = null;
 let viewScale = 1;
 
@@ -64,13 +69,14 @@ function fit() {
   if (!el || !area || !col) return;
   const nav = col.querySelector<HTMLElement>(".nav-bar");
   const splitter = col.querySelector<HTMLElement>(".chart-splitter");
+  const evalBar = col.querySelector<HTMLElement>(".eval-bar");
   const rect = col.getBoundingClientRect();
-  const availW = rect.width;
+  const availW = rect.width - (evalBar?.offsetWidth ?? 0);
   const availH =
     rect.height -
     (nav?.offsetHeight ?? 34) -
     (splitter?.offsetHeight ?? 0) -
-    GAP * 3 -
+    GAP * 2 -
     chartReserved(col);
   if (!(availW > 0) || !(availH > 0)) return;
   const scale = Math.min(availW / W, availH / H, MAX_SCALE);
@@ -91,6 +97,65 @@ function fit() {
     el.height = bh;
     draw();
   }
+}
+
+// 木质棋盘底色：暖色渐变 + 细木纹 + 外框。
+function drawWood(c: CanvasRenderingContext2D) {
+  const base = c.createLinearGradient(0, 0, W, H);
+  base.addColorStop(0, "#f7e2b4");
+  base.addColorStop(0.45, "#f0d5a0");
+  base.addColorStop(1, "#e3bd82");
+  c.fillStyle = base;
+  c.fillRect(0, 0, W, H);
+
+  const glow = c.createRadialGradient(W * 0.42, H * 0.35, 8, W * 0.42, H * 0.35, H * 0.8);
+  glow.addColorStop(0, "rgba(255,250,235,0.38)");
+  glow.addColorStop(1, "rgba(255,250,235,0)");
+  c.fillStyle = glow;
+  c.fillRect(0, 0, W, H);
+
+  let seed = 987654321;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  c.save();
+  c.lineCap = "round";
+  for (let i = 0; i < 110; i++) {
+    const y0 = rnd() * H;
+    const amp = 1.5 + rnd() * 5;
+    const f1 = 0.004 + rnd() * 0.01;
+    const f2 = 0.02 + rnd() * 0.03;
+    const ph = rnd() * Math.PI * 2;
+    const alpha = 0.018 + rnd() * 0.045;
+    c.beginPath();
+    for (let x = -20; x <= W + 20; x += 9) {
+      const yy = y0 + Math.sin(x * f1 + ph) * amp + Math.sin(x * f2 + ph * 1.7) * amp * 0.35;
+      if (x === -20) c.moveTo(x, yy);
+      else c.lineTo(x, yy);
+    }
+    c.strokeStyle = `rgba(143,98,49,${alpha})`;
+    c.lineWidth = 0.5 + rnd() * 1.4;
+    c.stroke();
+  }
+  c.restore();
+
+  const fw = 10;
+  const frame = c.createLinearGradient(0, 0, W, H);
+  frame.addColorStop(0, "#d8ad6c");
+  frame.addColorStop(0.5, "#b17f3e");
+  frame.addColorStop(1, "#825527");
+  c.fillStyle = frame;
+  c.fillRect(0, 0, W, fw);
+  c.fillRect(0, H - fw, W, fw);
+  c.fillRect(0, 0, fw, H);
+  c.fillRect(W - fw, 0, fw, H);
+  c.strokeStyle = "rgba(255,238,200,0.7)";
+  c.lineWidth = 1.4;
+  c.strokeRect(fw + 0.7, fw + 0.7, W - 2 * fw - 1.4, H - 2 * fw - 1.4);
+  c.strokeStyle = "rgba(92,56,22,0.35)";
+  c.lineWidth = 1;
+  c.strokeRect(fw + 2.2, fw + 2.2, W - 2 * fw - 4.4, H - 2 * fw - 4.4);
 }
 
 function drawStars(c: CanvasRenderingContext2D, x: number, y: number, style: string) {
@@ -114,11 +179,9 @@ function drawStars(c: CanvasRenderingContext2D, x: number, y: number, style: str
 }
 
 function drawBoardLines(c: CanvasRenderingContext2D) {
-  c.strokeStyle = "#000000";
-  c.globalAlpha = 0.75;
-  c.lineWidth = PIECE / 40;
-  c.strokeRect(POS - PADDING / 2, POS - PADDING / 2, PIECE * 8 + PADDING, PIECE * 9 + PADDING);
-  c.globalAlpha = 1;
+  c.save();
+  c.strokeStyle = LINE_COLOR;
+  c.globalAlpha = 0.8;
   c.lineWidth = PIECE / 80;
   c.strokeRect(POS, POS, PIECE * 8, PIECE * 9);
 
@@ -159,19 +222,23 @@ function drawBoardLines(c: CanvasRenderingContext2D) {
     drawStars(c, POS + PIECE * i, POS + PIECE * 2, "lr");
     drawStars(c, POS + PIECE * i, POS + PIECE * 7, "lr");
   }
+  c.restore();
 }
 
 function drawCenterText(c: CanvasRenderingContext2D) {
-  const size = PIECE / 2.5;
-  c.font = `${size}px "Microsoft YaHei UI", "Segoe UI", sans-serif`;
-  c.fillStyle = "#000000";
-  c.globalAlpha = 0.55;
-  const baseline = POS + 4.5 * PIECE + size / 3.6;
-  c.fillText("楚", POS + 2 * PIECE - size, baseline);
-  c.fillText("河", POS + 3 * PIECE - size, baseline);
-  c.fillText("汉", POS + 5 * PIECE, baseline);
-  c.fillText("界", POS + 6 * PIECE, baseline);
-  c.globalAlpha = 1;
+  const size = PIECE * 0.62;
+  c.save();
+  c.font = `${size}px ${FACE_FONT}`;
+  c.fillStyle = RIVER_COLOR;
+  c.globalAlpha = 0.92;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  const cy = POS + 4.5 * PIECE;
+  c.fillText("楚", POS + PIECE * 2, cy);
+  c.fillText("河", POS + PIECE * 3, cy);
+  c.fillText("漢", POS + PIECE * 5, cy);
+  c.fillText("界", POS + PIECE * 6, cy);
+  c.restore();
 }
 
 function drawRemark(c: CanvasRenderingContext2D, x: number, y: number, isPrev: boolean) {
@@ -194,38 +261,76 @@ function drawRemark(c: CanvasRenderingContext2D, x: number, y: number, isPrev: b
   polyline([px + len / 2 - tick, py + len / 2, px + len / 2, py + len / 2, px + len / 2, py + len / 2 - tick]);
 }
 
+function drawPiece(c: CanvasRenderingContext2D, x: number, y: number, isRed: boolean, word: string) {
+  const r = PIECE * 0.455;
+
+  // Soft drop shadow toward bottom-right.
+  c.save();
+  c.translate(x + PIECE * 0.04, y + PIECE * 0.06);
+  c.scale(1, 0.92);
+  const shadow = c.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 1.18);
+  shadow.addColorStop(0, "rgba(60,35,15,0.42)");
+  shadow.addColorStop(0.7, "rgba(60,35,15,0.26)");
+  shadow.addColorStop(1, "rgba(60,35,15,0)");
+  c.fillStyle = shadow;
+  c.beginPath();
+  c.arc(0, 0, r * 1.18, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+
+  // Raised golden rim.
+  const rim = c.createLinearGradient(x - r, y - r, x + r, y + r);
+  rim.addColorStop(0, "#ffe9b8");
+  rim.addColorStop(0.35, "#e8bf7a");
+  rim.addColorStop(0.7, "#c68f45");
+  rim.addColorStop(1, "#9a6328");
+  c.fillStyle = rim;
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.fill();
+
+  // Wooden face with a soft radial highlight.
+  const face = c.createRadialGradient(x - r * 0.28, y - r * 0.32, r * 0.08, x, y, r * 0.9);
+  face.addColorStop(0, "#fffaf0");
+  face.addColorStop(0.55, "#f7e6c4");
+  face.addColorStop(1, "#ebd09b");
+  c.fillStyle = face;
+  c.beginPath();
+  c.arc(x, y, r * 0.87, 0, Math.PI * 2);
+  c.fill();
+
+  c.strokeStyle = "rgba(146,99,44,0.45)";
+  c.lineWidth = 1;
+  c.beginPath();
+  c.arc(x, y, r * 0.87, 0, Math.PI * 2);
+  c.stroke();
+
+  c.save();
+  c.strokeStyle = "rgba(255,255,255,0.65)";
+  c.lineWidth = 1.6;
+  c.beginPath();
+  c.arc(x, y, r * 0.94, Math.PI * 1.08, Math.PI * 1.72);
+  c.stroke();
+  c.restore();
+
+  const fs = r * 1.18;
+  c.save();
+  c.font = `bold ${fs}px ${FACE_FONT}`;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillStyle = isRed ? RED : BLACK;
+  c.fillText(word, x, y + fs * 0.03);
+  c.restore();
+}
+
 function drawPieces(c: CanvasRenderingContext2D) {
-  const r = (PIECE - PIECE / 10) / 2;
-  const bw = PIECE / 16;
-  const sw = bw / 4;
-  const fontSize = PIECE / 2;
-  c.font = `${fontSize}px Chessman, "Microsoft YaHei UI", sans-serif`;
-  c.textAlign = "left";
-  c.textBaseline = "alphabetic";
   for (let row = 0; row < 10; row++) {
     const line = props.rows[row] ?? "";
     for (let col = 0; col < 9; col++) {
       const ch = line.charAt(col);
       const word = WORDS[ch];
       if (!word) continue;
-      const x = POS + PIECE * viewX(col);
-      const y = POS + PIECE * viewY(row);
-      const color = ch >= "A" && ch <= "Z" ? RED : BLACK;
-      c.fillStyle = "#ffffff";
-      c.beginPath();
-      c.arc(x, y, r, 0, Math.PI * 2);
-      c.fill();
-      c.strokeStyle = color;
-      c.lineWidth = bw;
-      c.beginPath();
-      c.arc(x, y, r, 0, Math.PI * 2);
-      c.stroke();
-      c.lineWidth = sw;
-      c.beginPath();
-      c.arc(x, y, r - bw * 1.8, 0, Math.PI * 2);
-      c.stroke();
-      c.fillStyle = color;
-      c.fillText(word, x - fontSize / 2, y + fontSize / 2 - fontSize / 5.5);
+      drawPiece(c, POS + PIECE * viewX(col), POS + PIECE * viewY(row), ch >= "A" && ch <= "Z", word);
     }
   }
 }
@@ -287,12 +392,7 @@ function draw() {
   const dpr = window.devicePixelRatio || 1;
   ctx.setTransform(dpr * viewScale, 0, 0, dpr * viewScale, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  if (boardImage?.complete && boardImage.naturalWidth > 0) {
-    ctx.drawImage(boardImage, 0, 0, W, H);
-  } else {
-    ctx.fillStyle = "#f2dfb6";
-    ctx.fillRect(0, 0, W, H);
-  }
+  drawWood(ctx);
   drawBoardLines(ctx);
   drawCenterText(ctx);
   if (props.lastStep) {
@@ -322,17 +422,6 @@ onMounted(() => {
   const el = canvas.value;
   if (!el) return;
   ctx = el.getContext("2d");
-  boardImage = new Image();
-  boardImage.onload = () => draw();
-  boardImage.src = "/assets/board.jpg";
-  const face = new FontFace("Chessman", "url(/assets/chessman.ttf)");
-  face
-    .load()
-    .then((loaded) => {
-      document.fonts.add(loaded);
-      draw();
-    })
-    .catch(() => undefined);
   draw();
   const col = el.closest<HTMLElement>(".board-col");
   ro = new ResizeObserver(() => fit());

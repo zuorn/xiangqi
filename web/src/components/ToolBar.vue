@@ -447,6 +447,7 @@ async function playNow() {
 }
 
 .tool-btn-outer {
+  position: relative;
   display: inline-flex;
   flex: none;
   flex-direction: row;
@@ -457,20 +458,27 @@ async function playNow() {
   padding: 0 7px;
   white-space: nowrap;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: 6px;
   background: none;
   color: var(--fg);
   font: inherit;
   cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease,
+    box-shadow 0.16s ease, transform 0.16s ease;
 }
 
-.tool-btn-outer:hover {
-  background: #232427;
+.tool-btn-outer:not(:disabled):hover {
+  background: #33353b;
+  border-color: #42454c;
 }
 
-.tool-btn-outer.active {
-  border-color: var(--accent);
-  background: rgba(200, 64, 47, 0.15);
+.tool-btn-outer:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.tool-btn-outer:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.22);
+  outline-offset: 1px;
 }
 
 .tool-btn-outer:disabled {
@@ -478,33 +486,66 @@ async function playNow() {
   cursor: default;
 }
 
-.tool-btn-outer:disabled:hover {
-  background: none;
-}
-
 .tool-btn-outer.tool-btn-red,
 .tool-btn-outer.tool-btn-red:hover,
-.tool-btn-outer.tool-btn-red.active,
 .tool-btn-outer.tool-btn-red:disabled {
   color: #e34234;
 }
 
+/* 选中态：柔光渐变 + 内高光 + 底部指示线，按语义区分颜色 */
+.tool-btn-outer.active,
+.tool-btn-outer.mode-auto {
+  --state-rgb: 118, 158, 255;
+  --state-fg: #b9cdff;
+}
+
+/* 连线「自动走子」用青色，和普通选中态区分 */
+.tool-btn-outer.mode-auto {
+  --state-rgb: 74, 172, 208;
+  --state-fg: #9adcf0;
+}
+
 .tool-btn-outer.tool-btn-red.active {
-  border-color: #e34234;
-  background: rgba(227, 66, 52, 0.16);
+  --state-rgb: 235, 105, 88;
+  --state-fg: #ff9b8e;
 }
 
-/* 连线模式为「自动走棋」时用蓝色状态，和执红/连线中的红色区分 */
-.tool-btn-outer.mode-auto,
-.tool-btn-outer.mode-auto:hover {
-  border-color: #3aa6c9;
-  background: rgba(58, 166, 201, 0.16);
-  color: #6cc8e4;
+.tool-btn-outer.active:not(:disabled),
+.tool-btn-outer.mode-auto:not(:disabled) {
+  border-color: rgba(var(--state-rgb), 0.5);
+  background: linear-gradient(
+    180deg,
+    rgba(var(--state-rgb), 0.22),
+    rgba(var(--state-rgb), 0.07)
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(var(--state-rgb), 0.3),
+    0 3px 10px rgba(var(--state-rgb), 0.12);
+  color: var(--state-fg);
 }
 
-.tool-btn-outer.mode-auto .tool-btn-label,
-.tool-btn-outer.mode-auto:hover .tool-btn-label {
-  color: #6cc8e4;
+.tool-btn-outer.active:not(:disabled):hover,
+.tool-btn-outer.mode-auto:not(:disabled):hover {
+  background: linear-gradient(
+    180deg,
+    rgba(var(--state-rgb), 0.3),
+    rgba(var(--state-rgb), 0.12)
+  );
+}
+
+.tool-btn-outer.active:not(:disabled)::after,
+.tool-btn-outer.mode-auto:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--state-fg);
+  box-shadow: 0 0 6px rgba(var(--state-rgb), 0.6);
+  transform: translateX(-50%);
 }
 
 .tool-btn-placeholder {
@@ -550,15 +591,18 @@ async function playNow() {
   white-space: nowrap;
 }
 
-.tool-btn-outer:hover .tool-btn-label,
-.tool-btn-outer.active .tool-btn-label {
+.tool-btn-outer:hover .tool-btn-label {
   color: var(--fg);
 }
 
 .tool-btn-outer.tool-btn-red .tool-btn-label,
-.tool-btn-outer.tool-btn-red:hover .tool-btn-label,
-.tool-btn-outer.tool-btn-red.active .tool-btn-label {
+.tool-btn-outer.tool-btn-red:hover .tool-btn-label {
   color: #e34234;
+}
+
+.tool-btn-outer.active:not(:disabled) .tool-btn-label,
+.tool-btn-outer.mode-auto:not(:disabled) .tool-btn-label {
+  color: var(--state-fg);
 }
 
 .tool-save-group {

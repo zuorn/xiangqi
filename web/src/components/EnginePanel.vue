@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEngineStore, type EngineLine } from "../stores/engine";
 import { useGameStore } from "../stores/game";
@@ -8,6 +8,21 @@ const engine = useEngineStore();
 const game = useGameStore();
 const busy = ref(false);
 const showSettings = ref(false);
+const linesScrolling = ref(false);
+let linesScrollTimer: number | null = null;
+
+function onLinesScroll() {
+  linesScrolling.value = true;
+  if (linesScrollTimer != null) window.clearTimeout(linesScrollTimer);
+  linesScrollTimer = window.setTimeout(() => {
+    linesScrolling.value = false;
+    linesScrollTimer = null;
+  }, 800);
+}
+
+onBeforeUnmount(() => {
+  if (linesScrollTimer != null) window.clearTimeout(linesScrollTimer);
+});
 
 const engineOptions = computed(() => engine.engines);
 
@@ -105,7 +120,7 @@ function timeText(ms: number | null): string {
 <template>
   <section class="engine-panel">
     <header class="panel-head">
-      <h2 class="panel-title">引擎分析</h2>
+      <h2 class="panel-title">引擎</h2>
       <button
         class="mini gear"
         type="button"
@@ -181,7 +196,7 @@ function timeText(ms: number | null): string {
       </div>
     </div>
 
-    <div class="lines">
+    <div class="lines" :class="{ scrolling: linesScrolling }" @scroll="onLinesScroll">
       <article v-for="line in engine.lines" :key="line.rank" class="line" :class="{ first: line.rank === 1 }">
         <div class="line-head">
           <span class="rank">{{ line.rank }}</span>
@@ -283,7 +298,8 @@ function timeText(ms: number | null): string {
 
 .panel-title {
   margin: 0;
-  font-size: 15px;
+  /* 与棋谱面板标题保持一致 */
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 1px;
 }
@@ -396,6 +412,33 @@ function timeText(ms: number | null): string {
   flex-direction: column;
   gap: 8px;
   padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.15s;
+}
+
+.lines:hover,
+.lines.scrolling {
+  scrollbar-color: #5a5d63 transparent;
+}
+
+.lines::-webkit-scrollbar {
+  width: 6px;
+  background: transparent;
+}
+
+.lines::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.lines::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: transparent;
+}
+
+.lines:hover::-webkit-scrollbar-thumb,
+.lines.scrolling::-webkit-scrollbar-thumb {
+  background: #5a5d63;
 }
 
 .line {

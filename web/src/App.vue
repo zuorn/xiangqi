@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import BookPanel from "./components/BookPanel.vue";
 import ChessBoardCanvas from "./components/ChessBoardCanvas.vue";
 import EnginePanel from "./components/EnginePanel.vue";
+import EvalBar from "./components/EvalBar.vue";
 import ManualPanel from "./components/ManualPanel.vue";
 import NavBar from "./components/NavBar.vue";
 import ScoreChart from "./components/ScoreChart.vue";
@@ -184,6 +185,7 @@ onBeforeUnmount(() => {
     <div class="game-body" :style="{ '--side-w': `${sideWidth}px` }">
       <section class="board-col" :style="boardColStyle">
         <div class="board-area">
+          <EvalBar />
           <ChessBoardCanvas
             v-if="game.ready"
             :rows="game.rows"

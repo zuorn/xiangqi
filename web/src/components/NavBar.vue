@@ -116,13 +116,15 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .nav-bar {
-  width: min(100%, var(--board-w, 100%));
+  width: min(100%, calc(var(--board-w, 100%) + 12px));
   height: 34px;
   flex: none;
   display: flex;
   align-items: center;
+  margin-top: -6px;
   padding: 0 8px;
-  border-radius: 8px;
+  /* 顶边贴住棋盘/评估条，只保留下方圆角 */
+  border-radius: 0 0 8px 8px;
   background: var(--bg-panel);
   border: 1px solid #3a3d43;
 }
@@ -137,6 +139,7 @@ onBeforeUnmount(() => {
 }
 
 .nav-btn {
+  position: relative;
   width: 40px;
   height: 26px;
   display: flex;
@@ -148,16 +151,44 @@ onBeforeUnmount(() => {
   background: #232427;
   color: var(--fg);
   cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 .nav-btn:hover:not(:disabled) {
-  border-color: var(--accent);
+  background: #33353b;
+  border-color: #42454c;
+}
+
+.nav-btn:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.22);
+  outline-offset: 1px;
 }
 
 .nav-btn.active:not(:disabled) {
-  border-color: #3aa6c9;
-  background: rgba(58, 166, 201, 0.16);
-  color: #6cc8e4;
+  border-color: rgba(74, 172, 208, 0.55);
+  background: linear-gradient(
+    180deg,
+    rgba(74, 172, 208, 0.22),
+    rgba(74, 172, 208, 0.07)
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 3px 10px rgba(74, 172, 208, 0.14);
+  color: #9adcf0;
+}
+
+.nav-btn.active:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 10px;
+  height: 2px;
+  border-radius: 2px;
+  background: #9adcf0;
+  box-shadow: 0 0 6px rgba(74, 172, 208, 0.6);
+  transform: translateX(-50%);
 }
 
 .nav-btn:disabled {

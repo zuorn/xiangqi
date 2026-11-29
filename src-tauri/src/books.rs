@@ -1,8 +1,12 @@
 use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State};
 use xq_core::{fen_to_board, translate, Grid};
 use xq_formats::{BookEntry, LocalBook, LocalBooks, MoveRule};
@@ -216,6 +220,106 @@ pub fn book_query(
             source: e.source,
         })
         .collect())
+}
+
+fn url_encode(input: &str) -> String {
+    let mut out = String::new();
+    for b in input.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+fn decode_chunked(body: &str) -> String {
+    let mut out = String::new();
+    let mut rest = body;
+    while let Some((size_line, after)) = rest.split_once("\r\n") {
+        let size = usize::from_str_radix(size_line.trim(), 16).unwrap_or(0);
+        if size == 0 || after.len() < size {
+            break;
+        }
+        out.push_str(&after[..size]);
+        rest = &after[size..];
+        rest = rest.strip_prefix("\r\n").unwrap_or(rest);
+    }
+    out
+}
+
+// 象棋云库（chessdb.cn）HTTP 代理：WebView 不直接发 HTTP 请求，避免混合内容限制。
+#[tauri::command]
+pub fn cloud_book_query(fen: String) -> Result<String, String> {
+    let path = format!(
+        "/chessdb.php?action=queryall&board={}&showall=0",
+        url_encode(&fen)
+    );
+    let mut stream = TcpStream::connect("api.chessdb.cn:81").map_err(|e| e.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(8)))
+        .map_err(|e| e.to_string())?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(8)))
+        .map_err(|e| e.to_string())?;
+    write!(
+        stream,
+        "GET {} HTTP/1.1\r\nHost: api.chessdb.cn:81\r\nConnection: close\r\nUser-Agent: tchess\r\n\r\n",
+        path
+    )
+    .map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    stream.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&buf);
+    let body = text.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or(&text);
+    Ok(decode_chunked(body).trim().to_string())
+}
+
+// 云库着法是同一局面下的并列候选，不能按连续棋谱批量标注。
+#[tauri::command]
+pub fn cloud_book_names(fen: String, moves: Vec<std::string::String>) -> Vec<String> {
+    let Some(grid) = fen_to_board(&fen) else {
+        return moves;
+    };
+    moves
+        .iter()
+        .map(|mv| translate(&grid, mv, false))
+        .collect()
+}
+
+// 大师谱查询代理：WebView 直连会被 CORS / 网络策略拦截，统一走 Rust 后端。
+#[tauri::command]
+pub fn master_book_lookup(fen: String, payload: Option<Value>) -> Result<Value, String> {
+    let mut body = json!({
+        "fen": fen,
+        "scopes": ["official"]
+    });
+    if let Some(Value::Object(map)) = payload {
+        if let Some(obj) = body.as_object_mut() {
+            obj.extend(map);
+        }
+    }
+
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let response = client
+        .post("https://xiangqiai.com/api/positions/lookup")
+        .header("Accept", "application/json")
+        .header("User-Agent", "tchess")
+        .json(&body)
+        .send()
+        .map_err(|e| e.to_string())?;
+
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("大师谱请求失败（HTTP {}）", status.as_u16()));
+    }
+
+    response.json::<Value>().map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

@@ -17,6 +17,12 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
+reqwest = { version = "0.13", default-features = false, features = [
+    "blocking",
+    "json",
+    "rustls",
+    "system-proxy",
+] }
 image = { version = "0.25", default-features = false }
 xq-core = { path = "../crates/xq-core" }
 xq-engine = { path = "../crates/xq-engine" }
