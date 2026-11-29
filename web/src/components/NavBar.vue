@@ -1,16 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { useGameStore } from "../stores/game";
 import { useManualStore } from "../stores/manual";
 
 const manual = useManualStore();
-const game = useGameStore();
-
-const label = computed(() => {
-  if (!manual.open) return `当前对局 · 共 ${game.history.length} 步`;
-  if (manual.cursor < 0) return `开始 · 共 ${manual.nodes.length} 步`;
-  return `第 ${manual.cursor + 1} / ${manual.nodes.length} 步`;
-});
 
 const atStart = computed(() => !manual.open || manual.cursor <= -1);
 const atEnd = computed(
@@ -20,7 +12,6 @@ const atEnd = computed(
 
 <template>
   <div class="nav-bar">
-    <span class="nav-label">{{ label }}</span>
     <div class="nav-buttons">
       <button
         class="nav-btn"
@@ -74,37 +65,28 @@ const atEnd = computed(
 
 <style scoped>
 .nav-bar {
-  width: 100%;
+  width: min(100%, var(--board-w, 100%));
   height: 34px;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: 8px;
   background: var(--bg-panel);
   border: 1px solid #3a3d43;
 }
 
-.nav-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--fg-dim);
-  font-variant-numeric: tabular-nums;
-}
-
 .nav-buttons {
-  margin-left: auto;
+  width: 100%;
+  height: 100%;
   display: flex;
-  gap: 4px;
+  align-items: center;
+  justify-content: space-evenly;
 }
 
 .nav-btn {
-  width: 26px;
-  height: 24px;
+  width: 36px;
+  height: 26px;
   display: flex;
   align-items: center;
   justify-content: center;

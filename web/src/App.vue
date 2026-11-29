@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import BookPanel from "./components/BookPanel.vue";
 import ChessBoardCanvas from "./components/ChessBoardCanvas.vue";
 import EnginePanel from "./components/EnginePanel.vue";
@@ -15,22 +15,177 @@ const game = useGameStore();
 const engine = useEngineStore();
 const manual = useManualStore();
 
+const SIDE_MIN = 264;
+const SIDE_MAX = 560;
+const SIDE_KEY = "ui.sideWidth";
+
+const CHART_MIN = 80;
+const ENGINE_MIN = 200;
+const MANUAL_MIN = 120;
+const CHART_KEY = "ui.chartHeight";
+const ENGINE_KEY = "ui.engineHeight";
+const MANUAL_KEY = "ui.manualHeight";
+
+function clamp(width: number, min: number, max: number): number {
+  return Math.round(Math.max(min, Math.min(width, max)));
+}
+
+function clampSide(width: number): number {
+  const max = Math.min(SIDE_MAX, Math.max(SIDE_MIN, window.innerWidth - 340));
+  return clamp(width, SIDE_MIN, max);
+}
+
+function loadNumber(key: string): number | null {
+  const stored = Number(localStorage.getItem(key));
+  return Number.isFinite(stored) && stored > 0 ? stored : null;
+}
+
+function saveNumber(key: string, value: number | null) {
+  if (value == null) {
+    localStorage.removeItem(key);
+  } else {
+    localStorage.setItem(key, String(value));
+  }
+}
+
+const sideWidth = ref(clampSide(loadNumber(SIDE_KEY) ?? 320));
+const chartHeight = ref<number | null>(loadNumber(CHART_KEY));
+const engineHeight = ref<number | null>(
+  loadNumber(ENGINE_KEY) != null ? Math.max(ENGINE_MIN, loadNumber(ENGINE_KEY)!) : null
+);
+const manualHeight = ref<number | null>(
+  loadNumber(MANUAL_KEY) != null ? Math.max(MANUAL_MIN, loadNumber(MANUAL_KEY)!) : null
+);
+
+const resizing = ref(false);
+const rowTarget = ref<"engine" | "manual" | "chart" | null>(null);
+let startX = 0;
+let startY = 0;
+let startSize = 0;
+
+function startResize(e: MouseEvent) {
+  resizing.value = true;
+  startX = e.clientX;
+  startSize = sideWidth.value;
+  document.body.classList.add("resizing");
+  window.addEventListener("mousemove", onResizeMove);
+  window.addEventListener("mouseup", endResize);
+  e.preventDefault();
+}
+
+function onResizeMove(e: MouseEvent) {
+  sideWidth.value = clampSide(startSize - (e.clientX - startX));
+}
+
+function endResize() {
+  if (!resizing.value) return;
+  resizing.value = false;
+  document.body.classList.remove("resizing");
+  window.removeEventListener("mousemove", onResizeMove);
+  window.removeEventListener("mouseup", endResize);
+  saveNumber(SIDE_KEY, sideWidth.value);
+}
+
+function measured(selector: string): number {
+  return document.querySelector<HTMLElement>(selector)?.getBoundingClientRect().height ?? 0;
+}
+
+function startRowResize(target: "engine" | "manual" | "chart", e: MouseEvent) {
+  rowTarget.value = target;
+  startY = e.clientY;
+  startSize =
+    target === "engine"
+      ? measured(".engine-panel")
+      : target === "manual"
+        ? measured(".manual-panel")
+        : measured(".score-chart");
+  document.body.classList.add("resizing-row");
+  window.addEventListener("mousemove", onRowResizeMove);
+  window.addEventListener("mouseup", endRowResize);
+  e.preventDefault();
+}
+
+function onRowResizeMove(e: MouseEvent) {
+  const target = rowTarget.value;
+  if (!target) return;
+  const delta = e.clientY - startY;
+  if (target === "chart") {
+    const col = document.querySelector<HTMLElement>(".board-col");
+    const max = Math.max(CHART_MIN + 40, (col?.clientHeight ?? 600) - 240);
+    chartHeight.value = clamp(startSize - delta, CHART_MIN, max);
+    return;
+  }
+  const side = document.querySelector<HTMLElement>(".side-area");
+  const sideH = side?.clientHeight ?? 600;
+  if (target === "engine") {
+    const max = Math.max(ENGINE_MIN + 40, sideH - 220);
+    engineHeight.value = clamp(startSize + delta, ENGINE_MIN, max);
+  } else {
+    const used = engineHeight.value ?? measured(".engine-panel");
+    const max = Math.max(MANUAL_MIN + 40, sideH - used - 160);
+    manualHeight.value = clamp(startSize + delta, MANUAL_MIN, max);
+  }
+}
+
+function endRowResize() {
+  const target = rowTarget.value;
+  if (!target) return;
+  rowTarget.value = null;
+  document.body.classList.remove("resizing-row");
+  window.removeEventListener("mousemove", onRowResizeMove);
+  window.removeEventListener("mouseup", endRowResize);
+  if (target === "chart") saveNumber(CHART_KEY, chartHeight.value);
+  else if (target === "engine") saveNumber(ENGINE_KEY, engineHeight.value);
+  else saveNumber(MANUAL_KEY, manualHeight.value);
+}
+
+const boardColStyle = computed(() => ({
+  "--chart-h": `${chartHeight.value ?? CHART_MIN}px`
+}));
+
+const chartStyle = computed(() =>
+  chartHeight.value == null
+    ? undefined
+    : { flex: "0 0 auto", height: `${chartHeight.value}px` }
+);
+
+const engineStyle = computed(() =>
+  engineHeight.value == null
+    ? undefined
+    : { flex: "0 0 auto", height: `${engineHeight.value}px` }
+);
+
+const manualStyle = computed(() =>
+  manualHeight.value == null
+    ? undefined
+    : {
+        flex: "0 0 auto",
+        height: `${manualHeight.value}px`,
+        "--manual-list-max": "none"
+      }
+);
+
 onMounted(() => {
   void game.load();
+});
+
+onBeforeUnmount(() => {
+  endResize();
+  endRowResize();
 });
 </script>
 
 <template>
   <main class="game-shell">
     <header class="game-header">
-      <h1 class="title">TCHESS</h1>
+      <h1 class="title">RCHESS</h1>
       <span class="status" :class="{ alert: game.message === '将军！' || game.gameOver }">
         {{ game.error || game.message }}
       </span>
     </header>
     <ToolBar />
-    <div class="game-body">
-      <section class="board-col">
+    <div class="game-body" :style="{ '--side-w': `${sideWidth}px` }">
+      <section class="board-col" :style="boardColStyle">
         <div class="board-area">
           <ChessBoardCanvas
             v-if="game.ready"
@@ -42,12 +197,45 @@ onMounted(() => {
           />
         </div>
         <NavBar />
+        <div
+          class="row-splitter chart-splitter"
+          :class="{ dragging: rowTarget === 'chart' }"
+          role="separator"
+          aria-orientation="horizontal"
+          title="拖动调整局势图高度"
+          @mousedown="startRowResize('chart', $event)"
+        />
+        <ScoreChart :style="chartStyle" />
       </section>
+      <div
+        class="side-splitter"
+        :class="{ dragging: resizing }"
+        role="separator"
+        aria-orientation="vertical"
+        title="拖动调整侧栏宽度"
+        @mousedown="startResize"
+      />
       <aside class="side-area">
-        <EnginePanel />
-        <ManualPanel />
+        <EnginePanel :style="engineStyle" />
+        <div
+          class="row-splitter"
+          :class="{ dragging: rowTarget === 'engine' }"
+          role="separator"
+          aria-orientation="horizontal"
+          title="拖动调整引擎面板高度"
+          @mousedown="startRowResize('engine', $event)"
+        />
+        <ManualPanel :style="manualStyle" />
+        <div
+          v-show="!manual.open"
+          class="row-splitter"
+          :class="{ dragging: rowTarget === 'manual' }"
+          role="separator"
+          aria-orientation="horizontal"
+          title="拖动调整棋谱面板高度"
+          @mousedown="startRowResize('manual', $event)"
+        />
         <BookPanel v-show="!manual.open" />
-        <ScoreChart />
       </aside>
     </div>
   </main>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { CellPoint, StepPair } from "../stores/game";
 
 const props = defineProps<{
@@ -34,6 +34,54 @@ const WORDS: Record<string, string> = {
 const canvas = ref<HTMLCanvasElement | null>(null);
 let ctx: CanvasRenderingContext2D | null = null;
 let boardImage: HTMLImageElement | null = null;
+let ro: ResizeObserver | null = null;
+let viewScale = 1;
+
+const CHART_MIN = 80;
+const GAP = 6;
+const MAX_SCALE = 2;
+
+function chartReserved(col: HTMLElement): number {
+  const raw = getComputedStyle(col).getPropertyValue("--chart-h");
+  const v = parseFloat(raw);
+  return Number.isFinite(v) && v > 0 ? v : CHART_MIN;
+}
+
+function fit() {
+  const el = canvas.value;
+  const area = el?.parentElement;
+  const col = area?.closest<HTMLElement>(".board-col");
+  if (!el || !area || !col) return;
+  const nav = col.querySelector<HTMLElement>(".nav-bar");
+  const splitter = col.querySelector<HTMLElement>(".chart-splitter");
+  const rect = col.getBoundingClientRect();
+  const availW = rect.width;
+  const availH =
+    rect.height -
+    (nav?.offsetHeight ?? 34) -
+    (splitter?.offsetHeight ?? 0) -
+    GAP * 3 -
+    chartReserved(col);
+  if (!(availW > 0) || !(availH > 0)) return;
+  const scale = Math.min(availW / W, availH / H, MAX_SCALE);
+  if (!(scale > 0)) return;
+  viewScale = scale;
+  const cssW = W * scale;
+  const cssH = H * scale;
+  el.style.width = `${cssW}px`;
+  el.style.height = `${cssH}px`;
+  area.style.flex = "0 0 auto";
+  area.style.height = `${cssH}px`;
+  col.style.setProperty("--board-w", `${cssW}px`);
+  const dpr = window.devicePixelRatio || 1;
+  const bw = Math.round(cssW * dpr);
+  const bh = Math.round(cssH * dpr);
+  if (el.width !== bw || el.height !== bh) {
+    el.width = bw;
+    el.height = bh;
+    draw();
+  }
+}
 
 function drawStars(c: CanvasRenderingContext2D, x: number, y: number, style: string) {
   const offset = PIECE / 16;
@@ -227,7 +275,7 @@ function drawTips(c: CanvasRenderingContext2D) {
 function draw() {
   if (!ctx) return;
   const dpr = window.devicePixelRatio || 1;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(dpr * viewScale, 0, 0, dpr * viewScale, 0, 0);
   ctx.clearRect(0, 0, W, H);
   if (boardImage?.complete && boardImage.naturalWidth > 0) {
     ctx.drawImage(boardImage, 0, 0, W, H);
@@ -263,11 +311,6 @@ function onClick(e: MouseEvent) {
 onMounted(() => {
   const el = canvas.value;
   if (!el) return;
-  const dpr = window.devicePixelRatio || 1;
-  el.width = Math.round(W * dpr);
-  el.height = Math.round(H * dpr);
-  el.style.width = `${W}px`;
-  el.style.height = `${H}px`;
   ctx = el.getContext("2d");
   boardImage = new Image();
   boardImage.onload = () => draw();
@@ -281,6 +324,17 @@ onMounted(() => {
     })
     .catch(() => undefined);
   draw();
+  const col = el.closest<HTMLElement>(".board-col");
+  ro = new ResizeObserver(() => fit());
+  if (col) ro.observe(col);
+  const chart = col?.querySelector<HTMLElement>(".score-chart");
+  if (chart) ro.observe(chart);
+  fit();
+});
+
+onBeforeUnmount(() => {
+  ro?.disconnect();
+  ro = null;
 });
 
 watch(() => [props.rows, props.selected, props.lastStep, props.tips], () => draw(), { deep: true });
@@ -293,6 +347,8 @@ watch(() => [props.rows, props.selected, props.lastStep, props.tips], () => draw
 <style scoped>
 .board-canvas {
   display: block;
+  max-width: 100%;
+  max-height: 100%;
   cursor: pointer;
   border-radius: 6px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);

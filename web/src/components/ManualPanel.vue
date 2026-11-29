@@ -20,11 +20,6 @@ const manual = useManualStore();
 const game = useGameStore();
 const listEl = ref<HTMLElement | null>(null);
 
-const recordState = computed(() => {
-  if (!game.history.length) return "尚无着法";
-  return game.dirty ? "未保存" : "已保存";
-});
-
 function toRows(
   items: { text: string; remark?: string | null }[],
   currentIndex: number,
@@ -63,6 +58,12 @@ const rows = computed<MoveRow[]>(() =>
 
 const startCurrent = computed(() => manual.open && manual.cursor === -1);
 
+const stepText = computed(() =>
+  manual.cursor < 0
+    ? `开始 · 共 ${manual.nodes.length} 步`
+    : `第 ${manual.cursor + 1} / ${manual.nodes.length} 步`
+);
+
 function jumpTo(cell: MoveCell | null) {
   if (!cell || cell.index === null) return;
   void manual.jump(cell.index);
@@ -94,6 +95,7 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
       <span v-if="manual.open" class="file-name" :title="manual.path">
         {{ manual.fileName }}
       </span>
+      <span v-if="manual.open" class="step-count">{{ stepText }}</span>
       <button v-if="manual.open" class="mini" type="button" @click="manual.close()">
         关闭
       </button>
@@ -104,13 +106,6 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
         {{ manual.name }}<span v-if="manual.name && manual.metaLine"> · </span>{{ manual.metaLine }}
       </p>
     </template>
-    <div v-else class="record-row">
-      <span class="record-label">当前对局</span>
-      <span class="record-count">{{ game.history.length }} 步</span>
-      <span class="record-state" :class="{ dirty: game.dirty }">
-        {{ recordState }}
-      </span>
-    </div>
 
     <div ref="listEl" class="move-list">
       <button
@@ -195,6 +190,13 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
   color: var(--fg-dim);
 }
 
+.step-count {
+  flex: none;
+  font-size: 12px;
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+}
+
 .mini {
   padding: 3px 8px;
   border: 1px solid #3a3d43;
@@ -219,34 +221,6 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
   white-space: nowrap;
 }
 
-.record-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-}
-
-.record-label {
-  color: var(--fg-dim);
-}
-
-.record-count {
-  color: var(--fg-dim);
-  font-variant-numeric: tabular-nums;
-}
-
-.record-state {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: #232427;
-  color: var(--fg-dim);
-  font-size: 11px;
-}
-
-.record-state.dirty {
-  color: #e0a33a;
-}
-
 .move-list {
   flex: 1;
   min-height: 0;
@@ -258,7 +232,7 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
 }
 
 .manual-panel:not(.expanded) .move-list {
-  max-height: 168px;
+  max-height: var(--manual-list-max, 168px);
 }
 
 .start-row {

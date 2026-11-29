@@ -172,7 +172,6 @@ async function toggleAnalyze() {
 <style scoped>
 .tool-buttons-container {
   width: 100%;
-  max-width: 1008px;
   height: 54px;
   display: flex;
   align-items: center;

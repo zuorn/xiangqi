@@ -209,12 +209,13 @@ watch(() => game.scores, () => draw(), { deep: true });
 
 <style scoped>
 .score-chart {
-  flex: none;
-  height: 176px;
+  flex: 1 1 80px;
+  min-height: 80px;
+  width: min(100%, var(--board-w, 100%));
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: 4px;
+  padding: 8px 10px;
   border-radius: 8px;
   background: var(--bg-panel);
   border: 1px solid #3a3d43;

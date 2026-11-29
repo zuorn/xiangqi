@@ -7,6 +7,7 @@ import { useGameStore } from "../stores/game";
 const engine = useEngineStore();
 const game = useGameStore();
 const busy = ref(false);
+const showSettings = ref(false);
 
 const engineOptions = computed(() => engine.engines);
 
@@ -105,6 +106,18 @@ function timeText(ms: number | null): string {
   <section class="engine-panel">
     <header class="panel-head">
       <h2 class="panel-title">引擎分析</h2>
+      <button
+        class="mini gear"
+        type="button"
+        title="引擎设置"
+        @click="showSettings = true"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+          <circle cx="16" cy="7" r="2" />
+          <circle cx="10" cy="17" r="2" />
+        </svg>
+      </button>
     </header>
 
     <div class="engine-row">
@@ -118,30 +131,40 @@ function timeText(ms: number | null): string {
       <button class="mini" type="button" :disabled="!engine.selected" @click="removeEngine">删除</button>
     </div>
 
-    <div class="engine-row think-row">
-      <label class="think">
-        思考
-        <select v-model="engine.playModel">
-          <option value="time">固定时间</option>
-          <option value="depth">固定深度</option>
-          <option value="nodes">固定节点</option>
-          <option value="infinite">无限思考</option>
-        </select>
-      </label>
-      <label v-if="engine.playModel !== 'infinite'" class="think-value">
-        <input v-model.number="engine.playValue" type="number" min="1" />
-        <span>{{ thinkUnit }}</span>
-      </label>
-      <label v-if="engine.selectedConfig?.options.MultiPV !== undefined" class="multipv">
-        路数
-        <select :value="String(engine.multipv)" @change="onMultipv">
-          <option v-for="n in 5" :key="n" :value="String(n)">{{ n }}</option>
-        </select>
-      </label>
-    </div>
-
     <p v-if="engine.error" class="panel-error">{{ engine.error }}</p>
     <p v-if="busy" class="panel-hint">正在探测引擎…</p>
+
+    <div v-if="showSettings" class="modal-mask" @click.self="showSettings = false">
+      <div class="modal-card">
+        <header class="modal-head">
+          <h3 class="modal-title">引擎设置</h3>
+          <button class="mini" type="button" @click="showSettings = false">关闭</button>
+        </header>
+        <div class="engine-row think-row">
+          <label class="think">
+            思考
+            <select v-model="engine.playModel">
+              <option value="time">固定时间</option>
+              <option value="depth">固定深度</option>
+              <option value="nodes">固定节点</option>
+              <option value="infinite">无限思考</option>
+            </select>
+          </label>
+          <label v-if="engine.playModel !== 'infinite'" class="think-value">
+            <input v-model.number="engine.playValue" type="number" min="1" />
+            <span>{{ thinkUnit }}</span>
+          </label>
+        </div>
+        <div v-if="engine.selectedConfig?.options.MultiPV !== undefined" class="engine-row">
+          <label class="multipv">
+            路数
+            <select :value="String(engine.multipv)" @change="onMultipv">
+              <option v-for="n in 5" :key="n" :value="String(n)">{{ n }}</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </div>
 
     <div class="lines">
       <article v-for="line in engine.lines" :key="line.rank" class="line" :class="{ first: line.rank === 1 }">
@@ -167,8 +190,8 @@ function timeText(ms: number | null): string {
   flex-direction: column;
   gap: 10px;
   width: 100%;
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
+  min-height: 220px;
   padding: 12px;
   border-radius: 8px;
   background: var(--bg-panel);
@@ -178,6 +201,63 @@ function timeText(ms: number | null): string {
 .panel-head {
   display: flex;
   align-items: center;
+}
+
+.gear {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
+}
+
+.gear svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.modal-card {
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid #3a3d43;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal-head .mini {
+  margin-left: auto;
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 1px;
 }
 
 .panel-title {

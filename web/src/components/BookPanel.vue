@@ -107,15 +107,10 @@ async function playHit(hit: BookHit) {
 </script>
 
 <template>
-  <section class="book-panel" :class="{ expanded: showSettings }">
+  <section class="book-panel">
     <header class="panel-head">
       <h2 class="panel-title">开局库</h2>
-      <button
-        class="mini"
-        type="button"
-        :class="{ active: showSettings }"
-        @click="showSettings = !showSettings"
-      >
+      <button class="mini" type="button" @click="showSettings = true">
         设置
       </button>
       <label class="book-toggle">
@@ -127,63 +122,6 @@ async function playHit(hit: BookHit) {
         启用
       </label>
     </header>
-
-    <div v-if="showSettings" class="book-settings">
-      <div class="book-list">
-        <div v-for="p in book.settings.books" :key="p" class="book-item">
-          <span class="book-name" :title="p">{{ fileName(p) }}</span>
-          <button class="mini" type="button" @click="removeBook(p)">
-            移除
-          </button>
-        </div>
-        <p v-if="!book.settings.books.length" class="panel-hint">尚未添加本地库</p>
-      </div>
-      <button class="mini add" type="button" :disabled="busy" @click="addBook">
-        添加开局库…
-      </button>
-      <div class="setting-row">
-        <label class="setting">
-          选招
-          <select :value="book.settings.moveRule" @change="onRule">
-            <option value="BEST_SCORE">最佳分数</option>
-            <option value="BEST_WINRATE">最佳胜率</option>
-            <option value="POSITIVE_RANDOM">正分随机</option>
-            <option value="FULL_RANDOM">全随机</option>
-          </select>
-        </label>
-        <label class="setting">
-          脱谱步数
-          <input
-            type="number"
-            min="0"
-            max="9999"
-            :value="book.settings.offManualSteps"
-            @change="onOffManual"
-          />
-        </label>
-      </div>
-      <div class="setting-row">
-        <label class="setting">
-          延迟(ms)
-          <input
-            type="number"
-            min="0"
-            max="600000"
-            :value="book.settings.delayStart"
-            @change="onDelayStart"
-          />
-          <span>~</span>
-          <input
-            type="number"
-            min="0"
-            max="600000"
-            :value="book.settings.delayEnd"
-            @change="onDelayEnd"
-          />
-        </label>
-      </div>
-      <p class="panel-hint">双击库招可直接走子；引擎对弈时自动取首条。</p>
-    </div>
 
     <div class="book-hits">
       <article
@@ -204,14 +142,78 @@ async function playHit(hit: BookHit) {
       <p v-if="book.error" class="panel-error">{{ book.error }}</p>
       <p v-else-if="!book.hits.length" class="panel-hint">{{ emptyText }}</p>
     </div>
+
+    <div v-if="showSettings" class="modal-mask" @click.self="showSettings = false">
+      <div class="modal-card">
+        <header class="modal-head">
+          <h3 class="modal-title">开局库设置</h3>
+          <button class="mini" type="button" @click="showSettings = false">关闭</button>
+        </header>
+        <div class="book-settings">
+          <div class="book-list">
+            <div v-for="p in book.settings.books" :key="p" class="book-item">
+              <span class="book-name" :title="p">{{ fileName(p) }}</span>
+              <button class="mini" type="button" @click="removeBook(p)">
+                移除
+              </button>
+            </div>
+            <p v-if="!book.settings.books.length" class="panel-hint">尚未添加本地库</p>
+          </div>
+          <button class="mini add" type="button" :disabled="busy" @click="addBook">
+            添加开局库…
+          </button>
+          <div class="setting-row">
+            <label class="setting">
+              选招
+              <select :value="book.settings.moveRule" @change="onRule">
+                <option value="BEST_SCORE">最佳分数</option>
+                <option value="BEST_WINRATE">最佳胜率</option>
+                <option value="POSITIVE_RANDOM">正分随机</option>
+                <option value="FULL_RANDOM">全随机</option>
+              </select>
+            </label>
+            <label class="setting">
+              脱谱步数
+              <input
+                type="number"
+                min="0"
+                max="9999"
+                :value="book.settings.offManualSteps"
+                @change="onOffManual"
+              />
+            </label>
+          </div>
+          <div class="setting-row">
+            <label class="setting">
+              延迟(ms)
+              <input
+                type="number"
+                min="0"
+                max="600000"
+                :value="book.settings.delayStart"
+                @change="onDelayStart"
+              />
+              <span>~</span>
+              <input
+                type="number"
+                min="0"
+                max="600000"
+                :value="book.settings.delayEnd"
+                @change="onDelayEnd"
+              />
+            </label>
+          </div>
+          <p class="panel-hint">双击库招可直接走子；引擎对弈时自动取首条。</p>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .book-panel {
-  flex: none;
-  height: 248px;
-  transition: height 0.15s ease;
+  flex: 1 1 200px;
+  min-height: 140px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -221,8 +223,43 @@ async function playHit(hit: BookHit) {
   border: 1px solid #3a3d43;
 }
 
-.book-panel.expanded {
-  height: 372px;
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.modal-card {
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid #3a3d43;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal-head .mini {
+  margin-left: auto;
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 1px;
 }
 
 .panel-head {
@@ -253,11 +290,6 @@ async function playHit(hit: BookHit) {
   cursor: default;
 }
 
-.mini.active {
-  border-color: var(--accent);
-  color: #fff;
-}
-
 .book-toggle {
   margin-left: auto;
   display: flex;
@@ -268,15 +300,14 @@ async function playHit(hit: BookHit) {
   cursor: pointer;
 }
 
+.book-toggle input {
+  accent-color: var(--accent);
+}
+
 .book-settings {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  border-radius: 6px;
-  background: #232427;
-  max-height: 236px;
-  overflow-y: auto;
+  gap: 8px;
 }
 
 .book-list {

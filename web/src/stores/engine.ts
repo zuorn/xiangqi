@@ -74,7 +74,7 @@ export const useEngineStore = defineStore("engine", {
     analyzing: false,
     awaitingMove: false,
     playModel: "time" as ThinkModel,
-    playValue: 5000,
+    playValue: 1000,
     searchPly: 0,
     searchRedToMove: true,
     error: "",

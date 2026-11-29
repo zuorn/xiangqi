@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "TCHESS",
+  "productName": "RCHESS",
   "version": "3.0.0-alpha.1",
   "identifier": "com.sojourners.chess",
   "build": {
@@ -13,11 +13,11 @@
     "windows": [
       {
         "label": "main",
-        "title": "TCHESS",
+        "title": "RCHESS",
         "width": 1280,
         "height": 960,
-        "minWidth": 1080,
-        "minHeight": 900,
+        "minWidth": 980,
+        "minHeight": 720,
         "center": true
       }
     ],
