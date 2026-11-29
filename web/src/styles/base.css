@@ -1,0 +1,125 @@
+:root {
+  --bg: #1e1f22;
+  --bg-panel: #2b2d31;
+  --fg: #e6e6e6;
+  --fg-dim: #9aa0a6;
+  --accent: #c8402f;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 8px;
+}
+
+.game-shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 20px 16px;
+  gap: 10px;
+}
+
+.game-header {
+  width: 100%;
+  max-width: 1008px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.game-header .title {
+  font-size: 20px;
+  letter-spacing: 2px;
+}
+
+.status {
+  color: var(--fg-dim);
+  font-size: 14px;
+}
+
+.status.alert {
+  color: #e0a33a;
+  font-weight: 600;
+}
+
+.restart {
+  margin-left: auto;
+  padding: 5px 14px;
+  border: 1px solid #3a3d43;
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--fg);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.restart:hover {
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.game-body {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.board-area {
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.side-area {
+  width: 320px;
+  height: 744px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.version {
+  color: var(--fg-dim);
+  font-size: 0.6em;
+  font-weight: 400;
+}
+
+.hint {
+  margin: 0;
+  color: var(--fg-dim);
+}

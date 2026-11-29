@@ -1,0 +1,195 @@
+//! 棋谱树模型与 PGN 读写，语义与 Java 版 `com.sojourners.chess.manual` 一致。
+//!
+//! 模型对应 Java `ChessManual` / `ManualRecord`；PGN 解析、写出与编码探测在
+//! [`pgn`] 子模块，翻译规则复用 `xq-core` 的记谱函数。
+
+pub mod pgn;
+
+use xq_core::{cn_to_step, fen_to_board, in_bounds, step_for_board, step_for_engine, translate, Grid, Step, EMPTY};
+
+pub use pgn::{parse_pgn_text, pgn_text, read_pgn, save_pgn};
+
+/// 棋谱节点，对应 Java `ManualRecord`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ManualRecord {
+    pub id: i32,
+    pub score: Option<i32>,
+    pub mv: Option<String>,
+    pub cn: Option<String>,
+    pub remark: Option<String>,
+    pub next: usize,
+    pub children: Vec<ManualRecord>,
+}
+
+impl ManualRecord {
+    /// 普通着法节点；`mv` 为引擎坐标，`cn` 为中文记谱。
+    pub fn new(id: i32, mv: Option<&str>, cn: Option<&str>) -> Self {
+        Self {
+            id,
+            mv: mv.map(str::to_string),
+            cn: cn.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    /// 根节点：`id=0, cnMove="开始局面", score=0`。
+    pub fn head() -> Self {
+        Self {
+            id: 0,
+            score: Some(0),
+            cn: Some("开始局面".to_string()),
+            ..Default::default()
+        }
+    }
+}
+
+/// 棋谱，对应 Java `ChessManual`；元数据可为空。
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChessManual {
+    pub name: Option<String>,
+    pub date: Option<String>,
+    pub city: Option<String>,
+    pub red: Option<String>,
+    pub black: Option<String>,
+    pub fen: String,
+    pub head: ManualRecord,
+}
+
+impl ChessManual {
+    pub fn new(fen: &str) -> Self {
+        Self {
+            name: None,
+            date: None,
+            city: None,
+            red: None,
+            black: None,
+            fen: fen.to_string(),
+            head: ManualRecord::head(),
+        }
+    }
+}
+
+fn apply_step(grid: &mut Grid, step: Step) {
+    if !in_bounds(step.start) || !in_bounds(step.end) {
+        return;
+    }
+    grid[step.end.y as usize][step.end.x as usize] = grid[step.start.y as usize][step.start.x as usize];
+    grid[step.start.y as usize][step.start.x as usize] = EMPTY;
+}
+
+/// 中文记谱线性反解，对应 `PgnChessManualImpl.translateCnMove`：只走主链。
+pub(crate) fn translate_cn_main_line(cm: &mut ChessManual) {
+    let Some(mut grid) = fen_to_board(&cm.fen) else {
+        return;
+    };
+    let mut cur = &mut cm.head;
+    loop {
+        if cur.id > 0 {
+            if let Some(cn) = cur.cn.clone() {
+                if !cn.is_empty() {
+                    if let Some(step) = cn_to_step(&grid, &cn) {
+                        cur.mv = Some(step_for_engine(step));
+                        apply_step(&mut grid, step);
+                    }
+                }
+            }
+        }
+        let next = cur.next;
+        let Some(child) = cur.children.get_mut(next) else {
+            break;
+        };
+        cur = child;
+    }
+}
+
+/// ICCS 着法翻译，对应 `ChessManualService.translate`：DFS 全树，进入前落子、返回后撤销。
+pub(crate) fn translate_iccs(cm: &mut ChessManual) {
+    let Some(mut grid) = fen_to_board(&cm.fen) else {
+        return;
+    };
+    walk_iccs(&mut cm.head, &mut grid);
+}
+
+fn walk_iccs(rec: &mut ManualRecord, grid: &mut Grid) {
+    let mut undo: Option<(Step, char)> = None;
+    if rec.id > 0 {
+        if let Some(mv) = rec.mv.clone() {
+            if !mv.is_empty() {
+                rec.cn = Some(translate(grid, &mv, false));
+                if let Some(step) = step_for_board(&mv) {
+                    if in_bounds(step.start) && in_bounds(step.end) {
+                        let captured = grid[step.end.y as usize][step.end.x as usize];
+                        apply_step(grid, step);
+                        undo = Some((step, captured));
+                    }
+                }
+            }
+        }
+    }
+    for child in &mut rec.children {
+        walk_iccs(child, grid);
+    }
+    if let Some((step, captured)) = undo {
+        grid[step.start.y as usize][step.start.x as usize] = grid[step.end.y as usize][step.end.x as usize];
+        grid[step.end.y as usize][step.end.x as usize] = captured;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FEN: &str =
+        "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1";
+
+    fn sample() -> ChessManual {
+        let mut cm = ChessManual::new(FEN);
+        cm.name = Some("测试".into());
+        cm.city = Some("北京".into());
+        cm.date = Some("2026-11-29".into());
+        cm.red = Some("甲".into());
+        cm.black = Some("乙".into());
+        cm.head.remark = Some("开局备注".into());
+        let mut m1 = ManualRecord::new(1, Some("h2e2"), Some("炮二平五"));
+        m1.remark = Some("中炮".into());
+        m1.children.push(ManualRecord::new(2, Some("h9g7"), Some("马８进７")));
+        cm.head.children.push(m1);
+        cm
+    }
+
+    #[test]
+    fn pgn_text_matches_java_layout() {
+        let expected = concat!(
+            "[Game \"Chinese Chess\"]\r\n",
+            "[Event \"测试\"]\r\n",
+            "[Site \"北京\"]\r\n",
+            "[Date \"2026-11-29\"]\r\n",
+            "[Red \"甲\"]\r\n",
+            "[Black \"乙\"]\r\n",
+            "[Result \"*\"]\r\n",
+            "[FEN \"rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1\"]\r\n",
+            "[Format \"Chinese\"]\r\n",
+            "{开局备注}\r\n",
+            "\r\n",
+            "1. 炮二平五 {中炮}\r\n",
+            "    马８进７ \r\n",
+            "*",
+        );
+        assert_eq!(pgn_text(&sample()), expected);
+    }
+
+    #[test]
+    fn parse_roundtrips_written_text() {
+        let cm = parse_pgn_text(&pgn_text(&sample()));
+        assert_eq!(cm, sample());
+    }
+
+    #[test]
+    fn null_metadata_is_written_like_java() {
+        let cm = ChessManual::new(FEN);
+        let text = pgn_text(&cm);
+        assert!(text.contains("[Event \"null\"]\r\n"));
+        assert!(text.contains("[Site \"null\"]\r\n"));
+        assert!(text.ends_with("\r\n\r\n*"));
+    }
+}

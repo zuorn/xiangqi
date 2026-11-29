@@ -48,9 +48,14 @@
 
 ## M4 棋谱
 
-- [ ] PGN 读写（含中文数字/ASCII 数字变体）
+- [x] M4a 棋谱内核 + PGN 读写 2026-11-29（本轮不含 UI）
+  - `xq-core::notation::cn_to_step`：中文记谱反解（前/中/后、一二三四五、ASCII→全角、按兵种落点），与 `XiangqiUtils.translateCnMove` 对齐
+  - `xq-formats::manual`：`ManualRecord`/`ChessManual` 树模型；PGN 解析（标签、备注、步数、结果、无 FEN 补初始 FEN、` r `→` w `）；中文模式主链反解、ICCS 模式 DFS 全树翻译
+  - 编码探测 UTF-8→GBK→ISO-8859-1（BOM 优先且保留 BOM 字符，复刻 Java 怪癖）；写出固定标签序、`null` 元数据、`\r\n`、UTF-8
+  - Java fixtures：`tools/fixture-gen/PgnFixtureGen.java`（最小 ChessBoard 桩规避 JavaFX 初始化）+ `manual.json`、7 个 PGN 样本；BOM 样本记录 Java NPE，Rust 侧安全跳过非法记谱
+  - 验收：`cargo test --workspace` 80 项全绿（含 PGN 差分 4 项：cnMoves、逐文件树/保存文本、BOM 安全解析、分支只写主链）；`npm run build` 绿
+- [ ] M4b 棋谱树/回放/自动保存（UI 接入）
 - [ ] XQF、CBR、TXQ 读写
-- [ ] 棋谱树/回放/自动保存
 - 验收：Java 版样本全部可读；保存文件用 Java 版可读回
 
 ## M5 识别与连线
@@ -67,6 +72,6 @@
 
 ## 当前状态
 
-已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a。
+已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a。
 进行中：无。
-下一步：M3 人工窗口核对（可选夹具见 `crates/xq-formats/tests/fixtures/`），随后 M4；PGN 库/云库按需再开。
+下一步：M3 人工窗口核对（可选夹具见 `crates/xq-formats/tests/fixtures/`）；M4b 棋谱 UI 与 XQF/CBR/TXQ 待开；PGN 库/云库按需再开。

@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+encoding_rs = "0.8"
 rusqlite = { version = "0.32", features = ["bundled"] }
 xq-core = { path = "../xq-core" }
 

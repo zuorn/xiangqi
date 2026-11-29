@@ -1,0 +1,14 @@
+[Game "Chinese Chess"]
+[Event "测试对局"]
+[Site "北京"]
+[Date "2026-11-29"]
+[Red "甲"]
+[Black "乙"]
+[Result "*"]
+[Format "Chinese"]
+
+{开局说明}
+1. 炮二平五 {中炮}
+    马８进７ 
+2. 马二进三 车９平８ 
+3. 车一平二 {收官} *

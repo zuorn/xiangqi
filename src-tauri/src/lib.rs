@@ -1,0 +1,57 @@
+mod books;
+mod commands;
+mod engine;
+
+#[tauri::command]
+fn app_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .manage(engine::EngineManager::new())
+        .manage(books::BookManager::new())
+        .setup(|app| {
+            books::init(app.handle());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_version,
+            commands::new_game,
+            commands::play_move,
+            engine::engine_settings,
+            engine::engine_add,
+            engine::engine_remove,
+            engine::engine_select,
+            engine::engine_set_multipv,
+            engine::engine_analyze,
+            engine::engine_stop,
+            engine::engine_shutdown,
+            books::book_settings,
+            books::book_add,
+            books::book_remove,
+            books::book_set_enabled,
+            books::book_set_move_rule,
+            books::book_set_off_manual,
+            books::book_set_delay,
+            books::book_query
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            use tauri::Manager;
+            app_handle.state::<engine::EngineManager>().shutdown();
+        }
+    });
+}

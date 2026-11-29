@@ -1,0 +1,194 @@
+import { defineStore } from "pinia";
+import { inTauri, ipc } from "../services/ipc";
+import {
+  parseEngineMove,
+  setEngineMoveHandler,
+  setEngineScoreHandler,
+  useEngineStore
+} from "./engine";
+
+export interface CellPoint {
+  x: number;
+  y: number;
+}
+
+export interface StepPair {
+  from: CellPoint;
+  to: CellPoint;
+}
+
+export type Side = "red" | "black";
+
+function moveString(from: CellPoint, to: CellPoint): string {
+  const col = (x: number) => String.fromCharCode("a".charCodeAt(0) + x);
+  return `${col(from.x)}${9 - from.y}${col(to.x)}${9 - to.y}`;
+}
+
+function isRedChar(ch: string): boolean {
+  return ch >= "A" && ch <= "Z";
+}
+
+export const useGameStore = defineStore("game", {
+  state: () => ({
+    fen: "",
+    rows: [] as string[],
+    history: [] as string[],
+    scores: [] as (number | null)[],
+    redGo: true,
+    selected: null as CellPoint | null,
+    lastStep: null as StepPair | null,
+    message: "",
+    gameOver: false,
+    ready: false,
+    engineSide: null as Side | null,
+    error: ""
+  }),
+  getters: {
+    turn(state): Side {
+      return state.redGo ? "red" : "black";
+    }
+  },
+  actions: {
+    async load(fen?: string) {
+      if (!inTauri()) {
+        this.error = "请在 Tauri 桌面环境中运行（npm run tauri dev）";
+        return;
+      }
+      try {
+        const state = await ipc.newGame(fen);
+        this.fen = state.fen;
+        this.rows = state.rows;
+        this.history = [];
+        this.scores = [null];
+        this.redGo = state.redGo;
+        this.selected = null;
+        this.lastStep = null;
+        this.gameOver = false;
+        this.error = "";
+        this.ready = true;
+        this.message = state.redGo ? "红方走棋" : "黑方走棋";
+        setEngineMoveHandler((mv) => void this.onEngineBestMove(mv));
+        setEngineScoreHandler((ply, score) => this.setScore(ply, score));
+        const engine = useEngineStore();
+        if (this.engineSide) {
+          this.maybeTriggerEngineMove();
+        } else if (engine.analyzing) {
+          void engine.start(this.fen, this.history, {
+            ply: 0,
+            redToMove: this.redGo
+          });
+        }
+      } catch (e) {
+        this.error = `加载局面失败：${String(e)}`;
+      }
+    },
+    async restart() {
+      await this.load();
+    },
+    pieceAt(x: number, y: number): string {
+      return this.rows[y]?.charAt(x) ?? " ";
+    },
+    clickCell(x: number, y: number) {
+      if (!this.ready || this.gameOver) return;
+      if (this.engineSide === this.turn) return;
+      const ch = this.pieceAt(x, y);
+      const sel = this.selected;
+      if (sel) {
+        if (sel.x === x && sel.y === y) {
+          this.selected = null;
+          return;
+        }
+        const selPiece = this.pieceAt(sel.x, sel.y);
+        if (ch !== " " && isRedChar(ch) === isRedChar(selPiece)) {
+          this.selected = { x, y };
+          return;
+        }
+        void this.play(sel, { x, y });
+      } else if (ch !== " " && isRedChar(ch) === this.redGo) {
+        this.selected = { x, y };
+      }
+    },
+    async play(from: CellPoint, to: CellPoint) {
+      try {
+        const mv = moveString(from, to);
+        const result = await ipc.playMove(this.fen, mv);
+        this.fen = result.fen;
+        this.rows = result.rows;
+        this.history.push(mv);
+        this.scores.push(null);
+        this.redGo = result.redGo;
+        this.lastStep = { from, to };
+        this.selected = null;
+        const engine = useEngineStore();
+        if (result.mate) {
+          this.gameOver = true;
+          this.engineSide = null;
+          this.message = this.redGo ? "黑方胜" : "红方胜";
+          void engine.stop();
+        } else {
+          this.message = result.check ? "将军！" : this.redGo ? "红方走棋" : "黑方走棋";
+          if (this.engineSide) {
+            if (this.engineSide === this.turn) {
+              this.maybeTriggerEngineMove();
+            } else {
+              engine.clearLines();
+            }
+          } else {
+            engine.onPositionChanged(this.fen, this.history, {
+              ply: this.history.length,
+              redToMove: this.redGo
+            });
+          }
+        }
+      } catch (e) {
+        if (String(e) === "self_check") {
+          this.message = "不可送将";
+        }
+      }
+    },
+    async setEngineSide(side: Side) {
+      if (this.engineSide === side) {
+        await this.stopAutoPlay();
+        return;
+      }
+      this.engineSide = side;
+      await useEngineStore().stop();
+      this.maybeTriggerEngineMove();
+    },
+    async stopAutoPlay() {
+      if (!this.engineSide) return;
+      this.engineSide = null;
+      await useEngineStore().stop();
+      if (!this.gameOver) {
+        this.message = this.redGo ? "红方走棋" : "黑方走棋";
+      }
+    },
+    maybeTriggerEngineMove() {
+      if (!this.ready || this.gameOver || !this.engineSide) return;
+      if (this.engineSide !== this.turn) return;
+      this.message = "引擎思考中…";
+      void useEngineStore().move(this.fen, this.history, {
+        ply: this.history.length,
+        redToMove: this.redGo
+      });
+    },
+    setScore(ply: number, score: number) {
+      if (ply >= 0 && ply < this.scores.length) {
+        this.scores[ply] = score;
+      }
+    },
+    async playEngineMove(mv: string) {
+      if (!this.ready || this.gameOver) return;
+      const parsed = parseEngineMove(mv);
+      if (!parsed) return;
+      await this.play(parsed.from, parsed.to);
+    },
+    async onEngineBestMove(mv: string | null) {
+      if (!mv || this.gameOver || !this.engineSide) return;
+      if (this.engineSide !== this.turn) return;
+      const parsed = parseEngineMove(mv);
+      if (!parsed) return;
+      await this.play(parsed.from, parsed.to);
+    }
+  }
+});
