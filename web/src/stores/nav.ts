@@ -65,10 +65,15 @@ export const useNavStore = defineStore("nav", () => {
   async function jump(target: number) {
     if (!game.ready || total.value === 0) return;
     const next = Math.max(-1, Math.min(target, total.value - 1));
+
     if (manual.open) {
+      // loadReplay 会清空评分；保留整条曲线，只移动当前步标记
+      const nodeScores = [null, ...manual.nodes.map((n) => n.score)];
       await manual.jump(next);
+      game.scores = nodeScores;
       return;
     }
+
     if (next >= total.value - 1) {
       if (game.replayMode && liveSnapshot) {
         game.restoreSession(liveSnapshot);
@@ -77,10 +82,16 @@ export const useNavStore = defineStore("nav", () => {
       liveCursor.value = total.value - 1;
       return;
     }
+
+    // 保存完整评分：回放后曲线仍显示全部着法，只移动当前步标记
     ensureSnapshot();
+    const fullScores = liveSnapshot ? [...liveSnapshot.scores] : [...game.scores];
     const fen = liveSnapshot?.startFen ?? game.startFen;
     await game.loadReplay(fen, history.value.slice(0, next + 1));
-    if (!game.error) liveCursor.value = next;
+    if (!game.error) {
+      game.scores = fullScores;
+      liveCursor.value = next;
+    }
   }
 
   async function step(delta: number) {

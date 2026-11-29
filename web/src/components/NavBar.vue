@@ -90,10 +90,10 @@ onBeforeUnmount(() => {
         type="button"
         title="下一步（长按连续）"
         :disabled="nav.atEnd"
-        @pointerdown="holdStart(goNext)"
+        @pointerdown="holdStart(nav.next)"
         @pointerup="holdEnd"
         @pointerleave="holdEnd"
-        @click="clickOrHold(goNext)"
+        @click="clickOrHold(nav.next)"
       >
         <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
           <path d="M184.49,136.49l-80,80a12,12,0,0,1-17-17L159,128,87.51,56.49a12,12,0,1,1,17-17l80,80A12,12,0,0,1,184.49,136.49Z" />
@@ -104,7 +104,7 @@ onBeforeUnmount(() => {
         type="button"
         title="跳到最后"
         :disabled="nav.atEnd"
-        @click="clickOrHold(goLast)"
+        @click="clickOrHold(nav.last)"
       >
         <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
           <path d="M152.49,119.51a12,12,0,0,1,0,17l-80,80a12,12,0,0,1-17-17L127,128,55.51,56.49a12,12,0,0,1,17-17ZM184,36a12,12,0,0,0-12,12V208a12,12,0,0,0,24,0V48a12,12,0,0,0-12-12Z" />
