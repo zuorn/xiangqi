@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { inTauri, ipc } from "../services/ipc";
 import { manualIpc } from "../services/manual";
+import { playSound } from "../services/sound";
 import {
   parseEngineMove,
   setEngineMoveHandler,
@@ -248,17 +249,20 @@ export const useGameStore = defineStore("game", {
         const selPiece = this.pieceAt(sel.x, sel.y);
         if (ch !== " " && isRedChar(ch) === isRedChar(selPiece)) {
           this.selected = { x, y };
+          playSound("click");
           return;
         }
         void this.play(sel, { x, y });
       } else if (ch !== " " && isRedChar(ch) === this.redGo) {
         this.selected = { x, y };
+        playSound("click");
       }
     },
     async play(from: CellPoint, to: CellPoint): Promise<boolean> {
       if (this.replayMode) return false;
       try {
         const mv = moveString(from, to);
+        const capture = this.pieceAt(to.x, to.y) !== " ";
         const result = await ipc.playMove(this.fen, mv);
         this.fen = result.fen;
         this.rows = result.rows;
@@ -274,9 +278,11 @@ export const useGameStore = defineStore("game", {
           this.engineRed = false;
           this.engineBlack = false;
           this.message = this.redGo ? "黑方胜" : "红方胜";
+          playSound("win");
           void engine.stop();
         } else {
           this.message = result.check ? "将军！" : this.redGo ? "红方走棋" : "黑方走棋";
+          playSound(result.check ? "check" : capture ? "capture" : "move");
           if (this.autoPlaying) {
             if (this.enginePlays(this.turn)) {
               this.maybeTriggerEngineMove();
@@ -294,6 +300,7 @@ export const useGameStore = defineStore("game", {
       } catch (e) {
         if (String(e) === "self_check") {
           this.message = "不可送将";
+          playSound("check");
         }
         return false;
       }

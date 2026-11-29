@@ -31,7 +31,7 @@
   - 引擎执红/执黑，`bestmove` 驱动自动走子；思考模式：固定时间/固定深度/固定节点/无限（立即走子）
   - 验收：Pikafish 真机多回合人机对弈至将死；四种思考模式生效；轮引擎时棋盘锁定、停手可控、分析↔对弈切换无错招
 - [x] M2c 比分图 2026-11-29
-  - 侧栏底部「局势图」Canvas 曲线：rank-1 评分按红方视角采集（将杀 ±(30000−步数)），Java 三段坐标（±333/±900/±9999），悬停显示步数与分数
+  - 侧栏底部「局势图」Canvas 曲线：rank-1 评分按红方视角采集（将杀 ±(30000−步数)），Y 轴按当前对局最大评分自适应刻度（1/2/5×10^k，空局默认 ±900；2026-11-29 调整，不再固定 ±333/±900/±9999），悬停显示步数与分数
   - 验收：曲线数值与引擎第 1 路一致（黑走取反已核对）；走子实时更新；重开清空；点击跳转留待 M4 棋谱树
 
 ## M3 开局库
@@ -88,6 +88,12 @@
   - 局势图默认 `flex: 1 1 80px` 填满窗口剩余高度（棋盘到上限后空白留在局势图下方）；新增棋盘/局势图之间的横向分隔条，高度 80–列高−240 可拖，持久化 `ui.chartHeight`
   - 右侧新增两条横向分隔条：引擎（≥200）与棋谱（≥120，展开时隐藏）；开局库自适应剩余高度；持久化 `ui.engineHeight` / `ui.manualHeight`，手动高度时棋谱列表解除 168px 上限
   - 验收：`npm run build` 绿；内置浏览器 + IPC 桩（1146×987）：棋盘顶距工具栏 8px、导航条距棋盘 6px、局势图底=窗口底；拖拽局势图 80→280、钳制 80/630，引擎 336→456、棋谱 67→147，刷新后恢复，控制台无错误；真实窗口手感留待人工核对
+- [x] M4b7 走棋音效 2026-11-29
+  - 复用 Java `sound/*.wav`（click/move/capture/check/win）复制到 `web/public/assets/sound/`；`services/sound.ts` 用 Web Audio 懒加载解码播放，资源缺失或无音频设备时静默
+  - 触发时机对齐 Java `ChessBoard`：选子/换选 click；走后按 绝杀 win > 将军 check > 吃子 capture > 走子 move；送将拦截（self_check）check；引擎与连线走子同走 `game.play()` 自动发声
+  - 工具栏末尾新增「音效/静音」开关（喇叭图标随状态变化），持久化 `localStorage["ui.sound"]`，默认开启；再次开启时播放试听音
+  - WebView2 加固（修「仍无声音」）：首个 pointerdown/keydown 手势即解锁 `AudioContext` 并预载；播放时若上下文 suspended 则等待 `resume()` 后再 start；Web Audio 失败回退 `HTMLAudioElement`；`tauri.conf.json` 增加 `additionalBrowserArgs`（`--autoplay-policy=no-user-gesture-required` 并保留 Tauri 默认 disable-features）
+  - 验收：`npm run build` 绿；内置浏览器资源 200、5 个 wav 均可解码（73/173/308/571/2910ms）、开关切换与持久化正确、14 个按钮无溢出、控制台无错误；真实窗口听感留待人工核对
 - [ ] M4b2b 备注编辑、分支树、自动保存（时间戳备份）
 - [ ] XQF、CBR、TXQ 读写
 - 验收：Java 版样本全部可读；保存文件用 Java 版可读回
@@ -116,6 +122,6 @@
 
 ## 当前状态
 
-已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a、M4b1、M4b2a（含两列着法表补充）、M4b3、M4b4、M4b5、M4b6、M5a、M5b。
+已完成：M0、M1a、M1b、M2a、M2b、M2c、M3a、M4a、M4b1、M4b2a（含两列着法表补充）、M4b3、M4b4、M4b5、M4b6、M4b7、M5a、M5b。
 进行中：无。
-下一步：M5b 天天象棋网页版人工核对（自动走子 + 观战分析、窗口移动/缩放、停止路径）；M4b1/M4b2a/M4b3/M4b4/M4b5/M4b6/M3a 真实窗口人工核对（夹具见 `crates/xq-formats/tests/fixtures/`；M4b4/M4b5/M4b6 重点核对最小窗口 980×720、侧栏拖宽、局势图/右侧面板纵向拖拽手感）；M4b2b 备注编辑/分支/自动保存与 XQF/CBR/TXQ 待开；PGN 库/云库按需再开。
+下一步：M5b 天天象棋网页版人工核对（自动走子 + 观战分析、窗口移动/缩放、停止路径）；M4b1/M4b2a/M4b3/M4b4/M4b5/M4b6/M3a 真实窗口人工核对（夹具见 `crates/xq-formats/tests/fixtures/`；M4b4/M4b5/M4b6 重点核对最小窗口 980×720、侧栏拖宽、局势图/右侧面板纵向拖拽手感，M4b7 核对音效听感）；M4b2b 备注编辑/分支/自动保存与 XQF/CBR/TXQ 待开；PGN 库/云库按需再开。

@@ -8,9 +8,7 @@ const canvas = ref<HTMLCanvasElement | null>(null);
 const tip = ref<HTMLDivElement | null>(null);
 const tipText = ref("");
 
-const FIRST_SEGMENT_SCORE = 333;
-const SECOND_SEGMENT_SCORE = 900;
-const MAX_SCORE = 9999;
+const DEFAULT_STEP = 300;
 const LINE_COLOR = "#f3622d";
 const GRID_COLOR = "#33363b";
 const ZERO_COLOR = "#4a4d52";
@@ -26,37 +24,12 @@ interface Point {
 let points: Point[] = [];
 let ro: ResizeObserver | null = null;
 
-function toAxisValue(score: number): number {
-  const magnitude = Math.min(Math.abs(score), MAX_SCORE);
-  let position: number;
-  if (magnitude <= FIRST_SEGMENT_SCORE) {
-    position = magnitude / FIRST_SEGMENT_SCORE;
-  } else if (magnitude <= SECOND_SEGMENT_SCORE) {
-    position =
-      1 +
-      (magnitude - FIRST_SEGMENT_SCORE) /
-        (SECOND_SEGMENT_SCORE - FIRST_SEGMENT_SCORE);
-  } else {
-    position =
-      2 + (magnitude - SECOND_SEGMENT_SCORE) / (MAX_SCORE - SECOND_SEGMENT_SCORE);
-  }
-  return Math.sign(score) * position;
-}
-
-function toScore(axis: number): number {
-  const position = Math.min(Math.abs(axis), 3);
-  let score: number;
-  if (position <= 1) {
-    score = position * FIRST_SEGMENT_SCORE;
-  } else if (position <= 2) {
-    score =
-      FIRST_SEGMENT_SCORE +
-      (position - 1) * (SECOND_SEGMENT_SCORE - FIRST_SEGMENT_SCORE);
-  } else {
-    score =
-      SECOND_SEGMENT_SCORE + (position - 2) * (MAX_SCORE - SECOND_SEGMENT_SCORE);
-  }
-  return Math.sign(axis) * score;
+// 刻度取 1/2/5×10^k 中不小于 v 的最小值，保证轴标签是整数。
+function niceCeil(v: number): number {
+  if (v <= 1) return 1;
+  const exp = Math.pow(10, Math.floor(Math.log10(v)));
+  const unit = v / exp;
+  return (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 5 ? 5 : 10) * exp;
 }
 
 function draw() {
@@ -85,14 +58,23 @@ function draw() {
   const pw = w - left - right;
   const ph = h - top - bottom;
   if (pw <= 0 || ph <= 0) return;
-  const clamp = (v: number) => Math.max(-3, Math.min(3, v));
-  const yOf = (axis: number) => top + ((3 - clamp(axis)) / 6) * ph;
+
+  const scores = game.scores;
+  let maxAbs = 0;
+  for (const s of scores) {
+    if (s != null && Math.abs(s) > maxAbs) maxAbs = Math.abs(s);
+  }
+  const step = maxAbs > 0 ? Math.max(1, niceCeil(maxAbs / 3)) : DEFAULT_STEP;
+  const yOf = (score: number) => {
+    const t = Math.max(-3, Math.min(3, score / step));
+    return top + ((3 - t) / 6) * ph;
+  };
 
   ctx.font = "10px 'Segoe UI', 'Microsoft YaHei UI', sans-serif";
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
   for (let t = -3; t <= 3; t++) {
-    const y = yOf(t);
+    const y = yOf(step * t);
     ctx.strokeStyle = t === 0 ? ZERO_COLOR : GRID_COLOR;
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -100,16 +82,15 @@ function draw() {
     ctx.lineTo(w - right, y);
     ctx.stroke();
     ctx.fillStyle = LABEL_COLOR;
-    ctx.fillText(String(Math.round(toScore(t))), left - 5, y);
+    ctx.fillText(String(step * t), left - 5, y);
   }
 
-  const scores = game.scores;
   const n = scores.length;
   const xOf = (i: number) => left + (n <= 1 ? 0 : (i * pw) / (n - 1));
   points = [];
   scores.forEach((s, i) => {
     if (s == null) return;
-    points.push({ i, x: xOf(i), y: yOf(toAxisValue(s)), score: s });
+    points.push({ i, x: xOf(i), y: yOf(s), score: s });
   });
 
   if (!points.length) {

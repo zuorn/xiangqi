@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
 import LinkPanel from "./LinkPanel.vue";
 import { ipc } from "../services/ipc";
+import { isSoundEnabled, setSoundEnabled } from "../services/sound";
 import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
 import { useLinkStore } from "../stores/link";
@@ -14,6 +15,12 @@ const link = useLinkStore();
 const manual = useManualStore();
 const recognizing = ref(false);
 const showLinkSettings = ref(false);
+const soundOn = ref(isSoundEnabled());
+
+function toggleSound() {
+  soundOn.value = !soundOn.value;
+  setSoundEnabled(soundOn.value);
+}
 
 const linkModeLabel = computed(() =>
   link.mode === "watch" ? "观战分析" : "自动走子"
@@ -281,6 +288,19 @@ async function toggleAnalyze() {
         <circle cx="8" cy="17" r="2" />
       </svg>
       <span class="tool-btn-label">连线设置</span>
+    </button>
+    <button
+      class="tool-btn-outer"
+      type="button"
+      :title="`音效开关（当前：${soundOn ? '开' : '关'}）`"
+      @click="toggleSound"
+    >
+      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9v6h4l5 4V5L8 9z" />
+        <path v-if="soundOn" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
+        <path v-else d="M17 9l4 6M21 9l-4 6" />
+      </svg>
+      <span class="tool-btn-label">{{ soundOn ? "音效" : "静音" }}</span>
     </button>
   </div>
   <LinkPanel v-if="showLinkSettings" @close="showLinkSettings = false" />
