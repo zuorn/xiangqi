@@ -148,11 +148,17 @@ jobs:
           if (-not (Test-Path $dll)) { throw "缺少 onnxruntime.dll" }
           Copy-Item $dll "$appDir/onnxruntime.dll"
 
-          if (Test-Path "$releaseDir/model") {
-            Copy-Item "$releaseDir/model" "$appDir/model" -Recurse
+          # 程序目录下的资源：模型 + 图片/音效（exe 内不再打这些静态资源）
+          foreach ($res in @("model", "assets")) {
+            if (Test-Path "$releaseDir/$res") {
+              Copy-Item "$releaseDir/$res" "$appDir/$res" -Recurse
+            }
           }
           if (-not (Test-Path "$appDir/model/yolov11.onnx")) {
             throw "便携包缺少 model/yolov11.onnx"
+          }
+          if (-not (Test-Path "$appDir/assets/sound/move.wav")) {
+            throw "便携包缺少 assets/sound"
           }
 
           $zip = "artifacts/${product}_${version}_windows-x64_portable.zip"

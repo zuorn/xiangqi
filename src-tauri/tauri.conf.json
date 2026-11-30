@@ -22,7 +22,10 @@
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null,
+      "assetProtocol": { "enable": true, "scope": ["$RESOURCE/**"] }
+    }
   },
   "bundle": {
     "active": true,
@@ -34,7 +37,10 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../assets/model/yolov11.onnx": "model/yolov11.onnx"
+      "../assets/model/yolov11.onnx": "model/yolov11.onnx",
+      "../web/public/assets/board.jpg": "assets/board.jpg",
+      "../web/public/assets/chessman.ttf": "assets/chessman.ttf",
+      "../web/public/assets/sound/*": "assets/sound/"
     }
   }
 }
