@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { resolveResource } from "@tauri-apps/api/path";
 import type { CellPoint, StepPair } from "../stores/game";
 
 const props = defineProps<{
@@ -37,6 +39,44 @@ const WORDS: Record<string, string> = {
 };
 
 const FACE_FONT = '"KaiTi", "STKaiti", "楷体", "Kaiti SC", "SimSun", "宋体", "Microsoft YaHei", serif';
+
+// 棋子按类型外置为程序目录下的 pieces/<side>_<type>.png；缺文件时回退到程序化绘制。
+const PIECE_TYPES: Record<string, string> = {
+  r: "chariot", n: "horse", b: "elephant", a: "advisor", k: "king", c: "cannon", p: "pawn"
+};
+const PIECE_NAMES = Object.values(PIECE_TYPES);
+const PIECE_BOX = 1.25;
+const pieceImgs = new Map<string, HTMLImageElement>();
+
+function pieceKey(ch: string): string {
+  const type = PIECE_TYPES[ch.toLowerCase()];
+  if (!type) return "";
+  const side = ch >= "A" && ch <= "Z" ? "red" : "black";
+  return `${side}_${type}`;
+}
+
+async function loadPieces() {
+  await Promise.all(
+    (["red", "black"] as const).flatMap((side) =>
+      PIECE_NAMES.map(async (type) => {
+        const key = `${side}_${type}`;
+        try {
+          const path = await resolveResource(`pieces/${key}.png`);
+          const img = new Image();
+          await new Promise<void>((resolve, reject) => {
+            img.onload = () => resolve();
+            img.onerror = () => reject(new Error(key));
+            img.src = convertFileSrc(path);
+          });
+          pieceImgs.set(key, img);
+        } catch {
+          // 资源缺失（如浏览器内调试）时保持程序化绘制
+        }
+      })
+    )
+  );
+  draw();
+}
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 let ctx: CanvasRenderingContext2D | null = null;
@@ -261,7 +301,14 @@ function drawRemark(c: CanvasRenderingContext2D, x: number, y: number, isPrev: b
   polyline([px + len / 2 - tick, py + len / 2, px + len / 2, py + len / 2, px + len / 2, py + len / 2 - tick]);
 }
 
-function drawPiece(c: CanvasRenderingContext2D, x: number, y: number, isRed: boolean, word: string) {
+function drawPiece(c: CanvasRenderingContext2D, x: number, y: number, isRed: boolean, word: string, key: string) {
+  const img = pieceImgs.get(key);
+  if (img) {
+    const box = PIECE * PIECE_BOX;
+    c.drawImage(img, x - box / 2, y - box / 2, box, box);
+    return;
+  }
+
   const r = PIECE * 0.455;
 
   // Soft drop shadow toward bottom-right.
@@ -330,7 +377,7 @@ function drawPieces(c: CanvasRenderingContext2D) {
       const ch = line.charAt(col);
       const word = WORDS[ch];
       if (!word) continue;
-      drawPiece(c, POS + PIECE * viewX(col), POS + PIECE * viewY(row), ch >= "A" && ch <= "Z", word);
+      drawPiece(c, POS + PIECE * viewX(col), POS + PIECE * viewY(row), ch >= "A" && ch <= "Z", word, pieceKey(ch));
     }
   }
 }
@@ -429,6 +476,7 @@ onMounted(() => {
   const chart = col?.querySelector<HTMLElement>(".score-chart");
   if (chart) ro.observe(chart);
   fit();
+  void loadPieces();
 });
 
 onBeforeUnmount(() => {

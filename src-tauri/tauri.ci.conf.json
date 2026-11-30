@@ -5,6 +5,7 @@
       "../web/public/assets/board.jpg": "assets/board.jpg",
       "../web/public/assets/chessman.ttf": "assets/chessman.ttf",
       "../web/public/assets/sound/*": "assets/sound/",
+      "../pieces/*": "pieces/",
       "../target/ort/onnxruntime.dll": "onnxruntime.dll"
     }
   }

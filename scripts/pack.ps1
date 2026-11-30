@@ -78,7 +78,8 @@ try {
     $appDir = Join-Path $stage $product
     New-Item -ItemType Directory -Path $appDir -Force | Out-Null
 
-    $exe = Get-ChildItem -Path "$releaseDir/*.exe" | Select-Object -First 1
+    $exe = Get-ChildItem -Path "$releaseDir/rchess.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $exe) { $exe = Get-ChildItem -Path "$releaseDir/*.exe" | Where-Object Name -ne 'rchess*.exe' | Select-Object -First 1 }
     Copy-Item $exe.FullName (Join-Path $appDir "$product.exe")
 
     $dll = Join-Path $releaseDir 'onnxruntime.dll'
@@ -86,13 +87,14 @@ try {
     if (-not (Test-Path $dll)) { throw '缺少 onnxruntime.dll' }
     Copy-Item $dll (Join-Path $appDir 'onnxruntime.dll')
 
-    foreach ($res in @('model', 'assets')) {
+    foreach ($res in @('model', 'assets', 'pieces')) {
       $src = Join-Path $releaseDir $res
       if (-not (Test-Path $src)) { $src = Join-Path 'target/release' $res }
       if (Test-Path $src) { Copy-Item $src (Join-Path $appDir $res) -Recurse -Force }
     }
     if (-not (Test-Path (Join-Path $appDir 'model/yolov11.onnx'))) { throw '便携包缺少 model/yolov11.onnx' }
     if (-not (Test-Path (Join-Path $appDir 'assets/sound/move.wav'))) { throw '便携包缺少 assets/sound' }
+    if (-not (Test-Path (Join-Path $appDir 'pieces/red_king.png'))) { throw '便携包缺少 pieces' }
 
     $zipPath = Join-Path $out "${product}_${version}_windows-x64_portable.zip"
     Compress-Archive -Path $appDir -DestinationPath $zipPath -Force
