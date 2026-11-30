@@ -106,7 +106,9 @@ jobs:
           "onnxruntime.dll: {0:N1} MB" -f ($dll.Length / 1MB)
 
       - name: Build app + NSIS installer
-        run: npx tauri build --bundles nsis
+        # tauri.ci.conf.json 在 bundle.resources 里追加 onnxruntime.dll，
+        # 让安装版和便携版都自带运行时 DLL
+        run: npx tauri build --bundles nsis --config src-tauri/tauri.ci.conf.json
 
       - name: Assemble installer + portable package
         shell: pwsh

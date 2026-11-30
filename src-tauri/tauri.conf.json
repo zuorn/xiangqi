@@ -34,8 +34,7 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../assets/model/yolov11.onnx": "model/yolov11.onnx",
-      "../target/ort/onnxruntime.dll": "onnxruntime.dll"
+      "../assets/model/yolov11.onnx": "model/yolov11.onnx"
     }
   }
 }
