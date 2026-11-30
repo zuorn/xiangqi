@@ -92,7 +92,7 @@ jobs:
             if (-not (Test-Path VERSION)) { throw "缺少 VERSION 文件，且未传入 version 输入" }
             $v = (Get-Content VERSION -Raw).Trim().TrimStart("v")
           }
-          if ($v -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "版本号不合法：$v" }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "版本号不合法（只支持 X.Y.Z 形式）：$v" }
 
           $path = "src-tauri/tauri.conf.json"
           $conf = Get-Content $path -Raw | ConvertFrom-Json

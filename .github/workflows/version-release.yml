@@ -31,8 +31,8 @@ jobs:
           set -euo pipefail
           RAW=$(tr -d ' \t\r\n' < VERSION)
           VER="${RAW#v}"
-          if ! printf '%s' "$VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-            echo "::error::VERSION 内容不是合法版本号：$RAW"
+          if ! printf '%s' "$VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::VERSION 内容不是合法版本号（只支持 X.Y.Z 形式）：$RAW"
             exit 1
           fi
           echo "version=$VER" >> "$GITHUB_OUTPUT"
@@ -75,17 +75,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
-          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          EXTRA=""
-          # 含 alpha / beta / rc 的版本自动标记为 pre-release
-          if printf '%s' "$VERSION" | grep -Eq 'alpha|beta|rc'; then EXTRA="--prerelease"; fi
-
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
             --title "$TAG" \
             --target "$GITHUB_SHA" \
-            --generate-notes $EXTRA
+            --generate-notes
 
           ls -1 dist
           gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
