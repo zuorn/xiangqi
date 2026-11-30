@@ -7,7 +7,6 @@ src-tauri/gen/schemas/
 src/*
 dist/
 tools/
-LICENSE
 MANUAL.md
 pom.xml
 .workbuddy/
