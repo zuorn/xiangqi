@@ -17,6 +17,8 @@ on:
   pull_request:
     paths: *build-paths
   workflow_dispatch:
+  # 供 release.yml 复用：打 tag 时调用本工作流完成构建
+  workflow_call:
 
 env:
   CARGO_TERM_COLOR: always
@@ -161,7 +163,7 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.workflow }}-installer-x64
+          name: RCHESS-installer-x64
           path: artifacts/*-setup.exe
           if-no-files-found: error
           retention-days: 30
@@ -169,7 +171,7 @@ jobs:
       - name: Upload portable
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.workflow }}-portable-x64
+          name: RCHESS-portable-x64
           path: artifacts/*portable.zip
           if-no-files-found: error
           retention-days: 30

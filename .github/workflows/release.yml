@@ -1,0 +1,70 @@
+name: release
+
+# 推 tag（v*）自动发版；也可在 Actions 页面手动 dispatch 指定 tag 补发
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "发布用的 tag，例如 v3.0.0-alpha.1（不存在会自动创建）"
+        required: true
+      draft:
+        description: "先存为 draft，稍后在 Releases 页面手动发布"
+        type: boolean
+        default: false
+
+jobs:
+  # 复用 desktop.yml，完成校验 + 打包（产物落在本次运行的 artifacts 里）
+  build:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RCHESS-installer-x64
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: RCHESS-portable-x64
+          path: dist
+
+      - name: Resolve tag
+        id: tag
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Create release if absent
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG 已存在，改为追加资产"
+          else
+            EXTRA=""
+            if [ "$DRAFT" = "true" ]; then EXTRA="--draft"; fi
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$TAG" --generate-notes $EXTRA
+          fi
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          # 安装版 (.exe) 与便携版 (.zip) 一起挂到 release 下
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | "\(.name)\t\(.size)"'
