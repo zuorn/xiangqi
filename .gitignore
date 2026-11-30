@@ -6,7 +6,6 @@ src-tauri/gen/schemas/
 .DS_Store
 src/*
 dist/
-.github/
 tools/
 LICENSE
 MANUAL.md

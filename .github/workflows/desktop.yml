@@ -1,0 +1,173 @@
+name: desktop
+
+on:
+  push:
+    branches: [main, master, "tauri/**"]
+    paths: &build-paths
+      - "web/**"
+      - "crates/**"
+      - "src-tauri/**"
+      - "package.json"
+      - "package-lock.json"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "vite.config.ts"
+      - "tsconfig.json"
+      - ".github/workflows/desktop.yml"
+  pull_request:
+    paths: *build-paths
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # 快速校验：前端类型检查 + Rust 编译检查 + 单元测试（PR 只跑这个）
+  windows-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "."
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Type-check & build frontend
+        run: npm run build
+
+      - name: Check Rust workspace
+        run: cargo check --workspace
+
+      - name: Run xq-core tests
+        run: cargo test -p xq-core
+
+  # 打包：NSIS 安装版 + 便携版 zip
+  windows-package:
+    needs: windows-check
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "."
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      # tauri.conf.json 会把 target/ort/onnxruntime.dll 当作资源打进包里，
+      # 因此构建前必须在仓库根目录的 target/ort 下准备好该文件。
+      # 来源与 tools/fetch-ort.sh 一致：Maven Central 的 onnxruntime jar（版本与 ort 的 api-19 对齐）。
+      - name: Fetch ONNX Runtime DLL
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "1.19.2"
+          $jar = "onnxruntime-$ver.jar"
+          $url = "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime/$ver/$jar"
+
+          Invoke-WebRequest -Uri $url -OutFile $jar
+          "jar: {0:N1} MB" -f ((Get-Item $jar).Length / 1MB)
+
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $jar).Path)
+          try {
+            $entry = $zip.Entries |
+              Where-Object { $_.FullName -eq "ai/onnxruntime/native/win-x64/onnxruntime.dll" } |
+              Select-Object -First 1
+            if (-not $entry) { throw "jar 中未找到 win-x64 onnxruntime.dll" }
+
+            New-Item -ItemType Directory -Path "target/ort" -Force | Out-Null
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile(
+              $entry, (Resolve-Path "target/ort").Path + "\onnxruntime.dll", $true)
+          } finally {
+            $zip.Dispose()
+          }
+
+          $dll = Get-Item "target/ort/onnxruntime.dll"
+          "onnxruntime.dll: {0:N1} MB" -f ($dll.Length / 1MB)
+
+      - name: Build app + NSIS installer
+        run: npx tauri build --bundles nsis
+
+      - name: Assemble installer + portable package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $conf = Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+          $product = $conf.productName   # RCHESS
+          $version = $conf.version       # 3.0.0-alpha.1
+
+          New-Item -ItemType Directory -Path "artifacts" -Force | Out-Null
+
+          # 定位编译产物目录（workspace 根 target 或 src-tauri/target）
+          $releaseDir = $null
+          foreach ($c in @("target/release", "src-tauri/target/release")) {
+            if (Test-Path (Join-Path $c "*.exe")) { $releaseDir = $c; break }
+          }
+          if (-not $releaseDir) { throw "找不到编译产物目录" }
+
+          # ---------- 安装版 ----------
+          $nsis = Get-ChildItem -Path @("target/release/bundle/nsis", "src-tauri/target/release/bundle/nsis") `
+            -Filter "*-setup.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $nsis) { throw "未找到 NSIS 安装包" }
+          Copy-Item $nsis.FullName "artifacts/$($nsis.Name)"
+
+          # ---------- 便携版 ----------
+          $appDir = "artifacts/portable/$product"
+          New-Item -ItemType Directory -Path $appDir -Force | Out-Null
+
+          $exe = Get-ChildItem -Path "$releaseDir/*.exe" | Select-Object -First 1
+          Copy-Item $exe.FullName "$appDir/$product.exe"
+
+          $dll = "$releaseDir/onnxruntime.dll"
+          if (-not (Test-Path $dll)) { $dll = "target/ort/onnxruntime.dll" }
+          if (-not (Test-Path $dll)) { throw "缺少 onnxruntime.dll" }
+          Copy-Item $dll "$appDir/onnxruntime.dll"
+
+          if (Test-Path "$releaseDir/model") {
+            Copy-Item "$releaseDir/model" "$appDir/model" -Recurse
+          }
+          if (-not (Test-Path "$appDir/model/yolov11.onnx")) {
+            throw "便携包缺少 model/yolov11.onnx"
+          }
+
+          $zip = "artifacts/${product}_${version}_windows-x64_portable.zip"
+          Compress-Archive -Path $appDir -DestinationPath $zip -Force
+
+          Get-ChildItem "artifacts" | Select-Object Name, Length
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.workflow }}-installer-x64
+          path: artifacts/*-setup.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload portable
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.workflow }}-portable-x64
+          path: artifacts/*portable.zip
+          if-no-files-found: error
+          retention-days: 30
