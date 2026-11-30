@@ -36,6 +36,12 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
+      }
+    },
     "resources": {
       "../assets/model/yolov11.onnx": "model/yolov11.onnx",
       "../web/public/assets/chessman.ttf": "font/chessman.ttf",

@@ -134,8 +134,7 @@ code, pre { font-family: var(--mono); }
 .brand-icon {
   width: 32px;
   height: 32px;
-  border-radius: 8px;
-  box-shadow: 0 2px 8px -2px rgba(25, 23, 19, 0.4);
+  filter: drop-shadow(0 2px 4px rgba(25, 23, 19, 0.38));
 }
 
 .brand-name {
@@ -399,7 +398,7 @@ code, pre { font-family: var(--mono); }
   color: #c7cbd1;
 }
 
-.window-bar img { border-radius: 4px; }
+.window-bar img { border-radius: 0; }
 
 .window-title {
   font-family: var(--sans);
@@ -1281,7 +1280,7 @@ code, pre { font-family: var(--mono); }
   font-weight: 600;
 }
 
-.footer-brand img { border-radius: 6px; }
+.footer-brand img { border-radius: 0; }
 
 .footer-note {
   margin: 0;
