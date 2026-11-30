@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RCHESS — 现代化中国象棋桌面应用</title>
+<meta name="description" content="RCHESS 是一个基于 Tauri 2、Rust 与 Vue 3 的中国象棋桌面应用：实时引擎分析、局势评分曲线、开局库、棋谱回放、图片识局与自动连线，全部装在一个原生窗口里。">
+<meta name="theme-color" content="#f6f1e7">
+<script>document.documentElement.classList.add("js");</script>
+<meta property="og:title" content="RCHESS — 现代化中国象棋桌面应用">
+<meta property="og:description" content="棋盘对弈、引擎实时分析、局势曲线、开局库、棋谱复盘与自动连线，一个原生窗口全部搞定。">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.png" sizes="32x32">
+<link rel="apple-touch-icon" href="assets/logo.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<a class="skip-link" href="#main">跳到正文</a>
+
+<header class="site-header" id="header">
+  <div class="header-inner">
+    <a class="brand" href="#top" aria-label="RCHESS 首页">
+      <img class="brand-icon" src="assets/logo.png" alt="" width="32" height="32">
+      <span class="brand-name">RCHESS</span>
+      <span class="brand-ver">v3.0</span>
+    </a>
+
+    <nav class="nav" aria-label="主导航">
+      <a href="#features">功能</a>
+      <a href="#interface">界面</a>
+      <a href="#workflow">上手</a>
+      <a href="#download">下载</a>
+    </nav>
+
+    <a class="btn btn-sm" href="https://github.com/zuorn/xiangqi/releases" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 18h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      获取 RCHESS
+    </a>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ============ HERO ============ -->
+  <section class="hero" id="top">
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          Tauri 2 · Rust · Vue 3 · 开源
+        </p>
+
+        <h1 class="hero-title">
+          中国象棋，<br>重做一遍。
+        </h1>
+
+        <div class="seal" aria-hidden="true"><span>棋</span></div>
+
+        <p class="hero-lead">
+          一个干净、顺手的桌面棋室：在原生窗口里对弈、接入引擎实时分析、
+          看局势曲线起伏、翻开局库、复盘棋谱，甚至让程序替你盯着屏幕走棋。
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/zuorn/xiangqi/releases" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+            下载 Windows 版
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/zuorn/xiangqi" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0-2.85 17.54c.45.08.61-.2.61-.43v-1.6c-2.5.54-3.03-1.06-3.03-1.06-.41-1.04-1-1.32-1-1.32-.82-.56.06-.55.06-.55.9.06 1.37.92 1.37.92.8 1.37 2.1.98 2.61.75.08-.58.31-.98.57-1.2-2-.23-4.1-1-4.1-4.45 0-.98.35-1.78.92-2.41-.09-.23-.4-1.14.09-2.38 0 0 .75-.24 2.46.92a8.5 8.5 0 0 1 4.48 0c1.7-1.16 2.45-.92 2.45-.92.5 1.24.18 2.15.09 2.38.57.63.92 1.43.92 2.41 0 3.46-2.11 4.22-4.12 4.44.32.28.61.83.61 1.68v2.5c0 .23.16.52.62.43A9 9 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+            查看源码
+          </a>
+        </div>
+
+        <dl class="hero-meta">
+          <div><dt>平台</dt><dd>Windows 10 / 11 x64</dd></div>
+          <div><dt>协议</dt><dd>GPL-3.0</dd></div>
+          <div><dt>内核</dt><dd>Rust 规则引擎</dd></div>
+        </dl>
+      </div>
+
+      <div class="hero-visual reveal">
+        <!-- 界面示意：由 HTML / CSS / SVG 重绘，并非真实截图 -->
+        <div class="window" aria-label="RCHESS 界面示意">
+          <div class="window-bar">
+            <img src="assets/logo.png" alt="" width="16" height="16">
+            <span class="window-title">RCHESS</span>
+            <span class="window-controls" aria-hidden="true">— ▢ ×</span>
+          </div>
+
+          <div class="window-body">
+            <div class="toolbar" aria-hidden="true">
+              <span class="tool tool-on">新局</span>
+              <span class="tool">导入</span>
+              <span class="tool tool-accent">引擎执红</span>
+              <span class="tool">分析</span>
+              <span class="tool-sep"></span>
+              <span class="tool">识局</span>
+              <span class="tool">连线</span>
+              <span class="tool tool-right">音效</span>
+            </div>
+
+            <div class="app-main">
+              <div class="board-col">
+                <div class="board-line">
+                  <div class="evalbar" aria-hidden="true">
+                    <span class="evalbar-red" style="height:56%"><i>+0.8</i></span>
+                    <span class="evalbar-black" style="height:44%"><i>-0.8</i></span>
+                  </div>
+                  <div class="board-frame">
+                    <svg class="board-svg" id="hero-board" viewBox="0 0 464 507" role="img" aria-label="中国象棋棋盘与开局摆法"></svg>
+                  </div>
+                </div>
+                <div class="nav-row" aria-hidden="true">
+                  <span>⏮</span><span>◀</span><span>▶</span><span>⏭</span>
+                </div>
+              </div>
+
+              <div class="app-side">
+                <div class="pane pane-engine">
+                  <div class="pane-head">
+                    <span>引擎分析</span>
+                    <span class="pane-badge">Pikafish</span>
+                  </div>
+                  <ul class="engine-lines" aria-hidden="true">
+                    <li class="best">
+                      <b>27</b><em>+84</em>
+                      <span>车八退四 炮3退1 车三进二 车6进4</span>
+                    </li>
+                    <li>
+                      <b>24</b><em>+71</em>
+                      <span>马二进三 卒7进1 车九平八 炮2平1</span>
+                    </li>
+                    <li>
+                      <b>21</b><em>+58</em>
+                      <span>炮二平五 马8进7 马二进三 车9平8</span>
+                    </li>
+                    <li>
+                      <b>18</b><em>+42</em>
+                      <span>兵七进一 卒3进1 马八进七 马2进3</span>
+                    </li>
+                  </ul>
+                </div>
+
+                <div class="pane pane-chart">
+                  <div class="pane-head">
+                    <span>局势图</span>
+                    <span class="pane-badge">红方视角</span>
+                  </div>
+                  <svg class="spark" id="hero-spark" viewBox="0 0 220 84" aria-hidden="true"></svg>
+                </div>
+
+                <div class="pane pane-moves">
+                  <div class="pane-head">
+                    <span>棋谱</span>
+                    <span class="pane-badge">12 步</span>
+                  </div>
+                  <ul class="move-grid" aria-hidden="true">
+                    <li><i>1</i><span>炮二平五</span><span>马8进7</span></li>
+                    <li><i>2</i><span>马二进三</span><span>车9平8</span></li>
+                    <li><i>3</i><span>车一平二</span><span>卒7进1</span></li>
+                    <li><i>4</i><span>兵七进一</span><span>马2进3</span></li>
+                    <li><i>5</i><span>马八进七</span><span>炮2进4</span></li>
+                    <li class="now"><i>6</i><span>车九平八</span><span>炮2平1</span></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div class="statusbar" aria-hidden="true">
+              <span class="dot"></span> 深度 27 · 分数 84 · NPS 1 624 K
+              <span class="statusbar-right">固定时间 5.0 s</span>
+            </div>
+          </div>
+        </div>
+
+        <p class="visual-caption">界面示意 · 由前端绘制</p>
+      </div>
+    </div>
+
+    <div class="hero-foot">
+      <span>棋盘 9×10 个交叉点 · 32 枚棋子</span>
+      <span class="foot-line"></span>
+      <span>规则、记谱与 Java 版逐项差分对齐</span>
+    </div>
+  </section>
+
+  <!-- ============ FEATURES ============ -->
+  <section class="section" id="features">
+    <div class="section-head reveal">
+      <p class="kicker">01 — 能做什么</p>
+      <h2>一盘棋需要的工具，<br>都在这一屏里。</h2>
+    </div>
+
+    <div class="feature-grid">
+      <article class="card reveal">
+        <span class="card-no">01</span>
+        <h3>引擎实时分析</h3>
+        <p>接入任意 UCI / UCCI 引擎，思考过程实时铺开：深度、分数、节点速度、多路 PV，棋盘上直接画出最佳着法箭头。</p>
+        <div class="card-tags"><span>Pikafish</span><span>MultiPV</span><span>箭头提示</span></div>
+      </article>
+
+      <article class="card reveal">
+        <span class="card-no">02</span>
+        <h3>局势评分曲线</h3>
+        <p>每一步的红方视角评分都留在曲线上，将杀单独计分，坐标随手势自适应。哪一步走漏了，一眼就能看见。</p>
+        <div class="card-tags"><span>实时更新</span><span>悬停回看</span></div>
+      </article>
+
+      <article class="card reveal">
+        <span class="card-no">03</span>
+        <h3>人机与自对弈</h3>
+        <p>引擎执红、执黑，或者两边同时开——单引擎循环自战也成立。固定时间、固定深度、固定节点、无限思考四种节奏随你切。</p>
+        <div class="card-tags"><span>自动走子</span><span>立即出着</span></div>
+      </article>
+
+      <article class="card reveal">
+        <span class="card-no">04</span>
+        <h3>开局库</h3>
+        <p>XQB、冰河 OBK、PF 三种本地库开箱即用，四种选招策略（最佳分数 / 最佳胜率 / 正分随机 / 全随机），脱谱后自动交还给引擎。</p>
+        <div class="card-tags"><span>XQB</span><span>OBK</span><span>PF</span></div>
+      </article>
+
+      <article class="card reveal">
+        <span class="card-no">05</span>
+        <h3>棋谱工作台</h3>
+        <p>PGN 打开、回放、编辑与保存，两列着法表对齐棋谱书，点哪一步就跳哪一步；当前对局可随时存成 PGN，自动补全扩展名。</p>
+        <div class="card-tags"><span>回放</span><span>自动保存</span></div>
+      </article>
+
+      <article class="card reveal">
+        <span class="card-no">06</span>
+        <h3>识局与连线</h3>
+        <p>截一张棋盘图片，YOLO11 直接还原成局面；在 Windows 前台窗口里，它还能认屏、点击、按引擎着法自动走棋或观战。</p>
+        <div class="card-tags"><span>YOLO11</span><span>前台连线</span></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ INTERFACE ============ -->
+  <section class="interface" id="interface">
+    <div class="interface-inner">
+      <div class="section-head reveal">
+        <p class="kicker">02 — 界面</p>
+        <h2>可以拖的边栏，<br>会自己缩放的棋盘。</h2>
+        <p class="section-lead">
+          棋盘按窗口等比缩放，宽窄都由你决定；侧栏与引擎、棋谱、局势图之间都能拖动分隔条，
+          尺寸记在本地，下次打开还是你顺手的样子。
+        </p>
+      </div>
+
+      <div class="interface-stage reveal">
+        <div class="stage-board">
+          <svg class="board-svg" id="stage-board" viewBox="0 0 464 507" role="img" aria-label="棋盘与棋子细节"></svg>
+        </div>
+
+        <ul class="annot-list">
+          <li class="annot" data-n="A">
+            <h3>棋盘与评估条</h3>
+            <p>Canvas 绘制，任意缩放都清晰；左侧评估条随局面翻转，红黑优势一眼可读。</p>
+          </li>
+          <li class="annot" data-n="B">
+            <h3>引擎面板</h3>
+            <p>多路思考逐层刷新，最佳着法置顶高亮，点击可直接走子。</p>
+          </li>
+          <li class="annot" data-n="C">
+            <h3>局势图与棋谱</h3>
+            <p>曲线贴着棋盘，着法表贴近棋谱，复盘时不需要来回切窗口。</p>
+          </li>
+          <li class="annot" data-n="D">
+            <h3>细节</h3>
+            <p>走子音效、悬停提示、棋盘翻转、FEN 复制粘贴，都在该在的位置。</p>
+          </li>
+        </ul>
+      </div>
+
+      <ul class="chip-row reveal" aria-label="其它功能">
+        <li>棋盘翻转</li><li>局面编辑</li><li>FEN 导入导出</li><li>多路分析</li>
+        <li>自对弈</li><li>走子音效</li><li>拖拽分栏</li><li>识局确认</li>
+        <li>连线设置</li><li>观战分析</li><li>思考设置</li><li>本地持久化</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ WORKFLOW ============ -->
+  <section class="workflow" id="workflow">
+    <div class="workflow-inner">
+      <div class="section-head reveal">
+        <p class="kicker">03 — 上手</p>
+        <h2>三步，进入状态。</h2>
+      </div>
+
+      <ol class="steps">
+        <li class="step reveal">
+          <span class="step-no">壹</span>
+          <h3>摆好棋盘</h3>
+          <p>新开一局，或者粘贴 FEN、导入 PGN、识别一张截图，局面立刻就位。</p>
+          <span class="step-key">新局 · 导入 · 识局</span>
+        </li>
+        <li class="step reveal">
+          <span class="step-no">贰</span>
+          <h3>接上引擎</h3>
+          <p>添加本机的 UCI / UCCI 引擎，设定线程与哈希；分析、对弈、自战随时切换。</p>
+          <span class="step-key">引擎 · 分析 · 对弈</span>
+        </li>
+        <li class="step reveal">
+          <span class="step-no">叁</span>
+          <h3>把这盘棋看完</h3>
+          <p>沿着局势曲线回放每一步，看库招、看漏着，最后把棋谱留进 PGN。</p>
+          <span class="step-key">曲线 · 复盘 · 保存</span>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ============ STACK / BUILD ============ -->
+  <section class="section" id="stack">
+    <div class="section-head reveal">
+      <p class="kicker">04 — 实现</p>
+      <h2>原生窗口，<br>轻量内核。</h2>
+    </div>
+
+    <div class="stack-grid">
+      <div class="stack-card reveal">
+        <h3>Rust 规则内核</h3>
+        <p>走子生成、合法性、将军与将死、中文记谱、Zobrist，全部在 <code>xq-core</code> 里，与旧版 Java 行为逐项差分对齐。</p>
+      </div>
+      <div class="stack-card reveal">
+        <h3>Tauri 2 外壳</h3>
+        <p>系统 WebView + Rust 后端，窗口小、启动快，安装包不必拖着整套运行时。</p>
+      </div>
+      <div class="stack-card reveal">
+        <h3>Vue 3 + Canvas</h3>
+        <p>棋盘用 Canvas 2D 绘制，面板与状态由 Pinia 管理，缩放、翻转、拖拽都不掉帧。</p>
+      </div>
+      <div class="stack-card reveal">
+        <h3>ONNX Runtime</h3>
+        <p>YOLO11 模型在本机推理，棋局不出本机，截图、识局、确认一气呵成。</p>
+      </div>
+    </div>
+
+    <div class="build-card reveal">
+      <div class="build-text">
+        <h3>从源码跑起来</h3>
+        <p>Tauri 开发环境、Node 24 与 Rust stable，装好即可运行。</p>
+        <div class="build-links">
+          <a href="https://github.com/zuorn/xiangqi" target="_blank" rel="noopener">仓库 ↗</a>
+          <a href="https://github.com/zuorn/xiangqi/blob/main/docs/dev-setup.md" target="_blank" rel="noopener">开发环境说明 ↗</a>
+        </div>
+      </div>
+      <div class="code-block">
+        <div class="code-head">
+          <span>Terminal</span>
+          <button class="copy-btn" type="button" data-copy="npm install
+npm run tauri dev">复制</button>
+        </div>
+        <pre><code><span class="c-cmd">npm install</span>
+<span class="c-cmd">npm run tauri dev</span>
+<span class="c-dim"># 测试：cargo test --workspace</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ DOWNLOAD ============ -->
+  <section class="download" id="download">
+    <div class="download-card reveal">
+      <div class="download-copy">
+        <p class="kicker">05 — 下载</p>
+        <h2>装上去，下一盘。</h2>
+        <p>Windows 10 / 11 x64，两种打包方式：安装版带卸载与开始菜单，便携版解压即可用。macOS 与 Linux 在路线图上。</p>
+      </div>
+      <div class="download-actions">
+        <a class="btn btn-primary btn-lg" href="https://github.com/zuorn/xiangqi/releases" target="_blank" rel="noopener">
+          安装版 · NSIS
+        </a>
+        <a class="btn btn-ghost btn-lg" href="https://github.com/zuorn/xiangqi/releases" target="_blank" rel="noopener">
+          便携版 · ZIP
+        </a>
+        <span class="download-note">版本 3.0.0-alpha.1 · 开源免费 · GPL-3.0</span>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <img src="assets/logo.png" alt="" width="28" height="28">
+      <span>RCHESS</span>
+    </div>
+    <p class="footer-note">用 Rust 重新写的中国象棋桌面棋室。</p>
+    <ul class="footer-links">
+      <li><a href="https://github.com/zuorn/xiangqi" target="_blank" rel="noopener">GitHub</a></li>
+      <li><a href="https://github.com/zuorn/xiangqi/releases" target="_blank" rel="noopener">发布页</a></li>
+      <li><a href="https://github.com/zuorn/xiangqi/blob/main/LICENSE" target="_blank" rel="noopener">GPL-3.0</a></li>
+    </ul>
+  </div>
+  <div class="footer-base">
+    <span>© <span id="year">2026</span> RCHESS</span>
+    <span>页面为静态站点，界面示意由 HTML / CSS / SVG 绘制</span>
+  </div>
+</footer>
+
+<script src="js/main.js"></script>
+</body>
+</html>
