@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/xq-core", "crates/xq-engine", "crates/xq-formats", "crates/xq-recognition", "src-tauri"]
 
 [workspace.package]
-version = "3.0.0-alpha.1"
+version = "3.0.0-alpha.2"
 edition = "2021"
 license = "GPL-3.0-only"
 

@@ -20,6 +20,9 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/desktop.yml
+    # 手动发版以填写的 tag 为准；推 tag 触发时用 tag 名，统一去掉前缀 v
+    with:
+      version: ${{ inputs.tag || github.ref_name }}
 
   publish:
     needs: build

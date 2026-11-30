@@ -18,8 +18,13 @@ on:
   pull_request:
     paths: *build-paths
   workflow_dispatch:
-  # 供 release.yml 复用：打 tag 时调用本工作流完成构建
+  # 供 release.yml / version-release.yml 复用：发版时调用本工作流完成构建
   workflow_call:
+    inputs:
+      version:
+        description: "覆盖版本号；留空则读取仓库根 VERSION 文件"
+        required: false
+        type: string
 
 env:
   CARGO_TERM_COLOR: always
@@ -73,6 +78,28 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "."
+
+      # 版本号唯一来源：仓库根 VERSION 文件（发版时可被 inputs.version 覆盖）。
+      # 打包前写进 tauri.conf.json，仅影响本次构建，不改仓库文件。
+      - name: Sync version from VERSION
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $v = "$env:INPUT_VERSION".Trim().TrimStart("v")
+          if (-not $v) {
+            if (-not (Test-Path VERSION)) { throw "缺少 VERSION 文件，且未传入 version 输入" }
+            $v = (Get-Content VERSION -Raw).Trim().TrimStart("v")
+          }
+          if ($v -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "版本号不合法：$v" }
+
+          $path = "src-tauri/tauri.conf.json"
+          $conf = Get-Content $path -Raw | ConvertFrom-Json
+          $conf.version = $v
+          $conf | ConvertTo-Json -Depth 20 | Set-Content $path -Encoding utf8
+
+          "构建版本: $v"
 
       - name: Install npm dependencies
         run: npm ci
