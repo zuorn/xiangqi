@@ -54,7 +54,9 @@ jobs:
             echo "release $TAG 已存在，改为追加资产"
           else
             EXTRA=""
-            if [ "$DRAFT" = "true" ]; then EXTRA="--draft"; fi
+            if [ "$DRAFT" = "true" ]; then EXTRA="$EXTRA --draft"; fi
+            # alpha / beta / rc 版本自动标记为 pre-release
+            if echo "$TAG" | grep -Eq 'alpha|beta|rc'; then EXTRA="$EXTRA --prerelease"; fi
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "$TAG" --generate-notes $EXTRA
           fi
