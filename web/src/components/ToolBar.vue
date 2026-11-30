@@ -8,11 +8,13 @@ import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
 import { useLinkStore } from "../stores/link";
 import { useManualStore } from "../stores/manual";
+import { useThemeStore } from "../stores/theme";
 
 const game = useGameStore();
 const engine = useEngineStore();
 const link = useLinkStore();
 const manual = useManualStore();
+const theme = useThemeStore();
 const recognizing = ref(false);
 const showLinkSettings = ref(false);
 const saveMenuOpen = ref(false);
@@ -425,7 +427,37 @@ async function playNow() {
         <path v-if="soundOn" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
         <path v-else d="M17 9l4 6M21 9l-4 6" />
       </svg>
-      <span class="tool-btn-label">{{ soundOn ? "音效" : "静音" }}</span>
+    </button>
+
+    <button
+      class="tool-btn-outer tool-theme-btn"
+      type="button"
+      :title="`主题：${theme.label}（点击切换 跟随系统 / 浅色 / 深色）`"
+      aria-label="切换主题"
+      @click="theme.cycle"
+    >
+      <svg
+        v-if="theme.mode === 'light'"
+        class="tool-btn-icon"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="4.2" />
+        <path d="M12 2v2.4M12 19.6v2.4M2 12h2.4M19.6 12h2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7" />
+      </svg>
+      <svg
+        v-else-if="theme.mode === 'dark'"
+        class="tool-btn-icon"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <path d="M20.2 14.3a8.2 8.2 0 1 1-10.5-10.5 6.6 6.6 0 0 0 10.5 10.5Z" />
+      </svg>
+      <svg v-else class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="13" rx="2" />
+        <path d="M8 21h8M12 17v4" />
+        <path d="M12 4v13" opacity="0.45" />
+      </svg>
     </button>
   </div>
   <LinkPanel v-if="showLinkSettings" @close="showLinkSettings = false" />
@@ -443,7 +475,7 @@ async function playNow() {
   padding: 4px 8px;
   border-radius: 8px;
   background: var(--bg-panel);
-  border: 1px solid #3a3d43;
+  border: 1px solid var(--border);
 }
 
 .tool-btn-outer {
@@ -468,8 +500,8 @@ async function playNow() {
 }
 
 .tool-btn-outer:not(:disabled):hover {
-  background: #33353b;
-  border-color: #42454c;
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
 }
 
 .tool-btn-outer:not(:disabled):active {
@@ -477,7 +509,7 @@ async function playNow() {
 }
 
 .tool-btn-outer:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.22);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -489,25 +521,25 @@ async function playNow() {
 .tool-btn-outer.tool-btn-red,
 .tool-btn-outer.tool-btn-red:hover,
 .tool-btn-outer.tool-btn-red:disabled {
-  color: #e34234;
+  color: var(--danger);
 }
 
 /* 选中态：柔光渐变 + 内高光 + 底部指示线，按语义区分颜色 */
 .tool-btn-outer.active,
 .tool-btn-outer.mode-auto {
-  --state-rgb: 118, 158, 255;
-  --state-fg: #b9cdff;
+  --state-rgb: var(--state-blue-rgb);
+  --state-fg: var(--state-blue-fg);
 }
 
 /* 连线「自动走子」用青色，和普通选中态区分 */
 .tool-btn-outer.mode-auto {
-  --state-rgb: 74, 172, 208;
-  --state-fg: #9adcf0;
+  --state-rgb: var(--state-cyan-rgb);
+  --state-fg: var(--state-cyan-fg);
 }
 
 .tool-btn-outer.tool-btn-red.active {
-  --state-rgb: 235, 105, 88;
-  --state-fg: #ff9b8e;
+  --state-rgb: var(--state-red-rgb);
+  --state-fg: var(--state-red-fg);
 }
 
 .tool-btn-outer.active:not(:disabled),
@@ -563,8 +595,8 @@ async function playNow() {
   justify-content: center;
   width: 14px;
   height: 34px;
-  color: #5a5d63;
-  font-size: 13px;
+  color: var(--scrollbar-thumb);
+  font-size: 14px;
   user-select: none;
 }
 
@@ -586,7 +618,7 @@ async function playNow() {
 }
 
 .tool-btn-label {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--fg-dim);
   white-space: nowrap;
 }
@@ -597,7 +629,7 @@ async function playNow() {
 
 .tool-btn-outer.tool-btn-red .tool-btn-label,
 .tool-btn-outer.tool-btn-red:hover .tool-btn-label {
-  color: #e34234;
+  color: var(--danger);
 }
 
 .tool-btn-outer.active:not(:disabled) .tool-btn-label,
@@ -653,10 +685,10 @@ async function playNow() {
   flex-direction: column;
   min-width: 112px;
   padding: 4px;
-  border: 1px solid #3a3d43;
+  border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-panel);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 6px 18px var(--shadow-color);
 }
 
 .tool-save-menu button {
@@ -667,13 +699,21 @@ async function playNow() {
   background: none;
   color: var(--fg);
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
   text-align: left;
   cursor: pointer;
 }
 
 .tool-save-menu button:hover {
-  background: #232427;
+  background: var(--bg-elevated);
+}
+
+/* 主题切换：纯图标小按钮，避免占满一整格宽度 */
+.tool-theme-btn {
+  width: 30px;
+  min-width: 30px;
+  padding: 0;
+  gap: 0;
 }
 
 /* 宽度不足：只保留图标，仍用 title 显示名称 */

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEngineStore, type EngineLine } from "../stores/engine";
 import { useGameStore } from "../stores/game";
+import { toChineseNumerals } from "../utils/notation";
 
 const engine = useEngineStore();
 const game = useGameStore();
@@ -98,11 +99,41 @@ async function removeEngine() {
   }
 }
 
-function scoreText(line: EngineLine): string {
-  if (line.scoreMate != null) return `杀 ${line.scoreMate}`;
-  if (line.scoreCp != null) return (line.scoreCp / 100).toFixed(2);
-  return "—";
+type ScoreSide = "red" | "black" | "even";
+
+interface ScoreView {
+  side: ScoreSide;
+  /** 分数归属说明，如“红分”“红杀” */
+  label: string;
+  /** 分数或杀棋步数 */
+  value: string;
 }
+
+/**
+ * 引擎分数按行棋方计算，这里统一换算成红方视角：红方占优为正、黑方占优为负。
+ * 分数以“红分”标注口径，颜色则按谁占优来定：红方占优用红胶囊、黑方占优用黑胶囊，
+ * 避免只看到一个没有含义的数字。
+ */
+function scoreView(line: EngineLine): ScoreView {
+  const sign = engine.searchRedToMove ? 1 : -1;
+  if (line.scoreMate != null) {
+    const mate = line.scoreMate * sign;
+    return mate >= 0
+      ? { side: "red", label: "红杀", value: `${mate} 步` }
+      : { side: "black", label: "黑杀", value: `${-mate} 步` };
+  }
+  if (line.scoreCp != null) {
+    const cp = (line.scoreCp * sign) / 100;
+    if (cp > 0) return { side: "red", label: "红分", value: `+${cp.toFixed(2)}` };
+    if (cp < 0) return { side: "black", label: "红分", value: cp.toFixed(2) };
+    return { side: "even", label: "均势", value: "0.00" };
+  }
+  return { side: "even", label: "", value: "—" };
+}
+
+const lineRows = computed(() =>
+  engine.lines.map((line) => ({ line, score: scoreView(line) }))
+);
 
 function npsText(nps: number | null): string {
   if (!nps) return "—";
@@ -114,6 +145,18 @@ function npsText(nps: number | null): string {
 function timeText(ms: number | null): string {
   if (ms == null) return "—";
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+}
+
+/** 把引擎着法拆成单步，并按行棋方标出红方走子；首着由行棋方执子，之后逐着交替。 */
+function pvSegments(line: EngineLine): { text: string; red: boolean }[] {
+  // cn 是中文记谱（黑方为全角数字），显示时统一转成汉字；没有 cn 时才退回引擎坐标。
+  const source = (line.cn ? toChineseNumerals(line.cn) : line.pv.join("  ")).trim();
+  if (!source) return [{ text: "—", red: false }];
+  const redFirst = engine.searchRedToMove;
+  return source
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((text, i) => ({ text, red: redFirst ? i % 2 === 0 : i % 2 === 1 }));
 }
 </script>
 
@@ -197,15 +240,30 @@ function timeText(ms: number | null): string {
     </div>
 
     <div class="lines" :class="{ scrolling: linesScrolling }" @scroll="onLinesScroll">
-      <article v-for="line in engine.lines" :key="line.rank" class="line" :class="{ first: line.rank === 1 }">
+      <article
+        v-for="row in lineRows"
+        :key="row.line.rank"
+        class="line"
+        :class="{ first: row.line.rank === 1 }"
+      >
         <div class="line-head">
-          <span class="rank">{{ line.rank }}</span>
-          <span class="score">{{ scoreText(line) }}</span>
+          <span class="rank">{{ row.line.rank }}</span>
+          <span class="score" :class="row.score.side">
+            <span v-if="row.score.label" class="score-label">{{ row.score.label }}</span>
+            <span class="score-value">{{ row.score.value }}</span>
+          </span>
           <span class="meta">
-            深 {{ line.depth ?? "—" }} · {{ npsText(line.nps) }}nps · {{ timeText(line.timeMs) }}
+            深 {{ row.line.depth ?? "—" }} · {{ npsText(row.line.nps) }}nps · {{ timeText(row.line.timeMs) }}
           </span>
         </div>
-        <div class="pv">{{ line.cn || line.pv.join(" ") || "—" }}</div>
+        <div class="pv">
+          <span
+            v-for="(seg, i) in pvSegments(row.line)"
+            :key="i"
+            class="pv-move"
+            :class="{ red: seg.red }"
+          >{{ seg.text }}</span>
+        </div>
       </article>
       <p v-if="!engine.lines.length" class="panel-hint">
         {{
@@ -226,12 +284,13 @@ function timeText(ms: number | null): string {
   flex-direction: column;
   gap: 10px;
   width: 100%;
-  flex: 1 0 auto;
-  min-height: 220px;
+  flex: 1 1 auto;
+  min-height: 120px;
+  max-height: 100%;
   padding: 12px;
   border-radius: 8px;
   background: var(--bg-panel);
-  border: 1px solid #3a3d43;
+  border: 1px solid var(--border);
 }
 
 .panel-head {
@@ -264,7 +323,7 @@ function timeText(ms: number | null): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--overlay);
 }
 
 .modal-card {
@@ -275,8 +334,8 @@ function timeText(ms: number | null): string {
   padding: 14px;
   border-radius: 10px;
   background: var(--bg-panel);
-  border: 1px solid #3a3d43;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  border: 1px solid var(--border);
+  box-shadow: var(--modal-shadow);
 }
 
 .modal-head {
@@ -319,17 +378,17 @@ function timeText(ms: number | null): string {
   min-width: 0;
   padding: 5px 6px;
   border-radius: 6px;
-  border: 1px solid #3a3d43;
-  background: #232427;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
   color: var(--fg);
   font-size: 13px;
 }
 
 .mini {
   padding: 4px 10px;
-  border: 1px solid #3a3d43;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #232427;
+  background: var(--bg-elevated);
   color: var(--fg);
   font-size: 12px;
   cursor: pointer;
@@ -352,8 +411,8 @@ function timeText(ms: number | null): string {
 .think-value input {
   padding: 3px 4px;
   border-radius: 5px;
-  border: 1px solid #3a3d43;
-  background: #232427;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
   color: var(--fg);
   font-size: 12px;
 }
@@ -386,8 +445,8 @@ function timeText(ms: number | null): string {
 .multipv select {
   padding: 3px 4px;
   border-radius: 5px;
-  border: 1px solid #3a3d43;
-  background: #232427;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
   color: var(--fg);
   font-size: 12px;
 }
@@ -395,7 +454,7 @@ function timeText(ms: number | null): string {
 .panel-error {
   margin: 0;
   font-size: 12px;
-  color: #e0a33a;
+  color: var(--warn);
 }
 
 .panel-hint {
@@ -412,6 +471,9 @@ function timeText(ms: number | null): string {
   flex-direction: column;
   gap: 8px;
   padding-right: 2px;
+  /* 滚动条轨道始终占位，避免出现/消失时列表宽度反复横跳；
+     滑块平时隐藏，hover 或滚动时再显示。 */
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
   transition: scrollbar-color 0.15s;
@@ -419,7 +481,7 @@ function timeText(ms: number | null): string {
 
 .lines:hover,
 .lines.scrolling {
-  scrollbar-color: #5a5d63 transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .lines::-webkit-scrollbar {
@@ -438,23 +500,23 @@ function timeText(ms: number | null): string {
 
 .lines:hover::-webkit-scrollbar-thumb,
 .lines.scrolling::-webkit-scrollbar-thumb {
-  background: #5a5d63;
+  background: var(--scrollbar-thumb);
 }
 
 .line {
   padding: 6px 8px;
   border-radius: 6px;
-  background: #232427;
-  border-left: 3px solid #3a3d43;
+  background: var(--bg-elevated);
+  border-left: 3px solid var(--border);
 }
 
 .line.first {
-  border-left-color: #800080;
+  border-left-color: var(--purple);
 }
 
 .line-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
 }
 
@@ -464,10 +526,41 @@ function timeText(ms: number | null): string {
   color: var(--fg-dim);
 }
 
+/* 分数用胶囊标签呈现：底色随阵营，字色同阵营，标签写明“红分/黑杀”等含义 */
 .score {
-  font-size: 14px;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.score.red {
+  color: var(--side-red);
+  background: var(--score-red-bg);
+}
+
+.score.black {
+  color: var(--side-black);
+  background: var(--score-black-bg);
+}
+
+.score.even {
+  color: var(--fg-dim);
+  background: var(--score-even-bg);
+}
+
+.score-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.score-value {
+  font-size: 13px;
 }
 
 .meta {
@@ -484,5 +577,17 @@ function timeText(ms: number | null): string {
   color: var(--fg);
   word-break: break-all;
   user-select: text;
+}
+
+.pv-move {
+  margin-right: 0.6em;
+}
+
+.pv-move:last-child {
+  margin-right: 0;
+}
+
+.pv-move.red {
+  color: var(--side-red);
 }
 </style>

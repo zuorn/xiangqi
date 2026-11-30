@@ -20,6 +20,8 @@ export interface BookHit {
   mv: string;
   cn: string;
   score: number;
+  // 云库对该着法没有评估数据时返回 ??，不能当作 0 分（均势）显示。
+  scoreUnknown?: boolean;
   winRate: number;
   win: number;
   draw: number;
@@ -31,6 +33,7 @@ export interface BookHit {
 export interface CloudBookItem {
   mv: string;
   score: number;
+  scoreUnknown: boolean;
   rank: number;
   note: string | null;
   winRate: number;
@@ -106,6 +109,7 @@ export interface MasterBar {
 
 // 解析象棋云库 queryall 返回：
 // move:c3c4,score:1,rank:2,note:! (44-02),winrate:1.87,drawrate:96.40,lossrate:1.73
+// score 恒为红方视角（已实测：红方多子为正值、黑方走棋时同一局面为负值），?? 表示未知。
 export function parseCloudBook(raw: string): CloudBookItem[] {
   const text = raw.trim();
   if (!text || ["unknown", "checkmate", "stalemate", "invalid board"].includes(text)) {
@@ -119,9 +123,13 @@ export function parseCloudBook(raw: string): CloudBookItem[] {
       if (sep > 0) fields[chunk.slice(0, sep).trim()] = chunk.slice(sep + 1).trim();
     }
     if (!fields.move) continue;
+    const rawScore = (fields.score ?? "").trim();
+    const value = rawScore === "" || rawScore === "??" ? Number.NaN : Number(rawScore);
+    const scoreUnknown = !Number.isFinite(value);
     items.push({
       mv: fields.move,
-      score: Number(fields.score ?? 0) || 0,
+      score: scoreUnknown ? 0 : Math.round(value),
+      scoreUnknown,
       rank: Number(fields.rank ?? 0) || 0,
       note: fields.note || null,
       winRate: Number(fields.winrate ?? 0) || 0,

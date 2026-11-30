@@ -2,25 +2,30 @@
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useGameStore } from "../stores/game";
 import { useNavStore } from "../stores/nav";
+import { useThemeStore } from "../stores/theme";
+import { isMateScore } from "../utils/score";
 
 const game = useGameStore();
 const nav = useNavStore();
+const theme = useThemeStore();
 const wrap = ref<HTMLDivElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
 const hoverIndex = ref<number | null>(null);
 
 const DEFAULT_STEP = 300;
-const LINE_COLOR = "#b9bdc4";
-const RED_COLOR = "#e34234";
 const BLACK_COLOR = "#4aa8cf";
-const GRID_COLOR = "#3a3d43";
-const ZERO_COLOR = "#555960";
-const LABEL_COLOR = "#9aa0a6";
-const MARK_COLOR = "#1e90ff";
 const PAD_LEFT = 34;
 const PAD_RIGHT = 14;
 const PAD_TOP = 20;
 const PAD_BOTTOM = 24;
+
+// 从主题变量取色，切换浅色/深色时曲线随之变色
+function themeColor(name: string, fallback: string): string {
+  const value = getComputedStyle(document.documentElement)
+    .getPropertyValue(name)
+    .trim();
+  return value || fallback;
+}
 
 interface Point {
   i: number;
@@ -40,6 +45,7 @@ function niceCeil(v: number): number {
 }
 
 function scoreLabel(score: number): string {
+  if (isMateScore(score)) return score > 0 ? "红方绝杀" : "黑方绝杀";
   return score >= 0 ? `红分 +${score}` : `黑分 +${Math.abs(score)}`;
 }
 
@@ -79,14 +85,27 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
+  const lineColor = themeColor("--chart-line", "#b9bdc4");
+  const redColor = themeColor("--danger", "#e34234");
+  const gridColor = themeColor("--chart-grid", "#3a3d43");
+  const zeroColor = themeColor("--chart-zero", "#555960");
+  const labelColor = themeColor("--chart-label", "#9aa0a6");
+  const markColor = themeColor("--chart-mark", "#1e90ff");
+  const dotBg = themeColor("--chart-dot-bg", "#1e1f22");
+  const dotStroke = themeColor("--chart-dot-stroke", "#e6e6e6");
+  const tipBg = themeColor("--chart-tip-bg", "rgba(28, 29, 32, 0.95)");
+  const tipBorder = themeColor("--chart-tip-border", "#4a4d52");
+
   const pw = w - PAD_LEFT - PAD_RIGHT;
   const ph = h - PAD_TOP - PAD_BOTTOM;
   if (pw <= 0 || ph <= 0) return;
 
+  // 纵轴刻度只按普通评分算，绝杀分单独贴到顶/底边，否则整条曲线会被压成一条直线
   const scores = game.scores;
   let maxAbs = 0;
   for (const s of scores) {
-    if (s != null && Math.abs(s) > maxAbs) maxAbs = Math.abs(s);
+    if (s == null || isMateScore(s)) continue;
+    if (Math.abs(s) > maxAbs) maxAbs = Math.abs(s);
   }
   const step = maxAbs > 0 ? Math.max(1, niceCeil(maxAbs / 3)) : DEFAULT_STEP;
   const maxScore = step * 3;
@@ -103,7 +122,7 @@ function draw() {
   for (let t = -3; t <= 3; t++) {
     const y = yOf(step * t);
     ctx.save();
-    ctx.strokeStyle = t === 0 ? ZERO_COLOR : GRID_COLOR;
+    ctx.strokeStyle = t === 0 ? zeroColor : gridColor;
     ctx.lineWidth = t === 0 ? 1.2 : 1;
     if (t !== 0) ctx.setLineDash([3, 4]);
     ctx.beginPath();
@@ -115,13 +134,13 @@ function draw() {
 
   // 纵轴文字：红 / +max / 0 / -max / 黑
   ctx.textAlign = "right";
-  ctx.fillStyle = RED_COLOR;
+  ctx.fillStyle = redColor;
   ctx.fillText("红", PAD_LEFT - 6, PAD_TOP - 13);
-  ctx.fillStyle = LABEL_COLOR;
+  ctx.fillStyle = labelColor;
   ctx.fillText(`+${maxScore}`, PAD_LEFT - 6, PAD_TOP);
   ctx.fillText("0", PAD_LEFT - 6, zeroY);
   ctx.fillText(`-${maxScore}`, PAD_LEFT - 6, yOf(-maxScore));
-  ctx.fillStyle = "#b3b8bf";
+  ctx.fillStyle = labelColor;
   ctx.fillText("黑", PAD_LEFT - 6, PAD_TOP + ph + 12);
 
   const n = scores.length;
@@ -134,7 +153,7 @@ function draw() {
 
   if (!points.length) {
     ctx.textAlign = "center";
-    ctx.fillStyle = LABEL_COLOR;
+    ctx.fillStyle = labelColor;
     ctx.fillText("走几步棋后，这里会画出局势曲线", PAD_LEFT + pw / 2, PAD_TOP + ph / 2);
     return;
   }
@@ -145,7 +164,7 @@ function draw() {
   const moveSpacing = spacing * 2;
   const every = moveSpacing >= 22 ? 1 : moveSpacing >= 11 ? 2 : 3;
   ctx.textAlign = "center";
-  ctx.fillStyle = LABEL_COLOR;
+  ctx.fillStyle = labelColor;
   let lastLabelX = -Infinity;
   for (let k = 1; k <= moveCount; k++) {
     if (k % every !== 0 && k !== moveCount) continue;
@@ -176,7 +195,7 @@ function draw() {
   ctx.restore();
 
   // 曲线
-  ctx.strokeStyle = LINE_COLOR;
+  ctx.strokeStyle = lineColor;
   ctx.lineWidth = 1.6;
   ctx.lineJoin = "round";
   ctx.beginPath();
@@ -192,7 +211,7 @@ function draw() {
   const active = points.find((p) => p.i === displayIndex);
   if (active) {
     ctx.save();
-    ctx.strokeStyle = MARK_COLOR;
+    ctx.strokeStyle = markColor;
     ctx.lineWidth = 1.2;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
@@ -203,10 +222,10 @@ function draw() {
 
     ctx.beginPath();
     ctx.arc(active.x, active.y, 4.2, 0, Math.PI * 2);
-    ctx.fillStyle = "#1e1f22";
+    ctx.fillStyle = dotBg;
     ctx.fill();
     ctx.lineWidth = 1.6;
-    ctx.strokeStyle = "#e6e6e6";
+    ctx.strokeStyle = dotStroke;
     ctx.stroke();
 
     const text = scoreLabel(active.score);
@@ -215,12 +234,12 @@ function draw() {
     const bx = Math.max(PAD_LEFT, Math.min(w - PAD_RIGHT - tw, active.x - tw / 2));
     const by = active.y + 10;
     roundRect(ctx, bx, by, tw, 22, 6);
-    ctx.fillStyle = "rgba(28, 29, 32, 0.95)";
+    ctx.fillStyle = tipBg;
     ctx.fill();
-    ctx.strokeStyle = "#4a4d52";
+    ctx.strokeStyle = tipBorder;
     ctx.lineWidth = 1;
     ctx.stroke();
-    ctx.fillStyle = active.score >= 0 ? RED_COLOR : BLACK_COLOR;
+    ctx.fillStyle = active.score >= 0 ? redColor : BLACK_COLOR;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(text, bx + tw / 2, by + 11);
@@ -279,6 +298,7 @@ onBeforeUnmount(() => {
 
 watch(() => game.scores, () => draw(), { deep: true });
 watch(() => nav.cursor, () => draw());
+watch(() => theme.resolved, () => draw());
 </script>
 
 <template>
@@ -293,14 +313,14 @@ watch(() => nav.cursor, () => draw());
 .score-chart {
   flex: 1 1 80px;
   min-height: 110px;
-  width: min(100%, calc(var(--board-w, 100%) + 12px));
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding: 8px 10px;
   border-radius: 8px;
   background: var(--bg-panel);
-  border: 1px solid #3a3d43;
+  border: 1px solid var(--border);
 }
 
 .chart-wrap {

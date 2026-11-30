@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
 import { useNavStore } from "../stores/nav";
+import { isMateScore } from "../utils/score";
 
 const game = useGameStore();
 const nav = useNavStore();
@@ -20,17 +21,20 @@ const score = computed(() => {
 
 // xiangqiai.com eval-vbar 逻辑：chess.com 风格压缩映射
 // red% = 100 / (1 + exp(-score / 400))，+50 分约 53.15%
+// 绝杀必须画满：绝杀分是大整数哨兵，若继续走压缩映射会被夹到 ±1000 只能到 92.4%。
 const redPercent = computed(() => {
-  if (score.value == null) return 50;
-  const cp = Math.max(-1000, Math.min(1000, score.value));
+  const s = score.value;
+  if (s == null) return 50;
+  if (isMateScore(s)) return s > 0 ? 100 : 0;
+  const cp = Math.max(-1000, Math.min(1000, s));
   return 100 / (1 + Math.exp(-cp / 400));
 });
 
 const title = computed(() => {
-  if (score.value == null) return "局势均势";
-  return score.value >= 0
-    ? `红方优势 +${score.value}`
-    : `黑方优势 +${Math.abs(score.value)}`;
+  const s = score.value;
+  if (s == null) return "局势均势";
+  if (isMateScore(s)) return s > 0 ? "红方绝杀" : "黑方绝杀";
+  return s >= 0 ? `红方优势 +${s}` : `黑方优势 +${Math.abs(s)}`;
 });
 </script>
 
@@ -50,17 +54,17 @@ const title = computed(() => {
 .eval-bar {
   flex: none;
   align-self: stretch;
-  width: 12px;
+  width: var(--eval-w, 20px);
   display: flex;
   /* 默认棋盘红方在下：红色从底部向上生长 */
   flex-direction: column-reverse;
   overflow: hidden;
-  /* 左右圆角对称，避免视觉重心偏向棋盘一侧 */
-  border-radius: 3px;
-  border: 1px solid #6b7078;
-  background: #6b7078;
+  /* 左右圆角对称，避免视觉重心偏向棋盘一侧；与棋盘圆角保持一致 */
+  border-radius: 6px;
+  border: 1px solid var(--eval-track);
+  background: var(--eval-track);
   /* 紧贴棋盘但留一条极细分界，不与木框粘连 */
-  box-shadow: 1px 0 0 rgba(0, 0, 0, 0.35);
+  box-shadow: 1px 0 0 var(--shadow-color);
 }
 
 /* 棋盘翻转后红方在上，评估条同步翻转 */
@@ -71,13 +75,13 @@ const title = computed(() => {
 .eval-vbar__red {
   flex: none;
   width: 100%;
-  background: #dc5e50;
+  background: var(--eval-red);
   transition: height 0.25s ease;
 }
 
 .eval-vbar__black {
   flex: 1 1 auto;
   width: 100%;
-  background: #6b7078;
+  background: var(--eval-track);
 }
 </style>

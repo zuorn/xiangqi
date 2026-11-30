@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useGameStore } from "../stores/game";
 import { useManualStore } from "../stores/manual";
 import { useNavStore } from "../stores/nav";
+import { toChineseNumerals } from "../utils/notation";
 
 interface MoveCell {
   text: string;
@@ -78,8 +79,12 @@ const moveCount = computed(() =>
 const rows = computed<MoveRow[]>(() =>
   toRows(
     manual.open
-      ? manual.nodes.map((n) => ({ text: n.cn || n.mv, remark: n.remark }))
-      : manual.record.map((cn) => ({ text: cn })),
+      ? manual.nodes.map((n) => ({
+          // 记谱黑方用全角数字，界面统一显示为汉字；没有记谱时才退回引擎坐标。
+          text: n.cn ? toChineseNumerals(n.cn) : n.mv,
+          remark: n.remark
+        }))
+      : manual.record.map((cn) => ({ text: toChineseNumerals(cn) })),
     nav.cursor,
     true
   )
@@ -189,17 +194,19 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
 <style scoped>
 .manual-panel {
   flex: none;
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--bg-panel);
-  border: 1px solid #3a3d43;
+  border: 1px solid var(--border);
 }
 
 .manual-panel.expanded {
   height: 300px;
+  max-height: 100%;
 }
 
 .panel-head {
@@ -234,9 +241,9 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
 
 .mini {
   padding: 3px 8px;
-  border: 1px solid #3a3d43;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #232427;
+  background: var(--bg-elevated);
   color: var(--fg);
   font-size: 12px;
   cursor: pointer;
@@ -266,6 +273,7 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
   align-content: start;
   gap: 2px 12px;
   padding-right: 2px;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
   transition: scrollbar-color 0.15s;
@@ -277,7 +285,7 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
 
 .move-list:hover,
 .move-list.scrolling {
-  scrollbar-color: #5a5d63 transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .move-list::-webkit-scrollbar {
@@ -296,7 +304,7 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
 
 .move-list:hover::-webkit-scrollbar-thumb,
 .move-list.scrolling::-webkit-scrollbar-thumb {
-  background: #5a5d63;
+  background: var(--scrollbar-thumb);
 }
 
 .manual-panel:not(.expanded) .move-list {
@@ -334,7 +342,7 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
 .start-line {
   flex: 1;
   height: 1px;
-  background: #3a3d43;
+  background: var(--border);
 }
 
 .move-row {
@@ -373,16 +381,16 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
 }
 
 .move-cell.jumpable:hover {
-  background: #232427;
+  background: var(--bg-elevated);
 }
 
 .move-cell.current {
   border-color: var(--accent);
-  background: #34373c;
+  background: var(--bg-active);
 }
 
 .move-cell.red .move-text {
-  color: #e0604a;
+  color: var(--danger-soft);
 }
 
 .move-text {
@@ -409,6 +417,6 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
 .panel-error {
   margin: 0;
   font-size: 12px;
-  color: #e0a33a;
+  color: var(--warn);
 }
 </style>

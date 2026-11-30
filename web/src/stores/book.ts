@@ -99,6 +99,7 @@ export const useBookStore = defineStore("book", {
           mv: item.mv,
           cn: cnList[i] || item.mv,
           score: item.score,
+          scoreUnknown: item.scoreUnknown,
           winRate: item.winRate,
           win: item.winRate,
           draw: item.drawRate,

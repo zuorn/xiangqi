@@ -1,10 +1,115 @@
+/* 深色为默认主题；浅色主题见下方 [data-theme="light"] 覆盖 */
 :root {
   --bg: #1e1f22;
   --bg-panel: #2b2d31;
+  --bg-elevated: #232427;
+  --bg-hover: #33353b;
+  --bg-active: #34373c;
+  --bg-sunken: #1e1f22;
   --fg: #e6e6e6;
+  --fg-strong: #e7e8ea;
   --fg-dim: #9aa0a6;
   --accent: #c8402f;
+  --border: #3a3d43;
+  --border-strong: #42454c;
+  --divider: #33363b;
+  --scrollbar-thumb: #5a5d63;
+  --shadow-color: rgba(0, 0, 0, 0.35);
+  --modal-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  --board-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --overlay: rgba(0, 0, 0, 0.55);
+  --focus-ring: rgba(255, 255, 255, 0.22);
+  --warn: #e0a33a;
+  --danger: #e34234;
+  --danger-soft: #e0604a;
+  --link-fg: #5b8cff;
+  --chip-bg: #2c3860;
+  --chip-fg: #6d9bff;
+  --bar-black: #c8cbd1;
+  --purple: #800080;
+  --state-blue-rgb: 118, 158, 255;
+  --state-blue-fg: #b9cdff;
+  --state-cyan-rgb: 74, 172, 208;
+  --state-cyan-fg: #9adcf0;
+  --state-red-rgb: 235, 105, 88;
+  --state-red-fg: #ff9b8e;
+  /* 红黑两方在文字上的代表色：红方偏亮红，黑方用浅冷灰，保证深色底可读 */
+  --side-red: #ff8f82;
+  --side-black: #cfd3d9;
+  --score-red-bg: rgba(255, 143, 130, 0.16);
+  --score-black-bg: rgba(207, 211, 217, 0.14);
+  --score-even-bg: rgba(230, 230, 230, 0.08);
+  --chart-line: #b9bdc4;
+  --chart-grid: #3a3d43;
+  --chart-zero: #555960;
+  --chart-label: #9aa0a6;
+  --chart-mark: #1e90ff;
+  --chart-dot-bg: #1e1f22;
+  --chart-dot-stroke: #e6e6e6;
+  --chart-tip-bg: rgba(28, 29, 32, 0.95);
+  --chart-tip-border: #4a4d52;
+  --eval-w: 20px;
+  --eval-track: #6b7078;
+  --eval-red: #dc5e50;
   color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #f4f5f7;
+  --bg-panel: #ffffff;
+  --bg-elevated: #f2f3f6;
+  --bg-hover: #e8ebf0;
+  --bg-active: #edf1f7;
+  --bg-sunken: #eef0f4;
+  --fg: #1f2329;
+  --fg-strong: #111318;
+  --fg-dim: #6b7280;
+  --accent: #c0392b;
+  --border: #d8dbe2;
+  --border-strong: #c2c7d0;
+  --divider: #e4e6ea;
+  --scrollbar-thumb: #b7bcc6;
+  --shadow-color: rgba(15, 23, 42, 0.12);
+  --modal-shadow: 0 18px 48px rgba(15, 23, 42, 0.16);
+  --board-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  --overlay: rgba(17, 24, 39, 0.35);
+  --focus-ring: rgba(20, 30, 50, 0.35);
+  --warn: #b57500;
+  --danger: #d0342c;
+  --danger-soft: #c9493a;
+  --link-fg: #2f6fed;
+  --chip-bg: #e3ecff;
+  --chip-fg: #2b5bd7;
+  --bar-black: #6b7280;
+  --purple: #7b3fe4;
+  --state-blue-rgb: 59, 102, 212;
+  --state-blue-fg: #2b55c4;
+  --state-cyan-rgb: 23, 127, 164;
+  --state-cyan-fg: #1d7f9c;
+  --state-red-rgb: 200, 64, 47;
+  --state-red-fg: #c0392b;
+  /* 浅色底：红方用正红、黑方用接近墨黑，避免“黑方”发灰不像黑色 */
+  --side-red: #c0392b;
+  --side-black: #1f2329;
+  --score-red-bg: #fbe9e7;
+  --score-black-bg: #eceef1;
+  --score-even-bg: #f0f1f4;
+  --chart-line: #4b5563;
+  --chart-grid: #dfe3e9;
+  --chart-zero: #c2c7d0;
+  --chart-label: #6b7280;
+  --chart-mark: #2563eb;
+  --chart-dot-bg: #ffffff;
+  --chart-dot-stroke: #1f2329;
+  --chart-tip-bg: rgba(255, 255, 255, 0.97);
+  --chart-tip-border: #cfd4dc;
+  --eval-track: #47494e;
+  --eval-red: #c2564e;
+  color-scheme: light;
+}
+
+html {
+  background: var(--bg);
 }
 
 * {
@@ -38,8 +143,8 @@ body {
   height: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 10px 16px 12px;
+  align-items: stretch;
+  padding: 8px 10px 10px;
   gap: 8px;
 }
 
@@ -49,7 +154,7 @@ body {
   min-height: 0;
   display: flex;
   align-items: stretch;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 6px;
 }
 
@@ -59,16 +164,16 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   gap: 6px;
 }
 
 .board-area {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
   width: 100%;
   min-height: 0;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   justify-content: center;
   gap: 0;
   overflow: hidden;
@@ -91,7 +196,7 @@ body {
   height: 36px;
   transform: translateY(-50%);
   border-radius: 1px;
-  background: #3a3d43;
+  background: var(--border);
   transition: background 0.15s;
 }
 
@@ -109,8 +214,8 @@ body {
 }
 
 .board-col > .row-splitter {
-  align-self: center;
-  width: min(100%, calc(var(--board-w, 100%) + 12px));
+  align-self: stretch;
+  width: 100%;
 }
 
 .row-splitter::after {
@@ -122,7 +227,7 @@ body {
   height: 2px;
   transform: translateX(-50%);
   border-radius: 1px;
-  background: #3a3d43;
+  background: var(--border);
   transition: background 0.15s;
 }
 
@@ -145,12 +250,15 @@ body.resizing-row * {
   flex: 0 0 var(--side-w, 320px);
   width: var(--side-w, 320px);
   min-width: 264px;
-  max-width: calc(100% - 340px);
+  /* 不再写死 max-width: calc(100% - 340px)：由 flex 布局根据棋盘列剩余空间自适应，
+     避免宽窗口下侧栏被压住、棋盘列被推出可分配宽度而出现两侧空白。 */
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  overflow-y: auto;
+  /* 侧栏整体不允许纵向滚动：高度由各面板 + 面板内列表自行消化，
+     避免外层滚动条与内层列表滚动条叠在一起、互相挤压造成抖动和误拖。 */
+  overflow-y: hidden;
   padding-right: 2px;
 }
 

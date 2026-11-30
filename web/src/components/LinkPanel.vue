@@ -107,7 +107,7 @@ function apply() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--overlay);
 }
 
 .modal-card {
@@ -118,8 +118,8 @@ function apply() {
   padding: 14px;
   border-radius: 10px;
   background: var(--bg-panel);
-  border: 1px solid #3a3d43;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  border: 1px solid var(--border);
+  box-shadow: var(--modal-shadow);
 }
 
 .modal-head {
@@ -141,9 +141,9 @@ function apply() {
 
 .mini {
   padding: 3px 8px;
-  border: 1px solid #3a3d43;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #232427;
+  background: var(--bg-elevated);
   color: var(--fg);
   font-size: 12px;
   cursor: pointer;
@@ -186,8 +186,8 @@ function apply() {
 .setting input[type="number"] {
   padding: 2px 4px;
   border-radius: 5px;
-  border: 1px solid #3a3d43;
-  background: #1e1f22;
+  border: 1px solid var(--border);
+  background: var(--bg-sunken);
   color: var(--fg);
   font-size: 12px;
 }

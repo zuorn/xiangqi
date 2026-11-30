@@ -4,6 +4,7 @@ import { useBookStore } from "../stores/book";
 import { useGameStore } from "../stores/game";
 import type { BookHit } from "../services/book";
 import type { MasterHit } from "../stores/book";
+import { toChineseNumerals } from "../utils/notation";
 
 const book = useBookStore();
 const game = useGameStore();
@@ -35,10 +36,32 @@ const emptyText = computed(() => {
   return "当前局面无库招";
 });
 
+// 表头只在有内容时显示：云库的分数列恒为红方视角（悬停提示里说明），
+// 标题保持中性的“评分”，空局面时不再留一行孤立的表头。
 const colsText = computed(() => {
-  if (tab.value === "cloud") return "红方  评分";
+  if (tab.value === "cloud") return book.hits.length ? "评分" : "";
   return masterListOpen.value ? "对局列表" : "红胜 / 和 / 黑胜";
 });
+
+const colsTitle = computed(() =>
+  tab.value === "cloud"
+    ? "云库分数以红方视角计算：正数红方占优，负数黑方占优，?? 为云库尚未评估"
+    : ""
+);
+
+type ScoreSide = "red" | "black" | "even" | "unknown";
+
+/** 分数按阵营着色：红优红胶囊、黑优黑胶囊，0 与未知走中性色，避免只看数字看不出谁占优。 */
+function scoreView(hit: BookHit): { text: string; side: ScoreSide } {
+  if (hit.scoreUnknown) return { text: "??", side: "unknown" };
+  if (hit.score > 0) return { text: `+${hit.score}`, side: "red" };
+  if (hit.score < 0) return { text: String(hit.score), side: "black" };
+  return { text: "0", side: "even" };
+}
+
+const cloudRows = computed(() =>
+  book.hits.map((hit, i) => ({ hit, no: i + 1, score: scoreView(hit) }))
+);
 
 const masterTotalPages = computed(() =>
   Math.max(1, Math.ceil(book.masterTotal / book.masterGamesPageSize))
@@ -135,7 +158,9 @@ function switchTab(next: "cloud" | "master") {
           大师谱
         </button>
       </div>
-      <span class="cols">{{ colsText }}</span>
+      <span class="cols" :class="{ 'cols-score': tab === 'cloud' }" :title="colsTitle">
+        {{ colsText }}
+      </span>
     </header>
 
     <div
@@ -146,15 +171,17 @@ function switchTab(next: "cloud" | "master") {
     >
       <template v-if="tab === 'cloud'">
         <article
-          v-for="(hit, i) in book.hits"
-          :key="`${hit.mv}-${i}`"
+          v-for="row in cloudRows"
+          :key="`${row.hit.mv}-${row.no}`"
           class="hit"
-          :title="hit.note ? `${hit.note}\n${hit.source}` : hit.source"
-          @dblclick="playHit(hit)"
+          :title="row.hit.note ? `${row.hit.note}\n${row.hit.source}` : row.hit.source"
+          @dblclick="playHit(row.hit)"
         >
-          <span class="hit-no">{{ i + 1 }}.</span>
-          <span class="hit-move">{{ hit.cn }}</span>
-          <span class="hit-score">{{ hit.score }}</span>
+          <span class="hit-no">{{ row.no }}.</span>
+          <span class="hit-move">{{ toChineseNumerals(row.hit.cn) }}</span>
+          <span class="hit-score" :class="`is-${row.score.side}`">
+            {{ row.score.text }}
+          </span>
         </article>
         <p v-if="book.error" class="panel-error">{{ book.error }}</p>
         <p v-else-if="!book.hits.length" class="panel-hint">{{ emptyText }}</p>
@@ -165,7 +192,7 @@ function switchTab(next: "cloud" | "master") {
           ‹ 返回着法
         </button>
         <p class="master-list-title">
-          {{ masterListName ? `${masterListName} · ` : "" }}对局
+          {{ masterListName ? `${toChineseNumerals(masterListName)} · ` : "" }}对局
           {{ formatCount(book.masterTotal) }} 盘
         </p>
         <p v-if="book.masterGamesLoading" class="panel-hint">加载中…</p>
@@ -229,7 +256,7 @@ function switchTab(next: "cloud" | "master") {
           @click="playMasterHit(hit)"
         >
           <div class="master-hit-top">
-            <span class="master-hit-name">{{ hit.cn }}</span>
+            <span class="master-hit-name">{{ toChineseNumerals(hit.cn) }}</span>
             <span class="master-hit-count" @click.stop="openMasterList(hit.mv, hit.cn)">
               {{ formatCount(hit.games) }} 盘 ›
             </span>
@@ -273,14 +300,15 @@ function switchTab(next: "cloud" | "master") {
 <style scoped>
 .book-panel {
   flex: 1 1 200px;
-  min-height: 140px;
+  min-height: 100px;
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--bg-panel);
-  border: 1px solid #3a3d43;
+  border: 1px solid var(--border);
 }
 
 .panel-head {
@@ -296,7 +324,7 @@ function switchTab(next: "cloud" | "master") {
   gap: 2px;
   padding: 3px;
   border-radius: 8px;
-  background: #1e1f22;
+  background: var(--bg-sunken);
 }
 
 .tab {
@@ -311,14 +339,21 @@ function switchTab(next: "cloud" | "master") {
 }
 
 .tab.active {
-  background: #2b2d31;
-  color: #5b8cff;
+  background: var(--bg-panel);
+  color: var(--link-fg);
 }
 
 .cols {
   font-size: 12px;
   color: var(--fg-dim);
   white-space: nowrap;
+}
+
+/* 云库表头右对齐到分数列，避免表头那句死文本挤在一起又对不上列 */
+.cols-score {
+  padding-right: 10px;
+  text-align: right;
+  letter-spacing: 0.5px;
 }
 
 .book-hits {
@@ -329,13 +364,14 @@ function switchTab(next: "cloud" | "master") {
   flex-direction: column;
   gap: 8px;
   padding-right: 2px;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
 }
 
 .book-hits:hover,
 .book-hits.scrolling {
-  scrollbar-color: #5a5d63 transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .book-hits::-webkit-scrollbar {
@@ -354,7 +390,7 @@ function switchTab(next: "cloud" | "master") {
 
 .book-hits:hover::-webkit-scrollbar-thumb,
 .book-hits.scrolling::-webkit-scrollbar-thumb {
-  background: #5a5d63;
+  background: var(--scrollbar-thumb);
 }
 
 .hit {
@@ -363,12 +399,12 @@ function switchTab(next: "cloud" | "master") {
   gap: 10px;
   padding: 8px 10px;
   border-radius: 10px;
-  background: #1e1f22;
+  background: var(--bg-sunken);
   cursor: pointer;
 }
 
 .hit:hover {
-  background: #232427;
+  background: var(--bg-elevated);
 }
 
 .hit-no {
@@ -385,7 +421,7 @@ function switchTab(next: "cloud" | "master") {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #5b8cff;
+  color: var(--link-fg);
   font-size: 15px;
 }
 
@@ -394,12 +430,29 @@ function switchTab(next: "cloud" | "master") {
   min-width: 46px;
   padding: 4px 12px;
   border-radius: 12px;
-  background: #2c3860;
-  color: #6d9bff;
+  background: var(--chip-bg);
+  color: var(--chip-fg);
   font-size: 13px;
   font-weight: 600;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+/* 与引擎面板一致：胶囊底色随阵营，红优偏红、黑优偏黑、均势与未知走中性色 */
+.hit-score.is-red {
+  color: var(--side-red);
+  background: var(--score-red-bg);
+}
+
+.hit-score.is-black {
+  color: var(--side-black);
+  background: var(--score-black-bg);
+}
+
+.hit-score.is-even,
+.hit-score.is-unknown {
+  color: var(--fg-dim);
+  background: var(--score-even-bg);
 }
 
 .master-hit {
@@ -409,7 +462,7 @@ function switchTab(next: "cloud" | "master") {
 }
 
 .master-hit:hover {
-  background: #232427;
+  background: var(--bg-elevated);
 }
 
 .master-hit-top {
@@ -422,7 +475,7 @@ function switchTab(next: "cloud" | "master") {
 
 .master-hit-name {
   min-width: 0;
-  color: #e7e8ea;
+  color: var(--fg-strong);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -432,7 +485,7 @@ function switchTab(next: "cloud" | "master") {
 
 .master-hit-count {
   flex: none;
-  color: #5b8cff;
+  color: var(--link-fg);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -450,16 +503,16 @@ function switchTab(next: "cloud" | "master") {
 }
 
 .result-red {
-  color: #e34234;
+  color: var(--danger);
   font-weight: 600;
 }
 
 .result-draw {
-  color: #8a8e96;
+  color: var(--fg-dim);
 }
 
 .result-black {
-  color: #e7e8ea;
+  color: var(--fg-strong);
   font-weight: 600;
 }
 
@@ -469,7 +522,7 @@ function switchTab(next: "cloud" | "master") {
   height: 4px;
   border-radius: 2px;
   overflow: hidden;
-  background: #2b2d31;
+  background: var(--bg-panel);
 }
 
 .master-hit-bar i {
@@ -478,16 +531,16 @@ function switchTab(next: "cloud" | "master") {
 }
 
 .bar-red {
-  background: #e34234;
+  background: var(--danger);
 }
 
 .bar-draw {
-  background: #8a8e96;
+  background: var(--fg-dim);
   opacity: 0.7;
 }
 
 .bar-black {
-  background: #c8cbd1;
+  background: var(--bar-black);
 }
 
 .all-games,
@@ -495,7 +548,7 @@ function switchTab(next: "cloud" | "master") {
   align-self: flex-start;
   border: none;
   background: none;
-  color: #5b8cff;
+  color: var(--link-fg);
   font-size: 13px;
   cursor: pointer;
   padding: 6px 0;
@@ -513,7 +566,7 @@ function switchTab(next: "cloud" | "master") {
 
 .master-game {
   padding: 8px 4px;
-  border-bottom: 1px solid #33363b;
+  border-bottom: 1px solid var(--divider);
 }
 
 .master-game-top {
@@ -525,7 +578,7 @@ function switchTab(next: "cloud" | "master") {
 
 .master-game-players {
   min-width: 0;
-  color: #e7e8ea;
+  color: var(--fg-strong);
   font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -539,11 +592,11 @@ function switchTab(next: "cloud" | "master") {
 }
 
 .master-game-result.is-red {
-  color: #e34234;
+  color: var(--danger);
 }
 
 .master-game-result.is-black {
-  color: #e7e8ea;
+  color: var(--fg-strong);
   font-weight: 600;
 }
 
@@ -568,10 +621,10 @@ function switchTab(next: "cloud" | "master") {
 }
 
 .master-pager button {
-  border: 1px solid #3a3d43;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #1e1f22;
-  color: #e7e8ea;
+  background: var(--bg-sunken);
+  color: var(--fg-strong);
   padding: 4px 10px;
   font-size: 12px;
   cursor: pointer;
@@ -591,6 +644,6 @@ function switchTab(next: "cloud" | "master") {
 .panel-error {
   margin: 0;
   font-size: 12px;
-  color: #e0a33a;
+  color: var(--warn);
 }
 </style>

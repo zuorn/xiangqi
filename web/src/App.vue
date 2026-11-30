@@ -12,11 +12,13 @@ import { useGameStore } from "./stores/game";
 import { useEngineStore } from "./stores/engine";
 import { useLinkStore } from "./stores/link";
 import { useManualStore } from "./stores/manual";
+import { useThemeStore } from "./stores/theme";
 
 const game = useGameStore();
 const engine = useEngineStore();
 const link = useLinkStore();
 const manual = useManualStore();
+const theme = useThemeStore();
 
 const SIDE_MIN = 264;
 const SIDE_MAX = 560;
@@ -34,6 +36,7 @@ function clamp(width: number, min: number, max: number): number {
 }
 
 function clampSide(width: number): number {
+  // 棋盘列至少保留 340px，其余宽度交给侧栏；上限不超过 SIDE_MAX。
   const max = Math.min(SIDE_MAX, Math.max(SIDE_MIN, window.innerWidth - 340));
   return clamp(width, SIDE_MIN, max);
 }
@@ -169,11 +172,13 @@ const manualStyle = computed(() =>
 );
 
 onMounted(() => {
+  theme.init();
   void game.load();
   void link.init();
 });
 
 onBeforeUnmount(() => {
+  theme.dispose();
   endResize();
   endRowResize();
 });

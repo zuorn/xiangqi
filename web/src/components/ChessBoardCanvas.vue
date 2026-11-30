@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { resolveResource } from "@tauri-apps/api/path";
+import { clearBoardBusy, noteBoardBusy } from "../services/boardAnimation";
 import type { CellPoint, StepPair } from "../stores/game";
 
 const props = defineProps<{
@@ -83,6 +84,138 @@ let ctx: CanvasRenderingContext2D | null = null;
 let ro: ResizeObserver | null = null;
 let viewScale = 1;
 
+// —— 走棋动画 ——
+// 由棋盘前后两帧差异推断出一次走子，再让棋子沿起点→终点滑动。
+const MOVE_BASE_MS = 210;
+const MOVE_CELL_MS = 26;
+const MOVE_MAX_MS = 400;
+const LIFT_RATIO = 0.11;
+const SCALE_GAIN = 0.1;
+
+interface MoveAnimation {
+  from: CellPoint;
+  to: CellPoint;
+  ch: string;
+  captured: string;
+  start: number;
+  duration: number;
+}
+
+let anim: MoveAnimation | null = null;
+let rafId = 0;
+// 上一帧已渲染的棋盘，用于和最新 rows 做差异比对。
+let prevRows: string[] = props.rows.map((r) => r);
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function moveDuration(from: CellPoint, to: CellPoint): number {
+  const dist = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y));
+  return Math.min(MOVE_MAX_MS, MOVE_BASE_MS + dist * MOVE_CELL_MS);
+}
+
+// 对比上一帧棋盘：无变化 / 恰好一步走子 / 整盘跳变（新局、回放跳转等）。
+type BoardDiff =
+  | { kind: "move"; from: CellPoint; to: CellPoint; ch: string; captured: string }
+  | { kind: "none" }
+  | { kind: "bulk" };
+
+function diffBoard(): BoardDiff {
+  if (!prevRows.length || !props.rows.length) return { kind: "bulk" };
+  const changes: { x: number; y: number; before: string; after: string }[] = [];
+  for (let y = 0; y < 10; y++) {
+    const before = prevRows[y] ?? "";
+    const after = props.rows[y] ?? "";
+    for (let x = 0; x < 9; x++) {
+      const b = before.charAt(x) || " ";
+      const a = after.charAt(x) || " ";
+      if (b !== a) changes.push({ x, y, before: b, after: a });
+    }
+  }
+  if (!changes.length) return { kind: "none" };
+  if (changes.length !== 2) return { kind: "bulk" };
+  // 恰好两格变化：起点清空、终点落子，才判定为一次走子。
+  const fromChg = changes.find((c) => c.after === " " && c.before !== " ");
+  const toChg = changes.find((c) => c.after !== " " && !!WORDS[c.after]);
+  if (!fromChg || !toChg) return { kind: "bulk" };
+  return {
+    kind: "move",
+    from: { x: fromChg.x, y: fromChg.y },
+    to: { x: toChg.x, y: toChg.y },
+    ch: toChg.after,
+    captured: toChg.before
+  };
+}
+
+function startMoveAnim(move: { from: CellPoint; to: CellPoint; ch: string; captured: string }) {
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+  const duration = moveDuration(move.from, move.to);
+  anim = {
+    from: { ...move.from },
+    to: { ...move.to },
+    ch: move.ch,
+    captured: move.captured,
+    start: performance.now(),
+    duration
+  };
+  // 让引擎着法排队等待本次动画播完，避免快速连续出着把画面截断。
+  noteBoardBusy(duration);
+  draw();
+  rafId = requestAnimationFrame(tickAnim);
+}
+
+function tickAnim(now: number) {
+  if (!anim) return;
+  if (now - anim.start >= anim.duration) {
+    anim = null;
+    rafId = 0;
+    clearBoardBusy();
+    draw();
+    return;
+  }
+  draw();
+  rafId = requestAnimationFrame(tickAnim);
+}
+
+function stopAnim() {
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+  anim = null;
+  clearBoardBusy();
+}
+
+// 棋盘或上一着变化时统一入口：区分无变化 / 走子 / 整盘跳变。
+function syncBoard() {
+  const diff = diffBoard();
+  prevRows = props.rows.map((r) => r);
+  if (diff.kind === "move") {
+    if (prefersReducedMotion()) {
+      stopAnim();
+      draw();
+    } else {
+      startMoveAnim(diff);
+    }
+  } else if (diff.kind === "bulk") {
+    // 新局、回放跳转等：停在最终局面上，取消可能残存的旧动画。
+    stopAnim();
+    draw();
+  } else {
+    // 无棋盘变化（仅上一着标记等更新）：保持现有动画继续绘制。
+    draw();
+  }
+}
+
 const CHART_MIN = 80;
 const GAP = 6;
 const MAX_SCALE = 2;
@@ -111,7 +244,7 @@ function fit() {
   const splitter = col.querySelector<HTMLElement>(".chart-splitter");
   const evalBar = col.querySelector<HTMLElement>(".eval-bar");
   const rect = col.getBoundingClientRect();
-  const availW = rect.width - (evalBar?.offsetWidth ?? 0);
+  const availW = col.clientWidth - (evalBar?.offsetWidth ?? 0);
   const availH =
     rect.height -
     (nav?.offsetHeight ?? 34) -
@@ -126,7 +259,7 @@ function fit() {
   const cssH = H * scale;
   el.style.width = `${cssW}px`;
   el.style.height = `${cssH}px`;
-  area.style.flex = "0 0 auto";
+  area.style.flex = "1 1 auto";
   area.style.height = `${cssH}px`;
   col.style.setProperty("--board-w", `${cssW}px`);
   const dpr = window.devicePixelRatio || 1;
@@ -377,9 +510,57 @@ function drawPieces(c: CanvasRenderingContext2D) {
       const ch = line.charAt(col);
       const word = WORDS[ch];
       if (!word) continue;
+      // 动画期间终点格由移动中的棋子负责绘制，跳过静止绘制避免重影。
+      if (anim && col === anim.to.x && row === anim.to.y) continue;
       drawPiece(c, POS + PIECE * viewX(col), POS + PIECE * viewY(row), ch >= "A" && ch <= "Z", word, pieceKey(ch));
     }
   }
+  if (!anim) return;
+
+  const t = Math.min(1, Math.max(0, (performance.now() - anim.start) / anim.duration));
+
+  // 被吃棋子：随走子接近被轻推开，同步缩小并淡出。
+  if (anim.captured !== " " && WORDS[anim.captured]) {
+    const fadeStart = 0.12;
+    const fadeEnd = 0.66;
+    const k = Math.max(0, Math.min(1, (t - fadeStart) / (fadeEnd - fadeStart)));
+    const alpha = 1 - k;
+    if (alpha > 0.02) {
+      const cx = POS + PIECE * viewX(anim.to.x);
+      const cy = POS + PIECE * viewY(anim.to.y);
+      const dx = viewX(anim.to.x) - viewX(anim.from.x);
+      const dy = viewY(anim.to.y) - viewY(anim.from.y);
+      const len = Math.hypot(dx, dy) || 1;
+      const push = PIECE * 0.14 * k;
+      const ox = (dx / len) * push;
+      const oy = (dy / len) * push;
+      const shrink = 1 - 0.1 * k;
+      c.save();
+      c.globalAlpha = alpha;
+      c.translate(cx + ox, cy + oy);
+      c.scale(shrink, shrink);
+      c.translate(-cx, -cy);
+      drawPiece(c, cx, cy, anim.captured >= "A" && anim.captured <= "Z", WORDS[anim.captured], pieceKey(anim.captured));
+      c.restore();
+    }
+  }
+
+  // 走子：缓入缓出地滑动，中段提子抬起并放大，靠近落点自然回落，
+  // 形成"提起—平滑—落下"的连贯手感。
+  const p = easeInOutCubic(t);
+  const vx = anim.from.x + (anim.to.x - anim.from.x) * p;
+  const vy = anim.from.y + (anim.to.y - anim.from.y) * p;
+  const px = POS + PIECE * viewX(vx);
+  const py = POS + PIECE * viewY(vy);
+  const arc = Math.sin(Math.PI * t);
+  const lift = arc * PIECE * LIFT_RATIO;
+  const scale = 1 + arc * SCALE_GAIN;
+  c.save();
+  c.translate(px, py - lift);
+  c.scale(scale, scale);
+  c.translate(-px, -py);
+  drawPiece(c, px, py, anim.ch >= "A" && anim.ch <= "Z", WORDS[anim.ch], pieceKey(anim.ch));
+  c.restore();
 }
 
 function drawTips(c: CanvasRenderingContext2D) {
@@ -469,6 +650,7 @@ onMounted(() => {
   const el = canvas.value;
   if (!el) return;
   ctx = el.getContext("2d");
+  prevRows = props.rows.map((r) => r);
   draw();
   const col = el.closest<HTMLElement>(".board-col");
   ro = new ResizeObserver(() => fit());
@@ -482,9 +664,20 @@ onMounted(() => {
 onBeforeUnmount(() => {
   ro?.disconnect();
   ro = null;
+  stopAnim();
 });
 
-watch(() => [props.rows, props.selected, props.lastStep, props.flipped, props.tips], () => draw(), { deep: true });
+// 棋盘或上一着变化先做走子检测（可能启动动画），其余状态变化只触发重绘。
+watch(
+  () => [props.rows, props.lastStep],
+  () => syncBoard(),
+  { deep: true }
+);
+watch(
+  () => [props.selected, props.flipped, props.tips],
+  () => draw(),
+  { deep: true }
+);
 </script>
 
 <template>
@@ -498,6 +691,6 @@ watch(() => [props.rows, props.selected, props.lastStep, props.flipped, props.ti
   max-height: 100%;
   cursor: pointer;
   border-radius: 6px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--board-shadow);
 }
 </style>

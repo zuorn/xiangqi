@@ -5,6 +5,7 @@ import {
   type EngineConfig,
   type EngineInfo
 } from "../services/engine";
+import { MATE_SCORE } from "../utils/score";
 import type { CellPoint } from "./game";
 
 export interface EngineLine extends EngineInfo {
@@ -264,8 +265,10 @@ export const useEngineStore = defineStore("engine", {
       if (rank !== 1) return;
       let score: number | null = null;
       if (info.scoreMate != null) {
+        // mate 是行棋方视角的绝杀步数：正数为本方绝杀，负数为被绝杀（0 视为已被将死）。
         const mate = this.searchRedToMove ? info.scoreMate : -info.scoreMate;
-        score = (mate < 0 ? -30000 : 30000) - mate;
+        const dist = Math.min(Math.abs(mate), MATE_SCORE - 1);
+        score = mate > 0 ? MATE_SCORE - dist : -(MATE_SCORE - dist);
       } else if (info.scoreCp != null) {
         score = this.searchRedToMove ? info.scoreCp : -info.scoreCp;
       }

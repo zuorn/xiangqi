@@ -2,6 +2,8 @@ import { defineStore } from "pinia";
 import { inTauri, ipc } from "../services/ipc";
 import { manualIpc } from "../services/manual";
 import { playSound } from "../services/sound";
+import { waitBoardIdle } from "../services/boardAnimation";
+import { MATE_SCORE } from "../utils/score";
 import {
   parseEngineMove,
   setEngineMoveHandler,
@@ -284,6 +286,9 @@ export const useGameStore = defineStore("game", {
           this.engineRed = false;
           this.engineBlack = false;
           this.message = this.redGo ? "黑方胜" : "红方胜";
+          // 被将死的一方不再有引擎评分，这里给终局补上绝杀分，
+          // 评估条才能画满、局势图才有终点。
+          this.scores[this.scores.length - 1] = this.redGo ? -MATE_SCORE : MATE_SCORE;
           playSound("win");
           void engine.stop();
         } else {
@@ -415,6 +420,11 @@ export const useGameStore = defineStore("game", {
       const parsed = parseEngineMove(mv);
       if (!parsed) return;
       if (oneShot) this.oneShotSide = null;
+      // 等棋盘上一步动画播完再落子：思考时间极短时引擎可能连着出着，
+      // 不排队会让后一着截断前一着的动画，看起来像"没有动画"。
+      await waitBoardIdle();
+      // 等待期间局面可能已结束或重置，重新确认再落子。
+      if (this.gameOver || !this.ready) return;
       await this.play(parsed.from, parsed.to);
     }
   }
