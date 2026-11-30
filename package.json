@@ -8,7 +8,10 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "ort": "bash tools/fetch-ort.sh"
+    "ort": "bash tools/fetch-ort.sh",
+    "pack:installer": "pwsh -NoProfile -File scripts/pack.ps1 installer",
+    "pack:portable": "pwsh -NoProfile -File scripts/pack.ps1 portable",
+    "pack": "pwsh -NoProfile -File scripts/pack.ps1 all"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.5",
