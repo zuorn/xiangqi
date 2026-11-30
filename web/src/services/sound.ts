@@ -17,7 +17,7 @@ const pool: Partial<
 > = {};
 
 /**
- * 音效随程序发布在程序目录下的 assets/sound/（Tauri resource），
+ * 音效随程序发布在程序目录下的 sound/（Tauri resource），
  * 不再打进 exe。取不到资源时退回 /assets/sound/（纯浏览器调试用）。
  */
 async function candidates(name: SoundName): Promise<string[]> {
@@ -25,7 +25,7 @@ async function candidates(name: SoundName): Promise<string[]> {
   if (cached) return cached;
   const urls: string[] = [];
   try {
-    const path = await resolveResource(`assets/sound/${name}.wav`);
+    const path = await resolveResource(`sound/${name}.wav`);
     urls.push(convertFileSrc(path));
   } catch {
     // 非 Tauri 环境（直接开浏览器调试）

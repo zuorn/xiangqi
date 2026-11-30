@@ -152,8 +152,8 @@ jobs:
           if (-not (Test-Path $dll)) { throw "缺少 onnxruntime.dll" }
           Copy-Item $dll "$appDir/onnxruntime.dll"
 
-          # 程序目录下的资源：模型 + 图片/音效 + 棋子（exe 内不再打这些静态资源）
-          foreach ($res in @("model", "assets", "pieces")) {
+          # 程序目录下的资源：模型 + 字体 + 音效 + 图片/棋子（exe 内不再打这些静态资源）
+          foreach ($res in @("model", "font", "sound", "images")) {
             if (Test-Path "$releaseDir/$res") {
               Copy-Item "$releaseDir/$res" "$appDir/$res" -Recurse
             }
@@ -161,11 +161,14 @@ jobs:
           if (-not (Test-Path "$appDir/model/yolov11.onnx")) {
             throw "便携包缺少 model/yolov11.onnx"
           }
-          if (-not (Test-Path "$appDir/assets/sound/move.wav")) {
-            throw "便携包缺少 assets/sound"
+          if (-not (Test-Path "$appDir/sound/move.wav")) {
+            throw "便携包缺少 sound"
           }
-          if (-not (Test-Path "$appDir/pieces/red_king.png")) {
-            throw "便携包缺少 pieces"
+          if (-not (Test-Path "$appDir/font/chessman.ttf")) {
+            throw "便携包缺少 font"
+          }
+          if (-not (Test-Path "$appDir/images/red_king.png")) {
+            throw "便携包缺少 images"
           }
 
           $zip = "artifacts/${product}_${version}_windows-x64_portable.zip"

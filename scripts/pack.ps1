@@ -87,14 +87,15 @@ try {
     if (-not (Test-Path $dll)) { throw '缺少 onnxruntime.dll' }
     Copy-Item $dll (Join-Path $appDir 'onnxruntime.dll')
 
-    foreach ($res in @('model', 'assets', 'pieces')) {
+    foreach ($res in @('model', 'font', 'sound', 'images')) {
       $src = Join-Path $releaseDir $res
       if (-not (Test-Path $src)) { $src = Join-Path 'target/release' $res }
       if (Test-Path $src) { Copy-Item $src (Join-Path $appDir $res) -Recurse -Force }
     }
     if (-not (Test-Path (Join-Path $appDir 'model/yolov11.onnx'))) { throw '便携包缺少 model/yolov11.onnx' }
-    if (-not (Test-Path (Join-Path $appDir 'assets/sound/move.wav'))) { throw '便携包缺少 assets/sound' }
-    if (-not (Test-Path (Join-Path $appDir 'pieces/red_king.png'))) { throw '便携包缺少 pieces' }
+    if (-not (Test-Path (Join-Path $appDir 'sound/move.wav'))) { throw '便携包缺少 sound' }
+    if (-not (Test-Path (Join-Path $appDir 'font/chessman.ttf'))) { throw '便携包缺少 font' }
+    if (-not (Test-Path (Join-Path $appDir 'images/red_king.png'))) { throw '便携包缺少 images' }
 
     $zipPath = Join-Path $out "${product}_${version}_windows-x64_portable.zip"
     Compress-Archive -Path $appDir -DestinationPath $zipPath -Force

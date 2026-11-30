@@ -40,7 +40,7 @@ const WORDS: Record<string, string> = {
 
 const FACE_FONT = '"KaiTi", "STKaiti", "楷体", "Kaiti SC", "SimSun", "宋体", "Microsoft YaHei", serif';
 
-// 棋子按类型外置为程序目录下的 pieces/<side>_<type>.png；缺文件时回退到程序化绘制。
+// 棋子按类型外置为程序目录下的 images/<side>_<type>.png；缺文件时回退到程序化绘制。
 const PIECE_TYPES: Record<string, string> = {
   r: "chariot", n: "horse", b: "elephant", a: "advisor", k: "king", c: "cannon", p: "pawn"
 };
@@ -61,7 +61,7 @@ async function loadPieces() {
       PIECE_NAMES.map(async (type) => {
         const key = `${side}_${type}`;
         try {
-          const path = await resolveResource(`pieces/${key}.png`);
+          const path = await resolveResource(`images/${key}.png`);
           const img = new Image();
           await new Promise<void>((resolve, reject) => {
             img.onload = () => resolve();
