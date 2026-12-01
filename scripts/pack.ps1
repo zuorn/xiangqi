@@ -22,7 +22,36 @@ Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
   $conf = Get-Content 'src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json
   $product = $conf.productName     # RCHESS
-  $version = $conf.version         # 3.0.0-alpha.1
+  $version = $conf.version         # 0.0.2
+
+  # ---------- 0) 自动更新签名（可选） ----------
+  # 有私钥就顺带产出 .sig；没有就关掉 createUpdaterArtifacts，避免 tauri build 因缺密钥失败。
+  # 私钥默认放在 .secrets/rchess-updater.key（已在 .gitignore 里忽略）。
+  $signing = [bool]$env:TAURI_SIGNING_PRIVATE_KEY
+  if (-not $signing) {
+    $keyFile = Join-Path $PWD '.secrets/rchess-updater.key'
+    if (Test-Path $keyFile) {
+      $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content $keyFile -Raw)
+      $pwFile = Join-Path $PWD '.secrets/rchess-updater.password'
+      if (Test-Path $pwFile) {
+        $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = (Get-Content $pwFile -Raw).Trim()
+      }
+      $signing = $true
+      Write-Host '使用本地签名私钥，安装包会附带 .sig'
+    }
+  }
+
+  $ciConf = 'src-tauri/tauri.ci.conf.json'
+  $buildConf = $ciConf
+  $tempConf = $null
+  if (-not $signing) {
+    $merged = Get-Content $ciConf -Raw | ConvertFrom-Json
+    $merged.bundle | Add-Member -NotePropertyName createUpdaterArtifacts -NotePropertyValue $false -Force
+    $tempConf = Join-Path $env:TEMP 'rchess-nosign.conf.json'
+    $merged | ConvertTo-Json -Depth 10 | Set-Content $tempConf -Encoding utf8
+    $buildConf = $tempConf
+    Write-Host '未找到签名私钥，本次安装包不带 .sig（自动更新产物由 CI 发版时生成）'
+  }
 
   # ---------- 1) onnxruntime.dll（ort 是 load-dynamic，运行时必须要有）----------
   $ortDll = 'target/ort/onnxruntime.dll'
@@ -48,8 +77,8 @@ try {
   # ---------- 2) 构建（release + NSIS 安装包，资源按 CI 覆盖配置打进程序目录）----------
   if (-not $SkipBuild) {
     Write-Host '构建中（首次约 10-20 分钟）...'
-    # tauri.ci.conf.json 额外把 onnxruntime.dll 加进 bundle.resources
-    npx tauri build --bundles nsis --config src-tauri/tauri.ci.conf.json
+    # 额外配置把 onnxruntime.dll 加进 bundle.resources；没有签名私钥时同时关掉更新产物
+    npx tauri build --bundles nsis --config $buildConf
     if ($LASTEXITCODE -ne 0) { throw 'tauri build 失败' }
   }
 
@@ -70,6 +99,13 @@ try {
     if (-not $nsis) { throw '未找到 NSIS 安装包' }
     Copy-Item $nsis.FullName (Join-Path $out $nsis.Name) -Force
     Write-Host ("安装版: {0}" -f (Join-Path $out $nsis.Name))
+
+    # 自动更新签名（有私钥时才有），发布时需要和安装包一起挂到 Release
+    $sig = "$($nsis.FullName).sig"
+    if (Test-Path $sig) {
+      Copy-Item $sig (Join-Path $out "$($nsis.Name).sig") -Force
+      Write-Host ("签名:   {0}" -f (Join-Path $out "$($nsis.Name).sig"))
+    }
   }
 
   # ---------- 4b) 便携版 ----------
@@ -107,5 +143,6 @@ try {
   Get-ChildItem $out -File | Format-Table Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 2) } } -AutoSize
 }
 finally {
+  if ($tempConf -and (Test-Path $tempConf)) { Remove-Item $tempConf -Force -ErrorAction SilentlyContinue }
   Pop-Location
 }

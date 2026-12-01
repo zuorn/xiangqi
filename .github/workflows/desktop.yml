@@ -81,10 +81,12 @@ jobs:
 
       # 版本号唯一来源：仓库根 VERSION 文件（发版时可被 inputs.version 覆盖）。
       # 打包前写进 tauri.conf.json，仅影响本次构建，不改仓库文件。
+      # 没配签名私钥时自动关掉 createUpdaterArtifacts，让普通构建照常出包。
       - name: Sync version from VERSION
         shell: pwsh
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
           $ErrorActionPreference = "Stop"
           $v = "$env:INPUT_VERSION".Trim().TrimStart("v")
@@ -97,6 +99,12 @@ jobs:
           $path = "src-tauri/tauri.conf.json"
           $conf = Get-Content $path -Raw | ConvertFrom-Json
           $conf.version = $v
+
+          if (-not "$env:TAURI_SIGNING_PRIVATE_KEY".Trim()) {
+            $conf.bundle.createUpdaterArtifacts = $false
+            Write-Host "::warning::未配置 TAURI_SIGNING_PRIVATE_KEY，本次构建不生成自动更新产物（安装包 / 便携包照常产出）"
+          }
+
           $conf | ConvertTo-Json -Depth 20 | Set-Content $path -Encoding utf8
 
           "构建版本: $v"
@@ -137,7 +145,11 @@ jobs:
 
       - name: Build app + NSIS installer
         # tauri.ci.conf.json 在 bundle.resources 里追加 onnxruntime.dll，
-        # 让安装版和便携版都自带运行时 DLL
+        # 让安装版和便携版都自带运行时 DLL；
+        # 两个签名变量存在时会额外产出 .sig，供自动更新校验安装包来源
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npx tauri build --bundles nsis --config src-tauri/tauri.ci.conf.json
 
       - name: Assemble installer + portable package
@@ -203,11 +215,55 @@ jobs:
 
           Get-ChildItem "artifacts" | Select-Object Name, Length
 
+      # 自动更新清单：把 NSIS 安装包的签名与下载地址写进 latest.json，
+      # 客户端（plugins.updater.endpoints）指向 releases/latest/download/latest.json
+      - name: Generate updater manifest (latest.json)
+        shell: pwsh
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $sig = Get-ChildItem "artifacts/*-setup.exe.sig" -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if (-not $sig) {
+            Write-Host "没有 .sig 签名文件，跳过 latest.json（自动更新需要 TAURI_SIGNING_PRIVATE_KEY）"
+            exit 0
+          }
+          $sigDest = Join-Path $PWD "artifacts/$($sig.Name)"
+          if ($sig.FullName -ne $sigDest) { Copy-Item $sig.FullName $sigDest -Force }
+
+          $conf = Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+          $version = $conf.version
+          $setup = (Get-ChildItem "artifacts/*-setup.exe" | Select-Object -First 1).Name
+          $url = "https://github.com/$env:REPO/releases/download/v$version/$setup"
+          $signature = (Get-Content $sig.FullName -Raw).Trim()
+          $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+
+          $manifest = [ordered]@{
+            version  = $version
+            notes    = "RCHESS $version"
+            pub_date = $pubDate
+            platforms = [ordered]@{
+              # updater 先查 windows-x86_64-nsis，查不到再退回 windows-x86_64；两个键指向同一个安装包
+              "windows-x86_64"      = [ordered]@{ signature = $signature; url = $url }
+              "windows-x86_64-nsis" = [ordered]@{ signature = $signature; url = $url }
+            }
+          }
+
+          $json = $manifest | ConvertTo-Json -Depth 6
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText("$PWD/artifacts/latest.json", $json, $utf8NoBom)
+          "latest.json -> $url"
+
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
           name: RCHESS-installer-x64
-          path: artifacts/*-setup.exe
+          path: |
+            artifacts/*-setup.exe
+            artifacts/*-setup.exe.sig
+            artifacts/latest.json
           if-no-files-found: error
           retention-days: 30
 

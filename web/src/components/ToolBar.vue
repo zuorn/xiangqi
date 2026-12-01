@@ -9,12 +9,14 @@ import { useGameStore } from "../stores/game";
 import { useLinkStore } from "../stores/link";
 import { useManualStore } from "../stores/manual";
 import { useThemeStore } from "../stores/theme";
+import { useUpdateStore } from "../stores/update";
 
 const game = useGameStore();
 const engine = useEngineStore();
 const link = useLinkStore();
 const manual = useManualStore();
 const theme = useThemeStore();
+const updates = useUpdateStore();
 const recognizing = ref(false);
 const showLinkSettings = ref(false);
 const saveMenuOpen = ref(false);
@@ -459,6 +461,28 @@ async function playNow() {
         <path d="M12 4v13" opacity="0.45" />
       </svg>
     </button>
+
+    <button
+      class="tool-btn-outer tool-update-btn"
+      type="button"
+      :class="{ active: updates.hasUpdate }"
+      :title="
+        updates.hasUpdate
+          ? `发现新版本 v${updates.available?.version}（点击查看）`
+          : `检查更新（当前 v${updates.version || '未知'}）`
+      "
+      aria-label="检查更新"
+      @click="updates.openPanel()"
+    >
+      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M20.5 11.2A8.5 8.5 0 0 1 5.4 16.4" />
+        <path d="M3.5 12.8A8.5 8.5 0 0 1 18.6 7.6" />
+        <path d="M18.8 3.5v4.4h-4.4" />
+        <path d="M5.2 20.5v-4.4h4.4" />
+      </svg>
+      <span class="tool-btn-label">更新</span>
+      <span v-if="updates.hasUpdate" class="update-dot" aria-hidden="true"></span>
+    </button>
   </div>
   <LinkPanel v-if="showLinkSettings" @close="showLinkSettings = false" />
 </template>
@@ -580,11 +604,21 @@ async function playNow() {
   transform: translateX(-50%);
 }
 
-.tool-btn-placeholder {
-  cursor: default;
+/* 有可用更新时在图标角落点一颗红点 */
+.tool-update-btn .update-dot {
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 6px rgba(227, 66, 52, 0.65);
 }
 
-.tool-btn-placeholder:hover {
+.tool-btn-placeholder {
+  cursor: default;
+}.tool-btn-placeholder:hover {
   background: none;
 }
 

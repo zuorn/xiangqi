@@ -8,17 +8,20 @@ import ManualPanel from "./components/ManualPanel.vue";
 import NavBar from "./components/NavBar.vue";
 import ScoreChart from "./components/ScoreChart.vue";
 import ToolBar from "./components/ToolBar.vue";
+import UpdateDialog from "./components/UpdateDialog.vue";
 import { useGameStore } from "./stores/game";
 import { useEngineStore } from "./stores/engine";
 import { useLinkStore } from "./stores/link";
 import { useManualStore } from "./stores/manual";
 import { useThemeStore } from "./stores/theme";
+import { useUpdateStore } from "./stores/update";
 
 const game = useGameStore();
 const engine = useEngineStore();
 const link = useLinkStore();
 const manual = useManualStore();
 const theme = useThemeStore();
+const updates = useUpdateStore();
 
 const SIDE_MIN = 264;
 const SIDE_MAX = 560;
@@ -175,6 +178,7 @@ onMounted(() => {
   theme.init();
   void game.load();
   void link.init();
+  void updates.init();
 });
 
 onBeforeUnmount(() => {
@@ -243,5 +247,6 @@ onBeforeUnmount(() => {
         <BookPanel v-show="!manual.open" />
       </aside>
     </div>
+    <UpdateDialog v-if="updates.open" @close="updates.close()" />
   </main>
 </template>

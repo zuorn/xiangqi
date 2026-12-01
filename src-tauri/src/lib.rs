@@ -4,10 +4,13 @@ mod engine;
 mod link;
 mod manual;
 mod recognition;
+mod update;
 
 #[tauri::command]
-fn app_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+fn app_version(app: tauri::AppHandle) -> String {
+    // 用安装包里的版本（tauri.conf.json，由仓库根 VERSION 同步），而不是 Cargo 版本，
+    // 这样界面显示的版本和自动更新比对用的版本始终一致。
+    app.package_info().version.to_string()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -21,6 +24,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(engine::EngineManager::new())
         .manage(books::BookManager::new())
         .manage(link::LinkManager::new())
@@ -32,6 +36,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_version,
+            update::updater_flavor,
+            update::open_external,
             commands::new_game,
             commands::play_move,
             engine::engine_settings,

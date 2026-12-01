@@ -27,9 +27,19 @@
       "assetProtocol": { "enable": true, "scope": ["$RESOURCE/**"] }
     }
   },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/zuorn/xiangqi/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWgnIHB1YmxpYyBrZXk6IDRBOTFGRTU4N0RCNjM1NTcKUldSWE5iWjlXUDZSU3N0ZG1QaUs2cXVGZVFiaVllNDFya3dwd3dHTkJsSCs0ZnR3MjZXdURyTkMK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
