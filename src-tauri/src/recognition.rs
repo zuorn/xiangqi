@@ -52,7 +52,7 @@ impl RecognitionManager {
             model_candidates.push(dir.join("model/yolov11.onnx"));
             dll_candidates.push(dir.join("onnxruntime.dll"));
         }
-        model_candidates.push(dev_root.join("src/main/resources/model/yolov11.onnx"));
+        model_candidates.push(dev_root.join("resources/model/yolov11.onnx"));
         dll_candidates.push(dev_root.join("target/ort/onnxruntime.dll"));
         if let Some(dir) = exe_dir {
             model_candidates.push(dir.join("model/yolov11.onnx"));

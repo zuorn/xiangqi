@@ -14,7 +14,7 @@ fn main() {
     let model = args
         .next()
         .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("src/main/resources/model/yolov11.onnx"));
+        .unwrap_or_else(|| root.join("resources/model/yolov11.onnx"));
     let dll = args
         .next()
         .map(PathBuf::from)

@@ -17,6 +17,7 @@ Tauri 2 + Vue 3 + TypeScript
 ```bash
 npm install
 npm run tauri dev
+npm run pack
 ```
 
 ## 许可证

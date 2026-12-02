@@ -1,0 +1,43 @@
+<#
+  Tauri CLI 包装：先注入自动更新签名私钥，再把参数原样转发给 tauri CLI
+
+    npm run tauri build          # 带签名的安装包（等价 npx tauri build，会产出 .sig）
+    npm run tauri dev            # 开发
+    npm run pack                 # 发版用的完整打包（额外带上 onnxruntime.dll 等资源）
+
+  私钥默认取 .secrets/rchess-updater.key + .secrets/rchess-updater.password（已 gitignore）。
+  找不到私钥时不做任何注入；此时裸跑 build 会被 Tauri 拒绝，只想出包可以用 npm run pack。
+#>
+
+$ErrorActionPreference = 'Stop'
+Push-Location (Split-Path $PSScriptRoot -Parent)
+try {
+  if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+    $keyFile = Join-Path $PWD '.secrets/rchess-updater.key'
+    if (Test-Path $keyFile) {
+      $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content $keyFile -Raw)
+      $pwFile = Join-Path $PWD '.secrets/rchess-updater.password'
+      if ((Test-Path $pwFile) -and -not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
+        $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = (Get-Content $pwFile -Raw).Trim()
+      }
+      Write-Host '已注入自动更新签名私钥（.secrets/rchess-updater.key）'
+    } else {
+      Write-Host '提示：未找到 .secrets/rchess-updater.key，本次不签名；若只是想出安装包请用 npm run pack'
+    }
+  }
+
+  # 直接跑 CLI 的 node 入口：经 npx/.bin shim 转发时参数会被吞掉（子命令丢失只剩根帮助）
+  $cli = Join-Path $PWD 'node_modules/@tauri-apps/cli/tauri.js'
+  if (-not (Test-Path $cli)) { throw '找不到 node_modules/@tauri-apps/cli/tauri.js，请先 npm install' }
+
+  if ($args.Count -gt 0) {
+    node $cli @args
+  } else {
+    # 不带额外配置的纯净构建；算上 onnxruntime.dll 等发版资源请用 npm run pack
+    node $cli build --bundles nsis
+  }
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+finally {
+  Pop-Location
+}

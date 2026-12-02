@@ -55,6 +55,9 @@ const title = computed(() => {
   flex: none;
   align-self: stretch;
   width: var(--eval-w, 20px);
+  /* 高度锁定为棋盘实际高度：--board-h 与棋盘同一份尺寸，
+     即使棋盘所在区域被撑高，评估条也不会比棋盘更长。 */
+  height: var(--board-h, auto);
   display: flex;
   /* 默认棋盘红方在下：红色从底部向上生长 */
   flex-direction: column-reverse;

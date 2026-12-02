@@ -116,12 +116,14 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .nav-bar {
+  /* 宽度由棋盘所在网格列决定（列宽 = 棋盘宽度），不再撑满整个 board-col */
   width: 100%;
+  min-width: 0;
   height: 34px;
   flex: none;
   display: flex;
   align-items: center;
-  margin-top: -6px;
+  margin-top: 0;
   padding: 0 8px;
   /* 顶边贴住棋盘/评估条，只保留下方圆角 */
   border-radius: 0 0 8px 8px;

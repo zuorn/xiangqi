@@ -7,7 +7,7 @@ on:
       - "web/**"
       - "crates/**"
       - "src-tauri/**"
-      - "pieces/**"
+      - "resources/**"
       - "package.json"
       - "package-lock.json"
       - "Cargo.toml"

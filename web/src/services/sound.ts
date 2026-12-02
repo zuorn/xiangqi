@@ -17,8 +17,8 @@ const pool: Partial<
 > = {};
 
 /**
- * 音效随程序发布在程序目录下的 sound/（Tauri resource），
- * 不再打进 exe。取不到资源时退回 /assets/sound/（纯浏览器调试用）。
+ * 音效源文件在仓库 resources/sound/，随程序发布到程序目录下的 sound/（Tauri resource），
+ * 不再打进 exe。取不到资源时退回 /sound/（纯浏览器调试用，由 vite publicDir 提供）。
  */
 async function candidates(name: SoundName): Promise<string[]> {
   const cached = urlCache[name];
@@ -30,7 +30,7 @@ async function candidates(name: SoundName): Promise<string[]> {
   } catch {
     // 非 Tauri 环境（直接开浏览器调试）
   }
-  urls.push(`/assets/sound/${name}.wav`);
+  urls.push(`/sound/${name}.wav`);
   urlCache[name] = urls;
   return urls;
 }

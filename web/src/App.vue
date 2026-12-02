@@ -24,7 +24,7 @@ const theme = useThemeStore();
 const updates = useUpdateStore();
 
 const SIDE_MIN = 264;
-const SIDE_MAX = 560;
+const SIDE_SPLITTER = 6;
 const SIDE_KEY = "ui.sideWidth";
 
 const CHART_MIN = 80;
@@ -38,10 +38,15 @@ function clamp(width: number, min: number, max: number): number {
   return Math.round(Math.max(min, Math.min(width, max)));
 }
 
+function sideMaxWidth(): number {
+  // 上限只由容器实际可用宽度决定：不再写死 560px，也不再给棋盘预留 340px。
+  const body = document.querySelector<HTMLElement>(".game-body");
+  const bodyW = body?.clientWidth ?? window.innerWidth;
+  return Math.max(SIDE_MIN, bodyW - SIDE_SPLITTER);
+}
+
 function clampSide(width: number): number {
-  // 棋盘列至少保留 340px，其余宽度交给侧栏；上限不超过 SIDE_MAX。
-  const max = Math.min(SIDE_MAX, Math.max(SIDE_MIN, window.innerWidth - 340));
-  return clamp(width, SIDE_MIN, max);
+  return clamp(width, SIDE_MIN, sideMaxWidth());
 }
 
 function loadNumber(key: string): number | null {
@@ -148,10 +153,6 @@ function endRowResize() {
   else saveNumber(MANUAL_KEY, manualHeight.value);
 }
 
-const boardColStyle = computed(() => ({
-  "--chart-h": `${chartHeight.value ?? CHART_MIN}px`
-}));
-
 const chartStyle = computed(() =>
   chartHeight.value == null
     ? undefined
@@ -192,20 +193,22 @@ onBeforeUnmount(() => {
   <main class="game-shell">
     <ToolBar />
     <div class="game-body" :style="{ '--side-w': `${sideWidth}px` }">
-      <section class="board-col" :style="boardColStyle">
+      <section class="board-col">
         <div class="board-area">
-          <EvalBar />
-          <ChessBoardCanvas
-            v-if="game.ready"
-            :rows="game.rows"
-            :selected="game.selected"
-            :last-step="game.lastStep"
-            :flipped="game.flipped"
-            :tips="engine.tips"
-            @cell-click="game.clickCell"
-          />
+          <div class="board-block">
+            <EvalBar />
+            <ChessBoardCanvas
+              v-if="game.ready"
+              :rows="game.rows"
+              :selected="game.selected"
+              :last-step="game.lastStep"
+              :flipped="game.flipped"
+              :tips="engine.tips"
+              @cell-click="game.clickCell"
+            />
+            <NavBar />
+          </div>
         </div>
-        <NavBar />
         <div
           class="row-splitter chart-splitter"
           :class="{ dragging: rowTarget === 'chart' }"

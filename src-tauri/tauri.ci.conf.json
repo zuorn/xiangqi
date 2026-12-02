@@ -1,11 +1,10 @@
 {
   "bundle": {
     "resources": {
-      "../assets/model/yolov11.onnx": "model/yolov11.onnx",
-      "../web/public/assets/chessman.ttf": "font/chessman.ttf",
-      "../web/public/assets/sound/*": "sound/",
-      "../web/public/assets/board.jpg": "images/board.jpg",
-      "../pieces/*": "images/",
+      "../resources/model/yolov11.onnx": "model/yolov11.onnx",
+      "../resources/font/chessman.ttf": "font/chessman.ttf",
+      "../resources/sound/*": "sound/",
+      "../resources/images/*": "images/",
       "../target/ort/onnxruntime.dll": "onnxruntime.dll"
     }
   }
