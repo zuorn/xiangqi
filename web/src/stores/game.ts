@@ -420,11 +420,11 @@ export const useGameStore = defineStore("game", {
         this.scores[ply] = score;
       }
     },
-    async playEngineMove(mv: string) {
-      if (!this.ready || this.gameOver) return;
+    async playEngineMove(mv: string): Promise<boolean> {
+      if (!this.ready || this.gameOver) return false;
       const parsed = parseEngineMove(mv);
-      if (!parsed) return;
-      await this.play(parsed.from, parsed.to);
+      if (!parsed) return false;
+      return await this.play(parsed.from, parsed.to);
     },
     async onEngineBestMove(mv: string | null) {
       if (!mv || this.gameOver) return;

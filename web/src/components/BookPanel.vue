@@ -104,16 +104,36 @@ watch(
   { immediate: true }
 );
 
-async function playHit(hit: BookHit) {
-  if (game.gameOver) return;
-  if (game.enginePlays(game.turn)) return;
-  await game.playEngineMove(hit.mv);
+/** 连点保护：避免双击被当成两次单击，连着走两手 */
+let lastPlayAt = 0;
+
+async function playMove(mv: string) {
+  if (!game.ready) return;
+  if (game.gameOver) {
+    game.message = "对局已结束";
+    return;
+  }
+  if (game.replayMode) {
+    game.message = "正在浏览棋谱，退出打谱后才能走子";
+    return;
+  }
+  if (game.enginePlays(game.turn)) {
+    game.message = "当前轮到引擎走子";
+    return;
+  }
+  const now = Date.now();
+  if (now - lastPlayAt < 300) return;
+  lastPlayAt = now;
+  const ok = await game.playEngineMove(mv);
+  if (!ok) game.message = "这步在当前位置走不通";
 }
 
-async function playMasterHit(hit: MasterHit) {
-  if (game.gameOver || game.replayMode) return;
-  if (game.enginePlays(game.turn)) return;
-  await game.playEngineMove(hit.mv);
+function playHit(hit: BookHit) {
+  void playMove(hit.mv);
+}
+
+function playMasterHit(hit: MasterHit) {
+  void playMove(hit.mv);
 }
 
 function openMasterList(move: string | null, name = "") {
@@ -174,8 +194,11 @@ function switchTab(next: "cloud" | "master") {
           v-for="row in cloudRows"
           :key="`${row.hit.mv}-${row.no}`"
           class="hit"
-          :title="row.hit.note ? `${row.hit.note}\n${row.hit.source}` : row.hit.source"
-          @dblclick="playHit(row.hit)"
+          role="button"
+          tabindex="0"
+          :title="`单击直接走这一步${row.hit.note ? `\n${row.hit.note}` : ''}\n${row.hit.source}`"
+          @click="playHit(row.hit)"
+          @keydown.enter.prevent="playHit(row.hit)"
         >
           <span class="hit-no">{{ row.no }}.</span>
           <span class="hit-move">{{ toChineseNumerals(row.hit.cn) }}</span>
@@ -405,6 +428,11 @@ function switchTab(next: "cloud" | "master") {
 
 .hit:hover {
   background: var(--bg-elevated);
+}
+
+.hit:focus-visible {
+  outline: 1px solid var(--border-strong);
+  outline-offset: 1px;
 }
 
 .hit-no {
