@@ -27,10 +27,8 @@ const SIDE_MIN = 264;
 const SIDE_SPLITTER = 6;
 const SIDE_KEY = "ui.sideWidth";
 
-const CHART_MIN = 80;
 const ENGINE_MIN = 200;
 const MANUAL_MIN = 120;
-const CHART_KEY = "ui.chartHeight";
 const ENGINE_KEY = "ui.engineHeight";
 const MANUAL_KEY = "ui.manualHeight";
 
@@ -66,7 +64,6 @@ function saveNumber(key: string, value: number | null) {
 }
 
 const sideWidth = ref(clampSide(loadNumber(SIDE_KEY) ?? 320));
-const chartHeight = ref<number | null>(loadNumber(CHART_KEY));
 const engineHeight = ref<number | null>(
   loadNumber(ENGINE_KEY) != null ? Math.max(ENGINE_MIN, loadNumber(ENGINE_KEY)!) : null
 );
@@ -75,7 +72,7 @@ const manualHeight = ref<number | null>(
 );
 
 const resizing = ref(false);
-const rowTarget = ref<"engine" | "manual" | "chart" | null>(null);
+const rowTarget = ref<"engine" | "manual" | null>(null);
 let startX = 0;
 let startY = 0;
 let startSize = 0;
@@ -113,11 +110,6 @@ function measured(selector: string): number {
 function clampAllPanels() {
   sideWidth.value = clampSide(sideWidth.value);
 
-  if (chartHeight.value != null) {
-    const colH = document.querySelector<HTMLElement>(".board-col")?.clientHeight ?? 600;
-    const max = Math.max(CHART_MIN + 40, colH - 240);
-    chartHeight.value = clamp(chartHeight.value, CHART_MIN, max);
-  }
   const sideH = document.querySelector<HTMLElement>(".side-area")?.clientHeight ?? 600;
   if (engineHeight.value != null) {
     engineHeight.value = clamp(
@@ -133,15 +125,10 @@ function clampAllPanels() {
   }
 }
 
-function startRowResize(target: "engine" | "manual" | "chart", e: MouseEvent) {
+function startRowResize(target: "engine" | "manual", e: MouseEvent) {
   rowTarget.value = target;
   startY = e.clientY;
-  startSize =
-    target === "engine"
-      ? measured(".engine-panel")
-      : target === "manual"
-        ? measured(".manual-panel")
-        : measured(".score-chart");
+  startSize = target === "engine" ? measured(".engine-panel") : measured(".manual-panel");
   document.body.classList.add("resizing-row");
   window.addEventListener("mousemove", onRowResizeMove);
   window.addEventListener("mouseup", endRowResize);
@@ -152,12 +139,6 @@ function onRowResizeMove(e: MouseEvent) {
   const target = rowTarget.value;
   if (!target) return;
   const delta = e.clientY - startY;
-  if (target === "chart") {
-    const col = document.querySelector<HTMLElement>(".board-col");
-    const max = Math.max(CHART_MIN + 40, (col?.clientHeight ?? 600) - 240);
-    chartHeight.value = clamp(startSize - delta, CHART_MIN, max);
-    return;
-  }
   const side = document.querySelector<HTMLElement>(".side-area");
   const sideH = side?.clientHeight ?? 600;
   if (target === "engine") {
@@ -177,16 +158,9 @@ function endRowResize() {
   document.body.classList.remove("resizing-row");
   window.removeEventListener("mousemove", onRowResizeMove);
   window.removeEventListener("mouseup", endRowResize);
-  if (target === "chart") saveNumber(CHART_KEY, chartHeight.value);
-  else if (target === "engine") saveNumber(ENGINE_KEY, engineHeight.value);
+  if (target === "engine") saveNumber(ENGINE_KEY, engineHeight.value);
   else saveNumber(MANUAL_KEY, manualHeight.value);
 }
-
-const chartStyle = computed(() =>
-  chartHeight.value == null
-    ? undefined
-    : { flex: "0 0 auto", height: `${chartHeight.value}px` }
-);
 
 const engineStyle = computed(() =>
   engineHeight.value == null
@@ -247,15 +221,7 @@ onBeforeUnmount(() => {
             <NavBar />
           </div>
         </div>
-        <div
-          class="row-splitter chart-splitter"
-          :class="{ dragging: rowTarget === 'chart' }"
-          role="separator"
-          aria-orientation="horizontal"
-          title="拖动调整局势图高度"
-          @mousedown="startRowResize('chart', $event)"
-        />
-        <ScoreChart :style="chartStyle" />
+        <ScoreChart />
       </section>
       <div
         class="side-splitter"

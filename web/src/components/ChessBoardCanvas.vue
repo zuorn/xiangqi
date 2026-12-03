@@ -288,15 +288,20 @@ function fit() {
   if (!el || !area || !col) return;
   const nav = col.querySelector<HTMLElement>(".nav-bar");
   const evalBar = col.querySelector<HTMLElement>(".eval-bar");
-  // 可用空间直接取棋盘区的实测尺寸：board-area 以 flex-basis 0 参与高度分配，
-  // 高度与棋盘自身大小无关，所以这里量到的高度就是真实可用的高度，
-  // 不会再出现“算出来的空间大于实际空间、把棋盘和评估条顶部一起裁掉”的情况。
-  // 棋盘区自带的上内边距（顶部留白）要扣掉，否则棋盘会顶着工具栏。
+  const chart = col.querySelector<HTMLElement>(".score-chart");
+  // 宽度取棋盘列的实际宽度；高度不能再量棋盘区（它现在的高度就等于棋盘自身高度，
+  // 会形成循环），改为从棋盘列总高度倒推：列高 - 导航条 - 列间距 - 局势图最小高度。
   const style = getComputedStyle(area);
   const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
   const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
   const availW = area.clientWidth - padX - (evalBar?.offsetWidth ?? 0);
-  const availH = area.clientHeight - padY - (nav?.offsetHeight ?? 34);
+  const colGap = parseFloat(getComputedStyle(col).rowGap) || 0;
+  const chartMin = (chart && parseFloat(getComputedStyle(chart).minHeight)) || 110;
+  const budgetH = col.clientHeight - (nav?.offsetHeight ?? 34) - colGap - chartMin - padY;
+  // 窗口矮到连局势图最小高度都放不下时，退回“只扣导航条”的口径，
+  // 让棋盘继续按剩余空间缩小，而不是停在旧尺寸把下面顶出可视区。
+  const availH =
+    budgetH > 0 ? budgetH : Math.max(0, col.clientHeight - (nav?.offsetHeight ?? 34) - padY);
   if (!(availW > 0) || !(availH > 0)) return;
   const scale = Math.min(availW / W, availH / H, MAX_SCALE);
   if (!(scale > 0)) return;

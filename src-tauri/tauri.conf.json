@@ -16,7 +16,6 @@
         "title": "RCHESS",
         "width": 1280,
         "height": 960,
-        "minHeight": 720,
         "center": true,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }

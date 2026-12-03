@@ -145,7 +145,8 @@ body {
   flex-direction: column;
   align-items: stretch;
   padding: 8px 10px 10px;
-  gap: 8px;
+  /* 去掉工具栏与正文之间的纵向间距：棋盘/评估条顶部直接贴住工具栏底边 */
+  gap: 0;
 }
 
 .game-body {
@@ -166,24 +167,24 @@ body {
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
+  /* 窗口拖得比内容还矮时在这里裁掉，避免棋盘/局势图溢出到窗口外 */
+  overflow: hidden;
 }
 
 .board-area {
-  /* flex-basis 用 0 参与分配：这一块的高度只由列高决定，不受棋盘自身大小影响，
-     避免“按棋盘尺寸算出的可用高度比实际更大”而把棋盘顶部截掉。
-     棋盘不够高时棋盘区仍占满剩余空间，多出来的空白留在棋盘上方，
-     于是导航条始终紧贴下方的局势图面板。 */
-  flex: 1 1 0;
+  /* 高度由棋盘自身决定（flex-basis auto），不再参与剩余高度分配：
+     棋盘顶部与工具栏之间留 8px，和右侧面板的间距保持一致；
+     棋盘与评估条同在一块网格里，间距不会把它们分开。
+     这个上内边距同时被 ChessBoardCanvas.fit() 从可用高度里扣掉。 */
+  flex: 0 0 auto;
   width: 100%;
   min-height: 0;
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: center;
   gap: 0;
   overflow: hidden;
-  /* 棋盘区顶部的固定留白：棋盘再高也不会贴到工具栏。
-     这个值同时被棋盘的可视高度计算减去（见 ChessBoardCanvas.fit）。 */
-  padding-top: var(--board-top-gap, 8px);
+  padding-top: 8px;
 }
 
 /* 棋盘、评估条、导航条放进同一个网格，让尺寸互相咬死：
@@ -294,6 +295,8 @@ body.resizing-row * {
      避免外层滚动条与内层列表滚动条叠在一起、互相挤压造成抖动和误拖。 */
   overflow-y: hidden;
   padding-right: 2px;
+  /* 棋盘仍紧贴工具栏，侧栏面板留一点呼吸感，不和工具栏边框粘在一起 */
+  margin-top: 8px;
 }
 
 .title {

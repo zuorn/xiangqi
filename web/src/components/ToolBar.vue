@@ -205,9 +205,9 @@ async function playNow() {
       @click="restart"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M6 3h8l4 4v14H6z" />
-        <path d="M14 3v4h4" />
-        <path d="M12 10v6M9 13h6" />
+        <path d="M4.5 3h10l5 5v13H4.5z" />
+        <path d="M14.5 3v5h5" />
+        <path d="M12 11v7M8.75 14.5h6.5" />
       </svg>
       <span class="tool-btn-label">新局</span>
     </button>
@@ -365,8 +365,8 @@ async function playNow() {
       @click="game.toggleFlip()"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 20 11 5v15z" />
-        <path d="M20 20 13 5v15z" />
+        <path d="M8 3.5v17M8 20.5l-3-3M8 20.5l3-3" />
+        <path d="M16 20.5V3.5M16 3.5l-3 3M16 3.5l3 3" />
       </svg>
       <span class="tool-btn-label">翻转</span>
     </button>
@@ -381,8 +381,8 @@ async function playNow() {
       @click="toggleLinkMode"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M8 4v16M8 20l-3-3M8 20l3-3" />
-        <path d="M16 20V4M16 4l-3 3M16 4l3 3" />
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
       </svg>
       <span class="tool-btn-label">{{ linkModeLabel }}</span>
     </button>
