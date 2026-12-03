@@ -8,6 +8,7 @@ on:
       - "crates/**"
       - "src-tauri/**"
       - "resources/**"
+      - "scripts/**"
       - "package.json"
       - "package-lock.json"
       - "Cargo.toml"
@@ -18,19 +19,24 @@ on:
   pull_request:
     paths: *build-paths
   workflow_dispatch:
-  # 供 release.yml / version-release.yml 复用：发版时调用本工作流完成构建
+  # 供 release.yml / version-release.yml 复用：发版时调用本工作流完成三平台构建
   workflow_call:
     inputs:
       version:
         description: "覆盖版本号；留空则读取仓库根 VERSION 文件"
         required: false
         type: string
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: false
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: false
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # 快速校验：前端类型检查 + Rust 编译检查 + 单元测试（PR 只跑这个）
+  # ---------- 校验：前端类型检查 + Rust 编译检查 + 单元测试（PR 只跑这两个） ----------
   windows-check:
     runs-on: windows-latest
     steps:
@@ -59,9 +65,53 @@ jobs:
       - name: Run xq-core tests
         run: cargo test -p xq-core
 
-  # 打包：NSIS 安装版 + 便携版 zip
+  linux-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Tauri 在 Linux 上编译需要 webkit2gtk 的 pkg-config 文件，连同打包工具一起装上
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libxdo-dev \
+            build-essential \
+            unzip \
+            file
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "."
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Type-check & build frontend
+        run: npm run build
+
+      - name: Check Rust workspace
+        run: cargo check --workspace
+
+      - name: Run xq-core tests
+        run: cargo test -p xq-core
+
+  # ---------- Windows：NSIS 安装版 + 便携版 zip ----------
   windows-package:
-    needs: windows-check
+    needs: [windows-check, linux-check]
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 60
@@ -83,31 +133,10 @@ jobs:
       # 打包前写进 tauri.conf.json，仅影响本次构建，不改仓库文件。
       # 没配签名私钥时自动关掉 createUpdaterArtifacts，让普通构建照常出包。
       - name: Sync version from VERSION
-        shell: pwsh
         env:
           INPUT_VERSION: ${{ inputs.version }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          $v = "$env:INPUT_VERSION".Trim().TrimStart("v")
-          if (-not $v) {
-            if (-not (Test-Path VERSION)) { throw "缺少 VERSION 文件，且未传入 version 输入" }
-            $v = (Get-Content VERSION -Raw).Trim().TrimStart("v")
-          }
-          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "版本号不合法（只支持 X.Y.Z 形式）：$v" }
-
-          $path = "src-tauri/tauri.conf.json"
-          $conf = Get-Content $path -Raw | ConvertFrom-Json
-          $conf.version = $v
-
-          if (-not "$env:TAURI_SIGNING_PRIVATE_KEY".Trim()) {
-            $conf.bundle.createUpdaterArtifacts = $false
-            Write-Host "::warning::未配置 TAURI_SIGNING_PRIVATE_KEY，本次构建不生成自动更新产物（安装包 / 便携包照常产出）"
-          }
-
-          $conf | ConvertTo-Json -Depth 20 | Set-Content $path -Encoding utf8
-
-          "构建版本: $v"
+        run: node scripts/ci/sync-version.mjs "$env:INPUT_VERSION"
 
       - name: Install npm dependencies
         run: npm ci
@@ -215,46 +244,25 @@ jobs:
 
           Get-ChildItem "artifacts" | Select-Object Name, Length
 
-      # 自动更新清单：把 NSIS 安装包的签名与下载地址写进 latest.json，
-      # 客户端（plugins.updater.endpoints）指向 releases/latest/download/latest.json
-      - name: Generate updater manifest (latest.json)
+      # 自动更新清单按平台分片：这里只写 Windows 那段，三平台产物在其他机器上生成，
+      # 最后由 updater-manifest 任务合并成 releases/latest/download/latest.json
+      - name: Write updater fragment (windows)
         shell: pwsh
-        env:
-          REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = "Stop"
 
-          $sig = Get-ChildItem "artifacts/*-setup.exe.sig" -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-          if (-not $sig) {
-            Write-Host "没有 .sig 签名文件，跳过 latest.json（自动更新需要 TAURI_SIGNING_PRIVATE_KEY）"
-            exit 0
-          }
-          $sigDest = Join-Path $PWD "artifacts/$($sig.Name)"
-          if ($sig.FullName -ne $sigDest) { Copy-Item $sig.FullName $sigDest -Force }
+          $setup = Get-ChildItem "artifacts/*-setup.exe" | Select-Object -First 1
+          if (-not $setup) { throw "artifacts 里没有安装包" }
 
-          $conf = Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
-          $version = $conf.version
-          $setup = (Get-ChildItem "artifacts/*-setup.exe" | Select-Object -First 1).Name
-          $url = "https://github.com/$env:REPO/releases/download/v$version/$setup"
-          $signature = (Get-Content $sig.FullName -Raw).Trim()
-          $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-
-          $manifest = [ordered]@{
-            version  = $version
-            notes    = "RCHESS $version"
-            pub_date = $pubDate
-            platforms = [ordered]@{
-              # updater 先查 windows-x86_64-nsis，查不到再退回 windows-x86_64；两个键指向同一个安装包
-              "windows-x86_64"      = [ordered]@{ signature = $signature; url = $url }
-              "windows-x86_64-nsis" = [ordered]@{ signature = $signature; url = $url }
-            }
+          $sig = Get-ChildItem -Path @(
+            "target/release/bundle/nsis/*-setup.exe.sig",
+            "src-tauri/target/release/bundle/nsis/*-setup.exe.sig"
+          ) -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($sig) {
+            Copy-Item $sig.FullName "artifacts/$($setup.Name).sig" -Force
           }
 
-          $json = $manifest | ConvertTo-Json -Depth 6
-          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-          [System.IO.File]::WriteAllText("$PWD/artifacts/latest.json", $json, $utf8NoBom)
-          "latest.json -> $url"
+          node scripts/ci/updater-manifest.mjs fragment windows "$($setup.FullName)"
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
@@ -263,7 +271,7 @@ jobs:
           path: |
             artifacts/*-setup.exe
             artifacts/*-setup.exe.sig
-            artifacts/latest.json
+            artifacts/updater-windows.json
           if-no-files-found: error
           retention-days: 30
 
@@ -273,4 +281,211 @@ jobs:
           name: RCHESS-portable-x64
           path: artifacts/*portable.zip
           if-no-files-found: error
+          retention-days: 30
+
+  # ---------- macOS：通用二进制（Apple Silicon + Intel），DMG 安装版 + APP 便携包 ----------
+  macos-package:
+    needs: [windows-check, linux-check]
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "."
+
+      - name: Sync version from VERSION
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: node scripts/ci/sync-version.mjs "$INPUT_VERSION"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      # macOS 需要的是 libonnxruntime.dylib，且 universal 包要求库本身也是 arm64 + x64
+      - name: Fetch ONNX Runtime dylib (universal)
+        run: bash scripts/ci/fetch-ort.sh macos-universal
+
+      - name: Build .app + .dmg (universal)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx tauri build --target universal-apple-darwin --bundles dmg,app --config src-tauri/tauri.ci.macos.conf.json
+
+      - name: Assemble dmg + portable app zip
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version")
+          PRODUCT=$(node -p "JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).productName")
+          BUNDLE=target/universal-apple-darwin/release/bundle
+
+          mkdir -p artifacts
+          cp "$BUNDLE"/dmg/*.dmg artifacts/
+          cp "$BUNDLE"/dmg/*.dmg.sig artifacts/ 2>/dev/null || true
+          cp "$BUNDLE"/macos/*.app.tar.gz artifacts/ 2>/dev/null || true
+          cp "$BUNDLE"/macos/*.app.tar.gz.sig artifacts/ 2>/dev/null || true
+
+          # 便携包：整个 .app 打包，解压后有签名校验（首次打开需允许运行）
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$BUNDLE/macos/$PRODUCT.app" \
+            "artifacts/${PRODUCT}_${VERSION}_macos-universal_portable.zip"
+
+          ls -lh artifacts
+
+      - name: Write updater fragment (macos)
+        run: |
+          set -euo pipefail
+          TARBALL=$(ls artifacts/*.app.tar.gz 2>/dev/null | head -n1 || true)
+          if [ -n "$TARBALL" ]; then
+            node scripts/ci/updater-manifest.mjs fragment macos "$TARBALL"
+          else
+            echo "::warning::没有 .app.tar.gz（未配置签名私钥），跳过 macOS 自动更新条目"
+          fi
+
+      - name: Upload dmg + portable app
+        uses: actions/upload-artifact@v4
+        with:
+          name: RCHESS-macos-universal
+          path: |
+            artifacts/*.dmg
+            artifacts/*.dmg.sig
+            artifacts/*.app.tar.gz
+            artifacts/*.app.tar.gz.sig
+            artifacts/*portable.zip
+            artifacts/updater-macos.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # ---------- Linux：deb 安装版 + AppImage 便携版 ----------
+  linux-package:
+    needs: [windows-check, linux-check]
+    if: github.event_name != 'pull_request'
+    # 22.04 的 glibc 更老，产出的包在更新发行版上也能跑
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libxdo-dev \
+            build-essential \
+            unzip \
+            file \
+            wget \
+            libfuse2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "."
+
+      - name: Sync version from VERSION
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: node scripts/ci/sync-version.mjs "$INPUT_VERSION"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      # Linux 需要 libonnxruntime.so
+      - name: Fetch ONNX Runtime shared library
+        run: bash scripts/ci/fetch-ort.sh linux
+
+      - name: Build app + deb + AppImage
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # 新版 binutils 的 strip 会把符号表切坏，Tauri 官方建议 CI 上关掉
+          NO_STRIP: "true"
+        run: npx tauri build --bundles deb,appimage --config src-tauri/tauri.ci.linux.conf.json
+
+      - name: Assemble deb + AppImage
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          cp target/release/bundle/deb/*.deb artifacts/
+          cp target/release/bundle/deb/*.deb.sig artifacts/ 2>/dev/null || true
+          cp target/release/bundle/appimage/*.AppImage artifacts/
+          cp target/release/bundle/appimage/*.AppImage.sig artifacts/ 2>/dev/null || true
+          ls -lh artifacts
+
+      - name: Write updater fragment (linux)
+        run: |
+          set -euo pipefail
+          APPIMAGE=$(ls artifacts/*.AppImage 2>/dev/null | head -n1 || true)
+          if [ -n "$APPIMAGE" ]; then
+            node scripts/ci/updater-manifest.mjs fragment linux "$APPIMAGE"
+          else
+            echo "::error::没有生成 AppImage"
+            exit 1
+          fi
+
+      - name: Upload deb + AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: RCHESS-linux-x64
+          path: |
+            artifacts/*.deb
+            artifacts/*.deb.sig
+            artifacts/*.AppImage
+            artifacts/*.AppImage.sig
+            artifacts/updater-linux.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # ---------- 合并三平台自动更新清单 ----------
+  updater-manifest:
+    needs: [windows-package, macos-package, linux-package]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: RCHESS-*
+          merge-multiple: true
+          path: artifacts
+
+      - name: Merge platform fragments into latest.json
+        run: node scripts/ci/updater-manifest.mjs merge artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RCHESS-updater-manifest
+          path: artifacts/latest.json
+          # 没配签名私钥时不会有 latest.json，这里只提示不失败
+          if-no-files-found: warn
           retention-days: 30

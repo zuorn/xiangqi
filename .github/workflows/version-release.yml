@@ -53,6 +53,8 @@ jobs:
     uses: ./.github/workflows/desktop.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
+    # 签名私钥用于生成 .sig（自动更新需要）
+    secrets: inherit
 
   publish:
     needs: [prepare, build]
@@ -63,12 +65,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: RCHESS-installer-x64
-          path: dist
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: RCHESS-portable-x64
+          pattern: RCHESS-*
+          merge-multiple: true
           path: dist
 
       - name: Create release

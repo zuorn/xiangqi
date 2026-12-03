@@ -40,8 +40,14 @@ function openSettings(tab: "board" | "engine" | "link" | "about" = "board") {
 const boardTips = computed(() => (prefs.board.tips ? engine.tips : []));
 
 const SIDE_MIN = 264;
-const SIDE_SPLITTER = 6;
+/** 棋盘列与侧栏之间那条 8px 分隔条的实际宽度 */
+const SIDE_SPLITTER = 8;
+/** 拖动侧栏时给棋盘列留的最小宽度（棋盘 + 评估条），避免把棋盘压成细条 */
+const BOARD_MIN = 340;
+const SIDE_DEFAULT = 320;
 const SIDE_KEY = "ui.sideWidth";
+/** 记录侧栏宽度是“自动贴合棋盘”还是用户拖动后固定下来的 */
+const SIDE_MODE_KEY = "ui.sideMode";
 
 const ENGINE_MIN = 200;
 const MANUAL_MIN = 120;
@@ -53,10 +59,11 @@ function clamp(width: number, min: number, max: number): number {
 }
 
 function sideBounds(): { min: number; max: number } {
-  // 上限只由容器实际可用宽度决定：不再写死 560px，也不再给棋盘预留 340px。
+  // 上限由容器实际可用宽度决定，同时给棋盘列留出 BOARD_MIN，
+  // 这样侧栏可以拉宽，但棋盘不会被压到看不见。
   const body = document.querySelector<HTMLElement>(".game-body");
   const bodyW = body?.clientWidth ?? window.innerWidth;
-  const max = Math.max(120, bodyW - SIDE_SPLITTER);
+  const max = Math.max(160, bodyW - BOARD_MIN);
   // 窗口被拖得很窄时，下限跟着收缩，避免侧栏把棋盘列挤出可视区
   return { min: Math.min(SIDE_MIN, max), max };
 }
@@ -79,7 +86,13 @@ function saveNumber(key: string, value: number | null) {
   }
 }
 
-const sideWidth = ref(clampSide(loadNumber(SIDE_KEY) ?? 320));
+const storedSide = loadNumber(SIDE_KEY);
+/** 侧栏宽度：自动贴合棋盘（棋盘右缘与面板之间只留 8px）是默认；
+    用户拖动后变成固定值并记住，双击分隔条回到自动模式。 */
+const sideAuto = ref(
+  localStorage.getItem(SIDE_MODE_KEY) !== "fixed" || storedSide == null
+);
+const sideWidth = ref(clampSide(storedSide ?? SIDE_DEFAULT));
 const engineHeight = ref<number | null>(
   loadNumber(ENGINE_KEY) != null ? Math.max(ENGINE_MIN, loadNumber(ENGINE_KEY)!) : null
 );
@@ -96,11 +109,35 @@ let startSize = 0;
 function startResize(e: MouseEvent) {
   resizing.value = true;
   startX = e.clientX;
+  sideAuto.value = false;
   startSize = sideWidth.value;
   document.body.classList.add("resizing");
   window.addEventListener("mousemove", onResizeMove);
   window.addEventListener("mouseup", endResize);
   e.preventDefault();
+}
+
+/** 自动模式：把侧栏宽度算成“容器宽度 − 棋盘块宽 − 8px 分隔条”，
+    这样棋盘右缘正好贴住面板，评估条左缘贴住窗口左侧留白。 */
+function fitSideToBoard() {
+  const body = document.querySelector<HTMLElement>(".game-body");
+  if (!body) return;
+  // 棋盘能用的最大宽度（相当于面板收到最窄时），作为自动模式下的宽度上限：
+  // 不能直接用当前棋盘列宽度，否则棋盘一旦占满列宽，窗口变高时棋盘就再也长不大了。
+  body.style.setProperty(
+    "--board-avail-w",
+    `${body.clientWidth - SIDE_MIN - SIDE_SPLITTER}px`
+  );
+  if (!sideAuto.value) return;
+  const block = document.querySelector<HTMLElement>(".board-block");
+  const bodyW = body.clientWidth;
+  const blockW = block?.offsetWidth ?? 0;
+  // 棋盘还没渲染出来时不动侧栏，免得先撑到最大再缩回来
+  if (!bodyW || blockW < 240) return;
+  const { min, max } = sideBounds();
+  const next = clamp(bodyW - blockW - SIDE_SPLITTER, min, max);
+  // 变化小于 2px 就不重设，避免 ResizeObserver 反复触发时抖动
+  if (Math.abs(next - sideWidth.value) >= 2) sideWidth.value = next;
 }
 
 function onResizeMove(e: MouseEvent) {
@@ -114,6 +151,15 @@ function endResize() {
   window.removeEventListener("mousemove", onResizeMove);
   window.removeEventListener("mouseup", endResize);
   saveNumber(SIDE_KEY, sideWidth.value);
+  localStorage.setItem(SIDE_MODE_KEY, "fixed");
+}
+
+/** 双击分隔条：侧栏回到自动贴合棋盘的宽度 */
+function resetSideWidth() {
+  sideAuto.value = true;
+  saveNumber(SIDE_KEY, null);
+  localStorage.removeItem(SIDE_MODE_KEY);
+  fitSideToBoard();
 }
 
 function measured(selector: string): number {
@@ -124,7 +170,11 @@ function measured(selector: string): number {
 // 这里只修正内存中的显示值，不写回 localStorage：用户拖拽时保存的偏好值应保留，
 // 这样窗口之后再放大时面板仍能回到用户设定的尺寸。
 function clampAllPanels() {
-  sideWidth.value = clampSide(sideWidth.value);
+  if (sideAuto.value) {
+    fitSideToBoard();
+  } else {
+    sideWidth.value = clampSide(sideWidth.value);
+  }
 
   const sideH = document.querySelector<HTMLElement>(".side-area")?.clientHeight ?? 600;
   if (engineHeight.value != null) {
@@ -195,6 +245,7 @@ const manualStyle = computed(() =>
 );
 
 let layoutObserver: ResizeObserver | null = null;
+let boardObserver: ResizeObserver | null = null;
 
 onMounted(() => {
   theme.init();
@@ -206,12 +257,19 @@ onMounted(() => {
     layoutObserver = new ResizeObserver(() => requestAnimationFrame(clampAllPanels));
     layoutObserver.observe(body);
   }
+  // 棋盘尺寸随窗口高度变化，棋盘块一变就重算自动模式的侧栏宽度
+  const block = document.querySelector<HTMLElement>(".board-block");
+  if (block) {
+    boardObserver = new ResizeObserver(() => requestAnimationFrame(fitSideToBoard));
+    boardObserver.observe(block);
+  }
   requestAnimationFrame(clampAllPanels);
 });
 
 onBeforeUnmount(() => {
   theme.dispose();
   layoutObserver?.disconnect();
+  boardObserver?.disconnect();
   endResize();
   endRowResize();
 });
@@ -220,7 +278,11 @@ onBeforeUnmount(() => {
 <template>
   <main class="game-shell">
     <ToolBar @open-settings="openSettings('board')" />
-    <div class="game-body" :style="{ '--side-w': `${sideWidth}px` }">
+    <div
+      class="game-body"
+      :class="{ 'side-auto': sideAuto }"
+      :style="{ '--side-w': `${sideWidth}px` }"
+    >
       <section class="board-col">
         <div class="board-area">
           <div class="board-block">
@@ -245,8 +307,9 @@ onBeforeUnmount(() => {
         :class="{ dragging: resizing }"
         role="separator"
         aria-orientation="vertical"
-        title="拖动调整侧栏宽度"
+        title="拖动调整侧栏宽度（双击复位）"
         @mousedown="startResize"
+        @dblclick="resetSideWidth"
       />
       <aside class="side-area">
         <EnginePanel :style="engineStyle" @open-settings="openSettings('engine')" />

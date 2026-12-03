@@ -6,6 +6,21 @@ use tauri::{AppHandle, Manager, State};
 use xq_core::{board_to_fen, validate_board};
 use xq_recognition::Yolo11;
 
+/// ONNX Runtime 动态库文件名：`ort` 用的是 load-dynamic，各平台命名不同。
+#[cfg(windows)]
+const ORT_LIB_NAMES: &[&str] = &["onnxruntime.dll"];
+#[cfg(target_os = "macos")]
+const ORT_LIB_NAMES: &[&str] = &["libonnxruntime.dylib"];
+#[cfg(all(not(windows), not(target_os = "macos")))]
+const ORT_LIB_NAMES: &[&str] = &["libonnxruntime.so"];
+
+/// 把某个目录下各平台可能的运行库文件名依次加入候选列表。
+fn push_lib_candidates(list: &mut Vec<PathBuf>, dir: &std::path::Path) {
+    for name in ORT_LIB_NAMES {
+        list.push(dir.join(name));
+    }
+}
+
 /// YOLO 识局：模型按需加载，失败后可在下次调用重试。
 pub struct RecognitionManager {
     inner: Mutex<Option<Yolo11>>,
@@ -50,13 +65,13 @@ impl RecognitionManager {
         }
         if let Some(dir) = resource_dir {
             model_candidates.push(dir.join("model/yolov11.onnx"));
-            dll_candidates.push(dir.join("onnxruntime.dll"));
+            push_lib_candidates(&mut dll_candidates, &dir);
         }
         model_candidates.push(dev_root.join("resources/model/yolov11.onnx"));
-        dll_candidates.push(dev_root.join("target/ort/onnxruntime.dll"));
+        push_lib_candidates(&mut dll_candidates, &dev_root.join("target/ort"));
         if let Some(dir) = exe_dir {
             model_candidates.push(dir.join("model/yolov11.onnx"));
-            dll_candidates.push(dir.join("onnxruntime.dll"));
+            push_lib_candidates(&mut dll_candidates, &dir);
         }
 
         Self {
@@ -84,7 +99,7 @@ impl RecognitionManager {
             })?;
             let dll = first_existing(&self.dll_candidates).ok_or_else(|| {
                 format!(
-                    "未找到 ONNX Runtime 运行库 onnxruntime.dll（可运行 npm run ort 生成），已查找：{}",
+                    "未找到 ONNX Runtime 运行库（Windows: onnxruntime.dll，macOS: libonnxruntime.dylib，Linux: libonnxruntime.so），已查找：{}",
                     join_paths(&self.dll_candidates)
                 )
             })?;

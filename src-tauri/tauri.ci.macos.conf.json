@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "resources": {
+      "../resources/model/yolov11.onnx": "model/yolov11.onnx",
+      "../resources/font/chessman.ttf": "font/chessman.ttf",
+      "../resources/sound/*": "sound/",
+      "../resources/images/*": "images/",
+      "../target/ort/libonnxruntime.dylib": "libonnxruntime.dylib"
+    }
+  }
+}

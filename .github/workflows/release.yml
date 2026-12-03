@@ -15,7 +15,7 @@ on:
         default: false
 
 jobs:
-  # 复用 desktop.yml，完成校验 + 打包（产物落在本次运行的 artifacts 里）
+  # 复用 desktop.yml，完成校验 + Windows / macOS / Linux 三平台打包（产物落在本次运行的 artifacts 里）
   build:
     permissions:
       contents: read
@@ -23,6 +23,8 @@ jobs:
     # 手动发版以填写的 tag 为准；推 tag 触发时用 tag 名，统一去掉前缀 v
     with:
       version: ${{ inputs.tag || github.ref_name }}
+    # 签名私钥在 desktop.yml 里用来生成 .sig（自动更新需要），不传就会静默关掉更新产物
+    secrets: inherit
 
   publish:
     needs: build
@@ -32,12 +34,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: RCHESS-installer-x64
-          path: dist
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: RCHESS-portable-x64
+          pattern: RCHESS-*
+          merge-multiple: true
           path: dist
 
       - name: Resolve tag
@@ -67,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
-          # 安装版 (.exe) 与便携版 (.zip) 一起挂到 release 下
+          # 三平台的安装包、便携包与自动更新清单（latest.json）一起挂到 release 下
           gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
             --jq '.assets[] | "\(.name)\t\(.size)"'

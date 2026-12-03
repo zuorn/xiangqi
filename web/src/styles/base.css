@@ -156,7 +156,10 @@ body {
   display: flex;
   align-items: stretch;
   justify-content: flex-start;
-  gap: 6px;
+  /* 棋盘列与侧栏之间的缝由 8px 的分隔条撑出来：
+     棋盘右缘 → 8px → 面板，间距保留，但不再有额外空白。 */
+  gap: 0;
+  position: relative;
 }
 
 .board-col {
@@ -181,7 +184,9 @@ body {
   min-height: 0;
   display: flex;
   align-items: flex-start;
-  justify-content: center;
+  /* 评估条 + 棋盘整体靠左：评估条左缘贴着窗口左侧留白，
+     棋盘右缘在窗口够宽时正好顶到右侧面板（中间只留 8px 分隔条）。 */
+  justify-content: flex-start;
   gap: 0;
   overflow: hidden;
   padding-top: 8px;
@@ -193,6 +198,8 @@ body {
    --board-w / --board-h 由棋盘测量后写入，三者共用同一份尺寸，不会各自算出偏差。 */
 .board-block {
   display: grid;
+  /* 评估条回到棋盘左侧，棋盘在右：评估条左缘贴窗口左侧留白，
+     棋盘右缘与右侧面板之间只隔 8px 分隔条。 */
   grid-template-columns: var(--eval-w, 20px) var(--board-w, auto);
   grid-template-rows: auto auto;
   align-items: stretch;
@@ -213,10 +220,13 @@ body {
 }
 
 .side-splitter {
+  /* 8px 的透明分隔条：既是棋盘列与面板之间的间距，也是拖拽热区。
+     棋盘/评估条右缘贴住它的左边，面板贴住它的右边。 */
   flex: none;
-  width: 6px;
+  width: 8px;
   align-self: stretch;
   position: relative;
+  z-index: 6;
   cursor: col-resize;
 }
 
@@ -224,18 +234,21 @@ body {
   content: "";
   position: absolute;
   top: 50%;
-  left: 2px;
+  left: 50%;
   width: 2px;
   height: 36px;
-  transform: translateY(-50%);
+  transform: translate(-50%, -50%);
   border-radius: 1px;
   background: var(--border);
-  transition: background 0.15s;
+  opacity: 0.7;
+  transition: background 0.15s, height 0.15s, opacity 0.15s;
 }
 
 .side-splitter:hover::after,
 .side-splitter.dragging::after {
+  height: calc(100% - 16px);
   background: var(--accent);
+  opacity: 1;
 }
 
 .row-splitter {

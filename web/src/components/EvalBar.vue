@@ -66,7 +66,8 @@ const title = computed(() => {
   border-radius: 6px;
   border: 1px solid var(--eval-track);
   background: var(--eval-track);
-  /* 紧贴棋盘但留一条极细分界，不与木框粘连 */
+  /* 紧贴棋盘但留一条极细分界，不与木框粘连：评估条在棋盘左侧，
+     分界线落在它自己的右缘 */
   box-shadow: 1px 0 0 var(--shadow-color);
 }
 

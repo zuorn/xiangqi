@@ -297,7 +297,15 @@ function fit() {
   const style = getComputedStyle(area);
   const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
   const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-  const availW = area.clientWidth - padX - (evalBar?.offsetWidth ?? 0);
+  // 自动侧栏模式下，棋盘列宽 = 棋盘块宽，若直接拿列宽当上限，棋盘会永远长不大。
+  // 这时改用 App 写在 .game-body 上的 --board-avail-w（面板收到最窄时的可用宽度）。
+  const body = col.closest<HTMLElement>(".game-body");
+  const autoSide = body?.classList.contains("side-auto") ?? false;
+  const capW = autoSide
+    ? parseFloat(getComputedStyle(body!).getPropertyValue("--board-avail-w")) ||
+      area.clientWidth - padX
+    : area.clientWidth - padX;
+  const availW = capW - (evalBar?.offsetWidth ?? 0);
   const colGap = parseFloat(getComputedStyle(col).rowGap) || 0;
   const chartMin = (chart && parseFloat(getComputedStyle(chart).minHeight)) || 110;
   const budgetH = col.clientHeight - (nav?.offsetHeight ?? 34) - colGap - chartMin - padY;
