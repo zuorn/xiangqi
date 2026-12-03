@@ -281,9 +281,11 @@ body.resizing-row * {
 .side-area {
   flex: 0 0 var(--side-w, 320px);
   width: var(--side-w, 320px);
-  min-width: 264px;
+  /* 下限由 App.vue 的 clampSide 按可用宽度动态计算，这里不写死，
+     否则窗口拖窄时侧栏会被 264px 撑住、把棋盘列挤出可视区。 */
   /* 不再写死 max-width: calc(100% - 340px)：由 flex 布局根据棋盘列剩余空间自适应，
      避免宽窗口下侧栏被压住、棋盘列被推出可分配宽度而出现两侧空白。 */
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;

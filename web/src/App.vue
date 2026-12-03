@@ -38,15 +38,18 @@ function clamp(width: number, min: number, max: number): number {
   return Math.round(Math.max(min, Math.min(width, max)));
 }
 
-function sideMaxWidth(): number {
+function sideBounds(): { min: number; max: number } {
   // 上限只由容器实际可用宽度决定：不再写死 560px，也不再给棋盘预留 340px。
   const body = document.querySelector<HTMLElement>(".game-body");
   const bodyW = body?.clientWidth ?? window.innerWidth;
-  return Math.max(SIDE_MIN, bodyW - SIDE_SPLITTER);
+  const max = Math.max(120, bodyW - SIDE_SPLITTER);
+  // 窗口被拖得很窄时，下限跟着收缩，避免侧栏把棋盘列挤出可视区
+  return { min: Math.min(SIDE_MIN, max), max };
 }
 
 function clampSide(width: number): number {
-  return clamp(width, SIDE_MIN, sideMaxWidth());
+  const { min, max } = sideBounds();
+  return clamp(width, min, max);
 }
 
 function loadNumber(key: string): number | null {
@@ -102,6 +105,32 @@ function endResize() {
 
 function measured(selector: string): number {
   return document.querySelector<HTMLElement>(selector)?.getBoundingClientRect().height ?? 0;
+}
+
+// 启动时或窗口尺寸变化后，把恢复出来的面板尺寸重新夹到当前可用空间内。
+// 这里只修正内存中的显示值，不写回 localStorage：用户拖拽时保存的偏好值应保留，
+// 这样窗口之后再放大时面板仍能回到用户设定的尺寸。
+function clampAllPanels() {
+  sideWidth.value = clampSide(sideWidth.value);
+
+  if (chartHeight.value != null) {
+    const colH = document.querySelector<HTMLElement>(".board-col")?.clientHeight ?? 600;
+    const max = Math.max(CHART_MIN + 40, colH - 240);
+    chartHeight.value = clamp(chartHeight.value, CHART_MIN, max);
+  }
+  const sideH = document.querySelector<HTMLElement>(".side-area")?.clientHeight ?? 600;
+  if (engineHeight.value != null) {
+    engineHeight.value = clamp(
+      engineHeight.value,
+      ENGINE_MIN,
+      Math.max(ENGINE_MIN + 40, sideH - 220)
+    );
+  }
+  if (manualHeight.value != null) {
+    const used = engineHeight.value ?? measured(".engine-panel");
+    const max = Math.max(MANUAL_MIN + 40, sideH - used - 160);
+    manualHeight.value = clamp(manualHeight.value, MANUAL_MIN, max);
+  }
 }
 
 function startRowResize(target: "engine" | "manual" | "chart", e: MouseEvent) {
@@ -175,15 +204,24 @@ const manualStyle = computed(() =>
       }
 );
 
+let layoutObserver: ResizeObserver | null = null;
+
 onMounted(() => {
   theme.init();
   void game.load();
   void link.init();
   void updates.init();
+  const body = document.querySelector<HTMLElement>(".game-body");
+  if (body) {
+    layoutObserver = new ResizeObserver(() => requestAnimationFrame(clampAllPanels));
+    layoutObserver.observe(body);
+  }
+  requestAnimationFrame(clampAllPanels);
 });
 
 onBeforeUnmount(() => {
   theme.dispose();
+  layoutObserver?.disconnect();
   endResize();
   endRowResize();
 });

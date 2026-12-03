@@ -492,10 +492,12 @@ async function playNow() {
   width: 100%;
   min-height: 46px;
   display: flex;
-  flex-wrap: nowrap;
+  /* 窗口拖窄时按钮按行折返，避免工具栏把窗口撑住、出现横向裁切 */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   column-gap: 8px;
+  row-gap: 4px;
   padding: 4px 8px;
   border-radius: 8px;
   background: var(--bg-panel);
