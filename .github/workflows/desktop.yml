@@ -287,7 +287,9 @@ jobs:
   macos-package:
     needs: [windows-check, linux-check]
     if: github.event_name != 'pull_request'
-    runs-on: macos-latest
+    # macos-latest 现在指向 macOS 26 的 arm64 机器，排队经常排不到（arm64 容量紧张）；
+    # x64 机器池相对空闲，而且 universal 包本来就要两个架构，在 Intel 上交叉编译 arm64 切片即可
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
