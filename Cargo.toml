@@ -3,10 +3,12 @@ resolver = "2"
 members = ["crates/xq-core", "crates/xq-engine", "crates/xq-formats", "crates/xq-recognition", "src-tauri"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.0.2"
 edition = "2021"
 license = "GPL-3.0-only"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+

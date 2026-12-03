@@ -1,13 +1,14 @@
 {
   "name": "rchess",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.0.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "pwsh -NoProfile -File scripts/tauri.ps1",
+    "version:sync": "pwsh -NoProfile -File scripts/sync-version.ps1",
     "ort": "bash tools/fetch-ort.sh",
     "pack:installer": "pwsh -NoProfile -File scripts/pack.ps1 installer",
     "pack:portable": "pwsh -NoProfile -File scripts/pack.ps1 portable",

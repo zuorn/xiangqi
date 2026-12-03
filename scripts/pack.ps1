@@ -20,6 +20,16 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
+  # 版本号以仓库根 VERSION 为准：本地打包前先同步一次，免得打出旧版本号
+  if (Test-Path 'VERSION') {
+    $want = (Get-Content 'VERSION' -Raw).Trim().TrimStart('v')
+    $now = (Get-Content 'src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json).version
+    if ($want -and $want -ne $now) {
+      Write-Host "VERSION=$want 与 tauri.conf.json=$now 不一致，先同步版本号"
+      & (Join-Path $PSScriptRoot 'sync-version.ps1')
+    }
+  }
+
   $conf = Get-Content 'src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json
   $product = $conf.productName     # RCHESS
   $version = $conf.version         # 0.0.2
