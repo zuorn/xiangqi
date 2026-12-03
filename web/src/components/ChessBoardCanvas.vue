@@ -13,6 +13,8 @@ const props = defineProps<{
   tips?: { rank: number; from: CellPoint; to: CellPoint }[];
   /** 走子动画开关（设置页「棋盘与棋子」里控制），关闭时直接跳到目标格 */
   animate?: boolean;
+  /** 自定义棋盘皮肤底图（绝对路径 / data URL）；空串用程序化木纹棋盘 */
+  boardSkin?: string;
 }>();
 
 const emit = defineEmits<{
@@ -657,11 +659,56 @@ function drawSelectionHalo(
 let bgCanvas: HTMLCanvasElement | null = null;
 let bgStamp = "";
 
+// 自定义棋盘皮肤底图：加载失败或未配置时回退到程序化木纹棋盘。
+let boardSkinImg: HTMLImageElement | null = null;
+let boardSkinSrc = "";
+
+function loadBoardSkin(src: string) {
+  if (!src) {
+    boardSkinImg = null;
+    boardSkinSrc = "";
+    invalidateBackground();
+    return;
+  }
+  const img = new Image();
+  img.onload = () => {
+    boardSkinImg = img;
+    boardSkinSrc = src;
+    invalidateBackground();
+  };
+  img.onerror = () => {
+    boardSkinImg = null;
+    boardSkinSrc = "";
+    invalidateBackground();
+  };
+  img.src = src;
+}
+
+/** 启动时把存储的本地路径解析成可加载 URL（Tauri asset 协议）。 */
+async function resolveBoardSkin(stored: string): Promise<string> {
+  if (!stored) return "";
+  if (stored.startsWith("data:") || stored.startsWith("http") || stored.startsWith("asset:")) {
+    return stored;
+  }
+  try {
+    const { exists } = await import("@tauri-apps/plugin-fs");
+    if (await exists(stored)) return convertFileSrc(stored);
+  } catch {
+    /* 非 Tauri 环境忽略 */
+  }
+  return "";
+}
+
+function invalidateBackground() {
+  bgStamp = "";
+  draw();
+}
+
 function ensureBackground(): HTMLCanvasElement | null {
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   const w = Math.round(W * dpr);
   const h = Math.round(H * dpr);
-  const stamp = `${w}x${h}`;
+  const stamp = `${w}x${h}|${boardSkinSrc}`;
   if (!bgCanvas) bgCanvas = document.createElement("canvas");
   if (bgCanvas.width !== w) bgCanvas.width = w;
   if (bgCanvas.height !== h) bgCanvas.height = h;
@@ -670,7 +717,19 @@ function ensureBackground(): HTMLCanvasElement | null {
   if (!bctx) return null;
   bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   bctx.clearRect(0, 0, W, H);
-  drawWood(bctx);
+  if (boardSkinImg) {
+    // 用户自选棋盘图按 cover 方式铺满整盘；格线与河界字仍叠加在上面。
+    const iw = boardSkinImg.naturalWidth;
+    const ih = boardSkinImg.naturalHeight;
+    if (iw > 0 && ih > 0) {
+      const scale = Math.max(W / iw, H / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      bctx.drawImage(boardSkinImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    }
+  } else {
+    drawWood(bctx);
+  }
   drawBoardLines(bctx);
   drawCenterText(bctx);
   bgStamp = stamp;
@@ -1050,6 +1109,7 @@ onMounted(() => {
   if (chart) ro.observe(chart);
   fit();
   void loadPieces();
+  void resolveBoardSkin(props.boardSkin ?? "").then((url) => loadBoardSkin(url));
   // 恢复局面时可能已存在上一着/选中，启动标记动画。
   if (hasAnimatedMarkers()) requestFrame();
 });
@@ -1081,6 +1141,11 @@ watch(
   () => [props.flipped, props.tips],
   () => draw(),
   { deep: true }
+);
+// 棋盘皮肤更换：重新加载底图并刷新底纹缓存。
+watch(
+  () => props.boardSkin,
+  (cur) => void resolveBoardSkin(cur ?? "").then((url) => loadBoardSkin(url))
 );
 </script>
 

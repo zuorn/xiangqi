@@ -24,6 +24,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         // 记忆窗口大小/位置/最大化状态，退出时落盘，下次启动自动恢复
         .plugin(tauri_plugin_window_state::Builder::default().build())

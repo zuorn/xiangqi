@@ -7,6 +7,8 @@ import { useGameStore } from "../stores/game";
 import { useLinkStore, DEFAULT_LINK_SETTINGS } from "../stores/link";
 import { useUpdateStore } from "../stores/update";
 import { inTauri } from "../services/ipc";
+import { saveSkinImage, clearSkinImage, resolveSkinUrl, type SkinKind } from "../services/skin";
+import BoardPreviewCanvas from "./BoardPreviewCanvas.vue";
 
 const emit = defineEmits<{ close: [] }>();
 
@@ -22,11 +24,11 @@ const updates = useUpdateStore();
 
 type TabId = "board" | "engine" | "link" | "about";
 
-const tabs: { id: TabId; label: string; hint: string }[] = [
-  { id: "board", label: "棋盘与棋子", hint: "走子动画、提示箭头" },
-  { id: "engine", label: "引擎设置", hint: "引擎、思考时间、深度" },
-  { id: "link", label: "连线设置", hint: "扫描与点击节奏" },
-  { id: "about", label: "关于", hint: "版本与更新" }
+const tabs: { id: TabId; label: string; hint: string; color: string; icon: string }[] = [
+  { id: "board", label: "棋盘与棋子", hint: "走子动画、提示箭头", color: "#d9813f", icon: "board" },
+  { id: "engine", label: "引擎设置", hint: "引擎、思考时间、深度", color: "#2f7de1", icon: "chart" },
+  { id: "link", label: "连线设置", hint: "扫描与点击节奏", color: "#2c8a79", icon: "cursor" },
+  { id: "about", label: "关于", hint: "版本与更新", color: "#7c5cdb", icon: "info" }
 ];
 
 const active = ref<TabId>(props.initialTab ?? "board");
@@ -63,6 +65,106 @@ function resetBoard() {
 
 function flipBoard() {
   game.toggleFlip();
+}
+
+/* 皮肤：棋子图集 / 棋盘底图。默认皮肤取自 resources/images。 */
+const piecePreview = ref("");
+const boardPreview = ref("");
+const skinBusy = ref(false);
+const skinError = ref("");
+
+const PIECE_PRESET = [
+  "/images/red_king.png",
+  "/images/black_king.png"
+];
+const BOARD_PRESET = "/images/board.jpg";
+
+onMounted(async () => {
+  piecePreview.value = (await resolveSkinUrl(prefs.skin.piece)) || PIECE_PRESET[0];
+  boardPreview.value = (await resolveSkinUrl(prefs.skin.board)) || BOARD_PRESET;
+});
+
+/** 棋子预览：自定义图集时两枚都用同一张图，默认皮肤分别取红黑帅/将。 */
+const piecePreviews = computed(() =>
+  prefs.skin.piece ? [piecePreview.value, piecePreview.value] : PIECE_PRESET
+);
+
+const pieceName = computed(() => (prefs.skin.piece ? "自定义棋子" : "默认棋子"));
+const boardName = computed(() => (prefs.skin.board ? "自定义棋盘" : "默认棋盘"));
+
+async function pickSkin(kind: SkinKind) {
+  skinError.value = "";
+  try {
+    let file: File | null = null;
+    if (inTauri()) {
+      const path = await open({
+        multiple: false,
+        directory: false,
+        title: kind === "piece" ? "选择棋子图片" : "选择棋盘图片",
+        filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }]
+      });
+      if (typeof path !== "string" || !path) return;
+      file = await readFileByPath(path);
+    } else {
+      // 浏览器调试环境：直接用 <input type=file> 选图。
+      file = await pickFileViaInput();
+    }
+    if (!file) {
+      skinError.value = "无法读取所选图片";
+      return;
+    }
+    skinBusy.value = true;
+    // 读取本地文件并持久化到应用目录；浏览器调试环境下存 data URL。
+    const url = await saveSkinImage(kind, file);
+    prefs.setSkin(kind === "piece" ? { piece: url } : { board: url });
+    if (kind === "piece") piecePreview.value = url;
+    else boardPreview.value = url;
+  } catch (e) {
+    skinError.value = String(e);
+  } finally {
+    skinBusy.value = false;
+  }
+}
+
+/** Tauri 下按绝对路径把图片读成 File。 */
+async function readFileByPath(path: string): Promise<File | null> {
+  try {
+    const { readFile } = await import("@tauri-apps/plugin-fs");
+    const bytes = await readFile(path);
+    const name = path.split(/[\\/]/).pop() ?? "skin.png";
+    return new File([bytes], name, { type: guessMime(name) });
+  } catch {
+    return null;
+  }
+}
+
+/** 浏览器环境：弹出文件选择框，返回所选图片。 */
+function pickFileViaInput(): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.onchange = () => resolve(input.files?.[0] ?? null);
+    input.click();
+  });
+}
+
+function guessMime(name: string): string {
+  const ext = name.split(".").pop()?.toLowerCase();
+  if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+  if (ext === "webp") return "image/webp";
+  if (ext === "gif") return "image/gif";
+  return "image/png";
+}
+
+async function resetSkin(kind: SkinKind) {
+  await clearSkinImage(kind);
+  prefs.setSkin(kind === "piece" ? { piece: "" } : { board: "" });
+  if (kind === "piece") {
+    piecePreview.value = PIECE_PRESET[0];
+  } else {
+    boardPreview.value = BOARD_PRESET;
+  }
 }
 
 /* ---------------- 引擎 ---------------- */
@@ -319,11 +421,10 @@ async function openGithub() {
 <template>
   <div class="settings-page">
     <header class="settings-head">
-      <button class="back" type="button" title="返回棋局" @click="close">
+      <button class="back" type="button" title="返回棋局（Esc）" @click="close">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M14.5 5 8 12l6.5 7" />
         </svg>
-        返回
       </button>
       <h1 class="settings-title">设置</h1>
       <span class="settings-ver">v{{ version }}</span>
@@ -337,10 +438,31 @@ async function openGithub() {
           class="nav-item"
           type="button"
           :class="{ active: active === tab.id }"
+          :aria-current="active === tab.id ? 'page' : undefined"
           @click="active = tab.id"
         >
-          <span class="nav-label">{{ tab.label }}</span>
-          <span class="nav-hint">{{ tab.hint }}</span>
+          <span class="nav-icon" :style="{ background: tab.color }">
+            <svg v-if="tab.icon === 'board'" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3.5" y="3.5" width="17" height="17" rx="2" />
+              <path d="M3.5 12h17M12 3.5v17M7.5 3.5v17M16.5 3.5v17" />
+            </svg>
+            <svg v-else-if="tab.icon === 'chart'" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 19V5M4 19h16" />
+              <path d="m7.5 15 3.5-4 3 2.5L19 8" />
+            </svg>
+            <svg v-else-if="tab.icon === 'cursor'" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 3 12 9-6 1.5L8.5 19 6 3Z" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v5" />
+              <circle cx="12" cy="7.6" r="0.4" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="nav-text">
+            <span class="nav-label">{{ tab.label }}</span>
+            <span class="nav-hint">{{ tab.hint }}</span>
+          </span>
         </button>
       </nav>
 
@@ -351,6 +473,75 @@ async function openGithub() {
             <h2>棋盘与棋子</h2>
             <p class="panel-desc">只影响画面表现，不改变棋局与引擎计算。</p>
           </header>
+
+          <div class="skin-layout">
+            <div class="skin-layout__board">
+              <BoardPreviewCanvas :board-skin="prefs.skin.board" />
+            </div>
+
+            <div class="skin-cards">
+              <div class="skin-card">
+                <div class="skin-card__preview skin-card__preview--pieces">
+                  <img :src="piecePreviews[0]" alt="红方棋子" />
+                  <img :src="piecePreviews[1]" alt="黑方棋子" />
+                </div>
+                <div class="skin-card__info">
+                  <span class="skin-card__label">棋子</span>
+                  <span class="skin-card__name">{{ pieceName }}</span>
+                </div>
+                <div class="skin-card__actions">
+                  <button
+                    v-if="prefs.skin.piece"
+                    class="btn ghost"
+                    type="button"
+                    :disabled="skinBusy"
+                    @click="resetSkin('piece')"
+                  >
+                    恢复默认
+                  </button>
+                  <button
+                    class="btn primary-soft"
+                    type="button"
+                    :disabled="skinBusy"
+                    @click="pickSkin('piece')"
+                  >
+                    {{ skinBusy ? "处理中…" : "更换" }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="skin-card">
+                <div class="skin-card__preview board-preview">
+                  <BoardPreviewCanvas :board-skin="prefs.skin.board" :show-pieces="false" />
+                </div>
+                <div class="skin-card__info">
+                  <span class="skin-card__label">棋盘</span>
+                  <span class="skin-card__name">{{ boardName }}</span>
+                </div>
+                <div class="skin-card__actions">
+                  <button
+                    v-if="prefs.skin.board"
+                    class="btn ghost"
+                    type="button"
+                    :disabled="skinBusy"
+                    @click="resetSkin('board')"
+                  >
+                    恢复默认
+                  </button>
+                  <button
+                    class="btn primary-soft"
+                    type="button"
+                    :disabled="skinBusy"
+                    @click="pickSkin('board')"
+                  >
+                    {{ skinBusy ? "处理中…" : "更换" }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <p v-if="skinError" class="panel-error">{{ skinError }}</p>
 
           <div class="card">
             <div class="row">
@@ -879,9 +1070,9 @@ async function openGithub() {
 .settings-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex: none;
-  padding: 10px 14px;
+  padding: 12px 20px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel);
 }
@@ -889,27 +1080,26 @@ async function openGithub() {
 .back {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 10px 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
   background: var(--bg-elevated);
-  color: var(--fg);
-  font: inherit;
-  font-size: 13px;
+  color: var(--fg-dim);
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .back:hover {
   background: var(--bg-hover);
-  border-color: var(--border-strong);
+  color: var(--fg);
 }
 
 .back svg {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.9;
@@ -919,15 +1109,15 @@ async function openGithub() {
 
 .settings-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
-  letter-spacing: 1px;
 }
 
 .settings-ver {
   margin-left: auto;
   font-size: 12px;
   color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .settings-body {
@@ -938,11 +1128,11 @@ async function openGithub() {
 }
 
 .settings-nav {
-  flex: 0 0 190px;
+  flex: 0 0 232px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 12px 8px;
+  gap: 4px;
+  padding: 20px 12px;
   border-right: 1px solid var(--border);
   background: var(--bg-panel);
   overflow-y: auto;
@@ -950,17 +1140,18 @@ async function openGithub() {
 
 .nav-item {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-radius: 7px;
+  align-items: center;
+  gap: 12px;
+  height: 42px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
   background: none;
   color: var(--fg);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .nav-item:hover {
@@ -969,15 +1160,43 @@ async function openGithub() {
 
 .nav-item.active {
   background: var(--bg-active);
-  border-color: var(--border-strong);
+}
+
+.nav-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: #fff;
+}
+
+.nav-icon svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nav-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .nav-label {
   font-size: 13px;
+  line-height: 1.3;
 }
 
 .nav-item.active .nav-label {
-  color: var(--accent);
   font-weight: 600;
 }
 
@@ -993,21 +1212,22 @@ async function openGithub() {
   flex: 1 1 auto;
   min-width: 0;
   overflow-y: auto;
-  padding: 18px 22px 28px;
+  padding: 24px 28px 40px;
 }
 
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-width: 760px;
+  gap: 14px;
+  max-width: 720px;
   margin: 0 auto;
 }
 
 .panel-head h2 {
   margin: 0 0 4px;
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
+  line-height: 1.4;
 }
 
 .panel-desc {
@@ -1020,8 +1240,8 @@ async function openGithub() {
 .card {
   display: flex;
   flex-direction: column;
-  padding: 4px 16px;
-  border-radius: 10px;
+  padding: 4px 18px;
+  border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--bg-panel);
 }
@@ -1031,12 +1251,160 @@ async function openGithub() {
   align-items: center;
   justify-content: space-between;
   gap: 18px;
-  padding: 13px 0;
+  padding: 14px 0;
   border-bottom: 1px solid var(--divider);
 }
 
 .row.last {
   border-bottom: none;
+}
+
+/* 左侧迷你棋盘预览 + 右侧两张皮肤卡片：两侧同高，右侧两张卡片等分等高 */
+.skin-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.skin-layout__board {
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.skin-layout__board :deep(.board-preview-canvas) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.skin-cards {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 12px;
+  min-height: 0;
+}
+
+.skin-card {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 720px) {
+  .skin-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .skin-card {
+    flex: 0 1 auto;
+  }
+}
+
+.skin-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-panel);
+  min-height: 0;
+}
+
+.skin-card__preview {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 64px;
+  border-radius: 8px;
+  background: var(--bg-sunken);
+  overflow: hidden;
+  min-height: 0;
+}
+
+.skin-card__preview--pieces {
+  gap: 4px;
+}
+
+.skin-card__preview img {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+}
+
+.skin-card__preview--pieces img:first-child {
+  width: 38px;
+  height: 38px;
+}
+
+.skin-card__preview--pieces img + img {
+  width: 34px;
+  height: 34px;
+}
+
+.skin-card__preview:not(.skin-card__preview--pieces) img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 棋盘预览：底图 cover 居中取中部局部 */
+.board-preview {
+  position: relative;
+  padding: 0;
+  width: 112px;
+  height: 72px;
+}
+
+.board-preview :deep(.board-preview-canvas) {
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.board-preview img {
+  object-fit: cover;
+  object-position: center center;
+}
+
+.skin-card__info {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.skin-card__label {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--fg-dim);
+}
+
+.skin-card__name {
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.skin-card__actions {
+  flex: none;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .row-text {
@@ -1059,7 +1427,7 @@ async function openGithub() {
 /* 与引擎面板右上角快捷设置同款的段落块：标题 + 右侧数值 + 分段 chip */
 .card.block {
   gap: 10px;
-  padding: 14px 16px;
+  padding: 16px 18px;
 }
 
 .block-head {
@@ -1102,9 +1470,9 @@ async function openGithub() {
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   max-width: 360px;
-  gap: 2px;
+  gap: 3px;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--bg-sunken);
 }
 
@@ -1113,7 +1481,7 @@ async function openGithub() {
   height: 32px;
   padding: 0 2px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--fg-dim);
   font: inherit;
@@ -1355,9 +1723,9 @@ async function openGithub() {
 
 .switch-track {
   position: relative;
-  width: 38px;
-  height: 20px;
-  border-radius: 10px;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
   background: var(--bg-sunken);
   border: 1px solid var(--border);
   transition: background 0.16s ease, border-color 0.16s ease;
@@ -1367,21 +1735,21 @@ async function openGithub() {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 14px;
-  height: 14px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: var(--fg-dim);
   transition: transform 0.16s ease, background 0.16s ease;
 }
 
 .switch input:checked + .switch-track {
-  background: rgba(var(--state-red-rgb), 0.28);
+  background: var(--accent);
   border-color: var(--accent);
 }
 
 .switch input:checked + .switch-track .switch-thumb {
   transform: translateX(18px);
-  background: var(--accent);
+  background: #fff;
 }
 
 .switch input:focus-visible + .switch-track {
@@ -1416,6 +1784,18 @@ async function openGithub() {
   border-color: var(--accent);
   background: rgba(var(--state-red-rgb), 0.18);
   color: var(--state-red-fg);
+}
+
+/* 更换按钮：参考站浅蓝描边 + 蓝色文字 */
+.btn.primary-soft {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--link-fg);
+}
+
+.btn.primary-soft:hover:not(:disabled) {
+  border-color: var(--link-fg);
+  background: var(--bg-hover);
 }
 
 .btn.ghost {
@@ -1563,7 +1943,7 @@ async function openGithub() {
 
 .list-card {
   gap: 2px;
-  padding: 12px 16px;
+  padding: 12px 18px;
 }
 
 .list-title {

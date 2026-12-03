@@ -295,6 +295,7 @@ onBeforeUnmount(() => {
               :flipped="game.flipped"
               :tips="boardTips"
               :animate="prefs.board.animate"
+              :board-skin="prefs.skin.board"
               @cell-click="game.clickCell"
             />
             <NavBar />

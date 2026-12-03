@@ -3,5 +3,12 @@
   "identifier": "default",
   "description": "主窗口默认能力",
   "windows": ["main"],
-  "permissions": ["core:default", "core:window:allow-set-theme", "dialog:default", "updater:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-theme",
+    "dialog:default",
+    "updater:default",
+    "fs:allow-app-write-recursive",
+    "fs:allow-app-read-recursive"
+  ]
 }
