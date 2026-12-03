@@ -139,9 +139,17 @@ fn unique_name(base: &str, engines: &[EngineConfig]) -> String {
     }
 }
 
-fn go_command(model: Option<&str>, value: Option<u64>) -> String {
+fn go_command(model: Option<&str>, value: Option<u64>, max_depth: Option<u32>) -> String {
+    // 最大深度作为“时间模式”的上限一起下发：`go movetime 1000 depth 12`，
+    // 先到哪个条件就停，既保证每步不超时，也不会在必胜/必败局面里空耗。
+    let depth = max_depth
+        .filter(|d| *d > 0)
+        .map(|d| d.clamp(1, 99));
     match (model, value) {
-        (Some("time"), Some(v)) => format!("go movetime {}", v.clamp(10, 600_000)),
+        (Some("time"), Some(v)) => match depth {
+            Some(d) => format!("go movetime {} depth {}", v.clamp(10, 600_000), d),
+            None => format!("go movetime {}", v.clamp(10, 600_000)),
+        },
         (Some("depth"), Some(v)) => format!("go depth {}", v.clamp(1, 99)),
         (Some("nodes"), Some(v)) => format!("go nodes {}", v.clamp(100, 100_000_000)),
         _ => "go infinite".to_string(),
@@ -318,6 +326,38 @@ pub fn engine_select(
 }
 
 #[tauri::command]
+pub fn engine_set_option(
+    app: AppHandle,
+    manager: State<EngineManager>,
+    name: String,
+    value: String,
+) -> Result<EngineSettings, String> {
+    let mut settings = load_settings(&app);
+    let selected = settings
+        .selected
+        .clone()
+        .ok_or_else(|| "no_engine".to_string())?;
+    let cfg = settings
+        .engines
+        .iter_mut()
+        .find(|e| e.name == selected)
+        .ok_or_else(|| "no_engine".to_string())?;
+    // 沿用探测时的大小写写法（Threads / Hash / hashsize…），引擎对大小写不敏感，
+    // 但保持原样能避免同一项出现两条记录。
+    let key = cfg
+        .options
+        .keys()
+        .find(|k| k.eq_ignore_ascii_case(name.trim()))
+        .cloned()
+        .unwrap_or_else(|| name.trim().to_string());
+    cfg.options.insert(key, value.trim().to_string());
+    save_settings(&app, &settings)?;
+    // 线程数/内存只能在新进程里生效：先收掉引擎，下次分析时按新配置重启。
+    manager.shutdown();
+    Ok(settings)
+}
+
+#[tauri::command]
 pub fn engine_set_multipv(
     app: AppHandle,
     manager: State<EngineManager>,
@@ -346,6 +386,7 @@ pub fn engine_analyze(
     moves: Vec<String>,
     model: Option<String>,
     value: Option<u64>,
+    max_depth: Option<u32>,
 ) -> Result<(), String> {
     let grid = fen_to_board(&fen).ok_or_else(|| "bad_fen".to_string())?;
     *manager.grid.lock().unwrap() = Some(grid);
@@ -446,7 +487,7 @@ pub fn engine_analyze(
     manager.searching.store(true, Ordering::SeqCst);
     let _ = running
         .session
-        .send(&go_command(model.as_deref(), value));
+        .send(&go_command(model.as_deref(), value, max_depth));
     Ok(())
 }
 
@@ -471,22 +512,42 @@ mod tests {
 
     #[test]
     fn go_command_modes() {
-        assert_eq!(go_command(Some("time"), Some(5000)), "go movetime 5000");
-        assert_eq!(go_command(Some("depth"), Some(12)), "go depth 12");
-        assert_eq!(go_command(Some("nodes"), Some(100_000)), "go nodes 100000");
-        assert_eq!(go_command(Some("infinite"), None), "go infinite");
-        assert_eq!(go_command(None, None), "go infinite");
-        assert_eq!(go_command(Some("bogus"), Some(1)), "go infinite");
+        assert_eq!(go_command(Some("time"), Some(5000), None), "go movetime 5000");
+        assert_eq!(go_command(Some("depth"), Some(12), None), "go depth 12");
+        assert_eq!(go_command(Some("nodes"), Some(100_000), None), "go nodes 100000");
+        assert_eq!(go_command(Some("infinite"), None, None), "go infinite");
+        assert_eq!(go_command(None, None, None), "go infinite");
+        assert_eq!(go_command(Some("bogus"), Some(1), None), "go infinite");
+    }
+
+    #[test]
+    fn go_command_applies_max_depth() {
+        // 时间模式叠加深度上限：先到哪个条件就停
+        assert_eq!(
+            go_command(Some("time"), Some(1000), Some(12)),
+            "go movetime 1000 depth 12"
+        );
+        // 0 / None 表示不限深度
+        assert_eq!(go_command(Some("time"), Some(1000), Some(0)), "go movetime 1000");
+        assert_eq!(go_command(Some("time"), Some(1000), None), "go movetime 1000");
+        // 固定深度/节点模式不受影响，深度仍按各自口径夹取
+        assert_eq!(go_command(Some("depth"), Some(5), Some(12)), "go depth 5");
+        assert_eq!(go_command(Some("nodes"), Some(1000), Some(12)), "go nodes 1000");
+        // 上限本身也要夹到合法范围
+        assert_eq!(
+            go_command(Some("time"), Some(1000), Some(500)),
+            "go movetime 1000 depth 99"
+        );
     }
 
     #[test]
     fn go_command_clamps_values() {
-        assert_eq!(go_command(Some("time"), Some(1)), "go movetime 10");
-        assert_eq!(go_command(Some("time"), Some(10_000_000)), "go movetime 600000");
-        assert_eq!(go_command(Some("depth"), Some(0)), "go depth 1");
-        assert_eq!(go_command(Some("depth"), Some(500)), "go depth 99");
-        assert_eq!(go_command(Some("nodes"), Some(1)), "go nodes 100");
-        assert_eq!(go_command(Some("nodes"), Some(u64::MAX)), "go nodes 100000000");
+        assert_eq!(go_command(Some("time"), Some(1), None), "go movetime 10");
+        assert_eq!(go_command(Some("time"), Some(10_000_000), None), "go movetime 600000");
+        assert_eq!(go_command(Some("depth"), Some(0), None), "go depth 1");
+        assert_eq!(go_command(Some("depth"), Some(500), None), "go depth 99");
+        assert_eq!(go_command(Some("nodes"), Some(1), None), "go nodes 100");
+        assert_eq!(go_command(Some("nodes"), Some(u64::MAX), None), "go nodes 100000000");
     }
 
     #[test]

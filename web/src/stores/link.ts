@@ -18,11 +18,11 @@ const SETTINGS_KEY = "ui.linkSettings";
 const MODE_KEY = "ui.linkMode";
 
 export const DEFAULT_LINK_SETTINGS: LinkConfig = {
-  scanTime: 100,
-  clickDelay: 2,
-  moveDelay: 0,
+  scanTime: 200,
+  clickDelay: 200,
+  moveDelay: 200,
   animation: true,
-  animationDelay: 50,
+  animationDelay: 200,
   mixed: true
 };
 

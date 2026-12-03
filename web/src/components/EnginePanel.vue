@@ -1,16 +1,47 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { open } from "@tauri-apps/plugin-dialog";
 import { useEngineStore, type EngineLine } from "../stores/engine";
 import { useGameStore } from "../stores/game";
 import { toChineseNumerals } from "../utils/notation";
+import EngineQuickSettings from "./EngineQuickSettings.vue";
 
 const engine = useEngineStore();
 const game = useGameStore();
-const busy = ref(false);
 const showSettings = ref(false);
+const gearBtn = ref<HTMLElement | null>(null);
+const popPos = ref({ top: 60, left: 952 });
 const linesScrolling = ref(false);
 let linesScrollTimer: number | null = null;
+
+const emit = defineEmits<{
+  (e: "open-settings"): void;
+}>();
+
+/** 弹出面板挂在齿轮按钮下方、右边缘对齐按钮 */
+function toggleSettings() {
+  if (showSettings.value) {
+    showSettings.value = false;
+    return;
+  }
+  const rect = gearBtn.value?.getBoundingClientRect();
+  if (!rect) return;
+  const width = 300;
+  const left = Math.min(
+    Math.max(8, rect.right - width),
+    window.innerWidth - width - 8
+  );
+  popPos.value = { top: rect.bottom + 6, left };
+  showSettings.value = true;
+}
+
+function onOpenSettings() {
+  showSettings.value = false;
+  emit("open-settings");
+}
+
+function closeSettings() {
+  showSettings.value = false;
+}
 
 function onLinesScroll() {
   linesScrolling.value = true;
@@ -25,79 +56,9 @@ onBeforeUnmount(() => {
   if (linesScrollTimer != null) window.clearTimeout(linesScrollTimer);
 });
 
-const engineOptions = computed(() => engine.engines);
-
-const thinkUnit = computed(() => {
-  switch (engine.playModel) {
-    case "time":
-      return "ms";
-    case "depth":
-      return "层";
-    case "nodes":
-      return "节点";
-    default:
-      return "";
-  }
-});
-
 onMounted(() => {
   void engine.init();
 });
-
-async function addEngine() {
-  try {
-    const path = await open({
-      multiple: false,
-      directory: false,
-      title: "选择引擎程序",
-      filters: [{ name: "可执行文件", extensions: ["exe"] }]
-    });
-    if (typeof path === "string" && path) {
-      busy.value = true;
-      await engine.add(path);
-      busy.value = false;
-    }
-  } catch (e) {
-    engine.error = String(e);
-  }
-}
-
-async function onSelect(e: Event) {
-  const name = (e.target as HTMLSelectElement).value;
-  if (!name) return;
-  const wasAnalyzing = engine.analyzing && !game.autoPlaying;
-  await engine.select(name);
-  if (wasAnalyzing) {
-    await engine.start(game.fen, game.history, {
-      ply: game.history.length,
-      redToMove: game.redGo
-    });
-  }
-  if (game.autoPlaying) game.maybeTriggerEngineMove();
-}
-
-async function onMultipv(e: Event) {
-  const n = Number((e.target as HTMLSelectElement).value);
-  const wasAnalyzing = engine.analyzing && !game.autoPlaying;
-  await engine.setMultipv(n);
-  if (wasAnalyzing) {
-    await engine.start(game.fen, game.history, {
-      ply: game.history.length,
-      redToMove: game.redGo
-    });
-  }
-  if (game.autoPlaying) game.maybeTriggerEngineMove();
-}
-
-async function removeEngine() {
-  if (!engine.selected) return;
-  await engine.removeSelected();
-  if (!engine.selected) {
-    await game.stopAutoPlay();
-  } else if (game.autoPlaying) {
-    game.maybeTriggerEngineMove();
-  }
-}
 
 type ScoreSide = "red" | "black" | "even";
 
@@ -165,79 +126,32 @@ function pvSegments(line: EngineLine): { text: string; red: boolean }[] {
     <header class="panel-head">
       <h2 class="panel-title">引擎</h2>
       <button
-        class="mini gear"
+        ref="gearBtn"
+        class="gear"
         type="button"
         title="引擎设置"
-        @click="showSettings = true"
+        aria-label="引擎设置"
+        :class="{ active: showSettings }"
+        @pointerdown.stop
+        @click="toggleSettings"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
-          <circle cx="16" cy="7" r="2" />
-          <circle cx="10" cy="17" r="2" />
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 10.16 1.29l.288 1.107c.018.066.079.158.212.224.231.114.454.243.668.386.123.082.233.09.299.071l1.103-.303c.644-.176 1.392.021 1.82.63.27.385.506.792.704 1.218.315.675.111 1.422-.364 1.891l-.814.806c-.049.048-.098.147-.088.294.016.257.016.515 0 .772-.01.147.038.246.088.294l.814.806c.475.469.679 1.216.364 1.891a7.977 7.977 0 0 1-.704 1.217c-.428.61-1.176.807-1.82.63l-1.102-.302c-.067-.019-.177-.011-.3.071a5.909 5.909 0 0 1-.668.386c-.133.066-.194.158-.211.224l-.29 1.106c-.168.646-.715 1.196-1.458 1.26a8.006 8.006 0 0 1-1.402 0c-.743-.064-1.289-.614-1.458-1.26l-.289-1.106c-.018-.066-.079-.158-.212-.224a5.738 5.738 0 0 1-.668-.386c-.123-.082-.233-.09-.299-.071l-1.103.303c-.644.176-1.392-.021-1.82-.63a8.12 8.12 0 0 1-.704-1.218c-.315-.675-.111-1.422.363-1.891l.815-.806c.05-.048.098-.147.088-.294a6.214 6.214 0 0 1 0-.772c.01-.147-.038-.246-.088-.294l-.815-.806C.635 6.045.431 5.298.746 4.623a7.92 7.92 0 0 1 .704-1.217c.428-.61 1.176-.807 1.82-.63l1.102.302c.067.019.177.011.3-.071.214-.143.437-.272.668-.386.133-.066.194-.158.211-.224l.29-1.106C6.009.645 6.556.095 7.299.03 7.53.01 7.764 0 8 0Zm-.571 1.525c-.036.003-.108.036-.137.146l-.289 1.105c-.147.561-.549.967-.998 1.189-.173.086-.34.183-.5.29-.417.278-.97.423-1.529.27l-1.103-.303c-.109-.03-.175.016-.195.045-.22.312-.412.644-.573.99-.014.031-.021.11.059.19l.815.806c.411.406.562.957.53 1.456a4.709 4.709 0 0 0 0 .582c.032.499-.119 1.05-.53 1.456l-.815.806c-.081.08-.073.159-.059.19.162.346.353.677.573.989.02.03.085.076.195.046l1.102-.303c.56-.153 1.113-.008 1.53.27.161.107.328.204.501.29.447.222.85.629.997 1.189l.289 1.105c.029.109.101.143.137.146a6.6 6.6 0 0 0 1.142 0c.036-.003.108-.036.137-.146l.289-1.105c.147-.561.549-.967.998-1.189.173-.086.34-.183.5-.29.417-.278.97-.423 1.529-.27l1.103.303c.109.029.175-.016.195-.045.22-.313.411-.644.573-.99.014-.031.021-.11-.059-.19l-.815-.806c-.411-.406-.562-.957-.53-1.456a4.709 4.709 0 0 0 0-.582c-.032-.499.119-1.05.53-1.456l.815-.806c.081-.08.073-.159.059-.19a6.464 6.464 0 0 0-.573-.989c-.02-.03-.085-.076-.195-.046l-1.102.303c-.56.153-1.113.008-1.53-.27a4.44 4.44 0 0 0-.501-.29c-.447-.222-.85-.629-.997-1.189l-.289-1.105c-.029-.11-.101-.143-.137-.146a6.6 6.6 0 0 0-1.142 0ZM11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM9.5 8a1.5 1.5 0 1 0-3.001.001A1.5 1.5 0 0 0 9.5 8Z"
+          />
         </svg>
       </button>
     </header>
 
     <p v-if="engine.error" class="panel-error">{{ engine.error }}</p>
 
-    <div v-if="showSettings" class="modal-mask" @click.self="showSettings = false">
-      <div class="modal-card">
-        <header class="modal-head">
-          <h3 class="modal-title">引擎设置</h3>
-          <button class="mini" type="button" @click="showSettings = false">关闭</button>
-        </header>
-        <div class="engine-row">
-          <select class="engine-select" :value="engine.selected ?? ''" @change="onSelect">
-            <option value="" disabled>选择引擎</option>
-            <option v-for="cfg in engineOptions" :key="cfg.name" :value="cfg.name">
-              {{ cfg.name }}
-            </option>
-          </select>
-        </div>
-        <div class="engine-row">
-          <button class="mini" type="button" :disabled="busy" @click="addEngine">
-            添加引擎
-          </button>
-          <button
-            class="mini"
-            type="button"
-            :disabled="!engine.selected || busy"
-            @click="removeEngine"
-          >
-            删除引擎
-          </button>
-        </div>
-        <p v-if="busy" class="panel-hint">正在探测引擎…</p>
-        <div class="engine-row think-row">
-          <label class="think">
-            思考
-            <select v-model="engine.playModel">
-              <option value="time">固定时间</option>
-              <option value="depth">固定深度</option>
-              <option value="nodes">固定节点</option>
-              <option value="infinite">无限思考</option>
-            </select>
-          </label>
-          <label class="think-value">
-            <input
-              v-model.number="engine.playValue"
-              type="number"
-              min="1"
-              :disabled="engine.playModel === 'infinite'"
-            />
-            <span>{{ thinkUnit }}</span>
-          </label>
-        </div>
-        <div v-if="engine.selectedConfig?.options.MultiPV !== undefined" class="engine-row">
-          <label class="multipv">
-            路数
-            <select :value="String(engine.multipv)" @change="onMultipv">
-              <option v-for="n in 5" :key="n" :value="String(n)">{{ n }}</option>
-            </select>
-          </label>
-        </div>
-      </div>
-    </div>
+    <EngineQuickSettings
+      v-if="showSettings"
+      :top="popPos.top"
+      :left="popPos.left"
+      @close="closeSettings"
+      @open-settings="onOpenSettings"
+    />
 
     <div class="lines" :class="{ scrolling: linesScrolling }" @scroll="onLinesScroll">
       <article
@@ -300,59 +214,36 @@ function pvSegments(line: EngineLine): { text: string; red: boolean }[] {
 
 .gear {
   margin-left: auto;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 6px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.gear:hover,
+.gear.active {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.gear:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
 .gear svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.modal-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--overlay);
-}
-
-.modal-card {
-  width: 320px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px;
-  border-radius: 10px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  box-shadow: var(--modal-shadow);
-}
-
-.modal-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.modal-head .mini {
-  margin-left: auto;
-}
-
-.modal-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 1px;
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+  stroke: none;
 }
 
 .panel-title {
@@ -361,94 +252,6 @@ function pvSegments(line: EngineLine): { text: string; red: boolean }[] {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 1px;
-}
-
-.engine-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.think-row {
-  flex-wrap: wrap;
-}
-
-.engine-select {
-  flex: 1;
-  min-width: 0;
-  padding: 5px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--fg);
-  font-size: 13px;
-}
-
-.mini {
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-elevated);
-  color: var(--fg);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.mini:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.think {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--fg-dim);
-}
-
-.think select,
-.think-value input {
-  padding: 3px 4px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--fg);
-  font-size: 12px;
-}
-
-.think-value {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--fg-dim);
-}
-
-.think-value input {
-  width: 80px;
-}
-
-.think-value input:disabled {
-  opacity: 0.45;
-}
-
-.multipv {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--fg-dim);
-}
-
-.multipv select {
-  padding: 3px 4px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--fg);
-  font-size: 12px;
 }
 
 .panel-error {
@@ -591,3 +394,11 @@ function pvSegments(line: EngineLine): { text: string; red: boolean }[] {
   color: var(--side-red);
 }
 </style>
+
+
+
+
+
+
+
+

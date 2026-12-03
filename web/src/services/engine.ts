@@ -38,12 +38,16 @@ export const engineIpc = {
   remove: (name: string) => invoke<EngineSettings>("engine_remove", { name }),
   select: (name: string) => invoke<EngineSettings>("engine_select", { name }),
   setMultipv: (value: number) => invoke<EngineSettings>("engine_set_multipv", { value }),
+  /** 写引擎的某个 UCI/UCCI 选项（Threads / Hash 等），下次分析时按新值启动 */
+  setOption: (name: string, value: string) =>
+    invoke<EngineSettings>("engine_set_option", { name, value }),
   analyze: (
     fen: string,
     moves: string[],
     model: string | null = null,
-    value: number | null = null
-  ) => invoke<void>("engine_analyze", { fen, moves, model, value }),
+    value: number | null = null,
+    maxDepth: number | null = null
+  ) => invoke<void>("engine_analyze", { fen, moves, model, value, maxDepth }),
   stop: () => invoke<void>("engine_stop"),
   shutdown: () => invoke<void>("engine_shutdown"),
   onInfo: (cb: (info: EngineInfo) => void) =>

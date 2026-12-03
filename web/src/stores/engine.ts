@@ -20,6 +20,53 @@ export interface BoardTip {
 
 export type ThinkModel = "time" | "depth" | "nodes" | "infinite";
 
+export interface ThinkPrefs {
+  model: ThinkModel;
+  /** time 模式下的每步思考时长(ms)；depth/nodes 模式下是层数/节点数 */
+  value: number;
+  /** 最大深度上限，0 表示不限 */
+  maxDepth: number;
+  /** 后台思考：轮到对方时引擎继续在后台计算，评估条实时更新 */
+  background: boolean;
+}
+
+const THINK_KEY = "ui.engineThink";
+
+const DEFAULT_THINK: ThinkPrefs = {
+  model: "time",
+  value: 1000,
+  maxDepth: 0,
+  background: false
+};
+
+function loadThink(): ThinkPrefs {
+  try {
+    const raw = localStorage.getItem(THINK_KEY);
+    if (!raw) return { ...DEFAULT_THINK };
+    const saved = JSON.parse(raw) as Partial<ThinkPrefs>;
+    const model = saved.model;
+    return {
+      model:
+        model === "depth" || model === "nodes" || model === "infinite"
+          ? model
+          : "time",
+      value:
+        Number.isFinite(Number(saved.value)) && Number(saved.value) > 0
+          ? Math.floor(Number(saved.value))
+          : DEFAULT_THINK.value,
+      maxDepth:
+        Number.isFinite(Number(saved.maxDepth)) && Number(saved.maxDepth) > 0
+          ? Math.min(99, Math.floor(Number(saved.maxDepth)))
+          : 0,
+      background: saved.background === true
+    };
+  } catch {
+    return { ...DEFAULT_THINK };
+  }
+}
+
+const thinkPrefs = loadThink();
+
 export interface SearchContext {
   ply: number;
   redToMove: boolean;
@@ -76,8 +123,10 @@ export const useEngineStore = defineStore("engine", {
     lastScore: null as number | null,
     analyzing: false,
     awaitingMove: false,
-    playModel: "time" as ThinkModel,
-    playValue: 1000,
+    playModel: thinkPrefs.model,
+    playValue: thinkPrefs.value,
+    maxDepth: thinkPrefs.maxDepth,
+    background: thinkPrefs.background,
     searchPly: 0,
     searchRedToMove: true,
     error: "",
@@ -160,6 +209,34 @@ export const useEngineStore = defineStore("engine", {
         this.error = friendlyError(e);
       }
     },
+    /** 思考相关偏好（时长/最大深度/后台思考）落盘，设置页每次改动后调用 */
+    saveThink() {
+      const prefs: ThinkPrefs = {
+        model: this.playModel,
+        value: Math.max(1, Math.floor(this.playValue || DEFAULT_THINK.value)),
+        maxDepth: this.maxDepth > 0 ? Math.min(99, Math.floor(this.maxDepth)) : 0,
+        background: this.background
+      };
+      localStorage.setItem(THINK_KEY, JSON.stringify(prefs));
+    },
+    resetThink() {
+      this.playModel = DEFAULT_THINK.model;
+      this.playValue = DEFAULT_THINK.value;
+      this.maxDepth = DEFAULT_THINK.maxDepth;
+      this.background = DEFAULT_THINK.background;
+      this.saveThink();
+    },
+    /** 改引擎选项（线程数 / 内存 等），后端会把引擎关掉，下次分析按新值启动 */
+    async setOption(name: string, value: string) {
+      if (!this.selected) return;
+      try {
+        const s = await engineIpc.setOption(name, value);
+        this.applySettings(s);
+        this.stopLocal();
+      } catch (e) {
+        this.error = friendlyError(e);
+      }
+    },
     async start(fen: string, moves: string[], ctx?: SearchContext) {
       if (!inTauri()) return;
       if (!this.selected) {
@@ -190,6 +267,7 @@ export const useEngineStore = defineStore("engine", {
       const value = Number.isFinite(this.playValue)
         ? Math.max(1, Math.floor(this.playValue))
         : 1000;
+      const maxDepth = this.maxDepth > 0 ? Math.floor(this.maxDepth) : null;
       this.error = "";
       this.analyzing = true;
       this.awaitingMove = true;
@@ -199,7 +277,7 @@ export const useEngineStore = defineStore("engine", {
       this.tips = [];
       this.lastScore = null;
       try {
-        await engineIpc.analyze(fen, moves, this.playModel, value);
+        await engineIpc.analyze(fen, moves, this.playModel, value, maxDepth);
       } catch (e) {
         this.analyzing = false;
         this.awaitingMove = false;

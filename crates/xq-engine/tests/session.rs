@@ -61,8 +61,8 @@ fn probe_detects_uci() {
     let names: Vec<&str> = p.options.iter().map(|o| o.name.as_str()).collect();
     assert!(names.contains(&"MultiPV"));
     assert!(names.contains(&"Skill Level"));
-    assert!(!names.contains(&"Threads"));
-    assert!(!names.contains(&"Hash"));
+    assert!(names.contains(&"Threads"));
+    assert!(names.contains(&"Hash"));
 }
 
 #[test]

@@ -11,6 +11,8 @@ const props = defineProps<{
   lastStep: StepPair | null;
   flipped?: boolean;
   tips?: { rank: number; from: CellPoint; to: CellPoint }[];
+  /** 走子动画开关（设置页「棋盘与棋子」里控制），关闭时直接跳到目标格 */
+  animate?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -250,10 +252,11 @@ function syncBoard() {
   const diff = diffBoard();
   prevRows = props.rows.map((r) => r);
   if (diff.kind === "move") {
-    if (prefersReducedMotion()) {
+    if (prefersReducedMotion() || props.animate === false) {
       stopAnim();
       markerEpoch = props.lastStep ? performance.now() : 0;
       draw();
+      if (hasAnimatedMarkers()) requestFrame();
     } else {
       startMoveAnim(diff);
     }

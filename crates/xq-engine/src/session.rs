@@ -112,7 +112,7 @@ pub struct Probe {
     pub options: Vec<EngineOption>,
 }
 
-/// 探测引擎协议：先 `uci` 等 1.5s，失败再 `ucci` 等 1.5s。选项排除 Threads/Hash。
+/// 探测引擎协议：先 `uci` 等 1.5s，失败再 `ucci` 等 1.5s。
 pub fn probe(program: &OsStr, args: &[&OsStr]) -> io::Result<Option<Probe>> {
     let (mut session, rx) = EngineSession::start(program, args)?;
     if let Some(p) = try_protocol(
@@ -155,9 +155,7 @@ fn try_protocol(
                     return Some(Probe { protocol, options });
                 }
                 if let Some(o) = parse_option(line) {
-                    if o.name != "Threads" && o.name != "Hash" {
-                        options.push(o);
-                    }
+                    options.push(o);
                 }
             }
             Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => return None,

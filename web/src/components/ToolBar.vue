@@ -1,24 +1,26 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
-import LinkPanel from "./LinkPanel.vue";
-import { ipc } from "../services/ipc";
+import { invoke } from "@tauri-apps/api/core";
+import { inTauri, ipc } from "../services/ipc";
 import { isSoundEnabled, setSoundEnabled } from "../services/sound";
 import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
 import { useLinkStore } from "../stores/link";
 import { useManualStore } from "../stores/manual";
 import { useThemeStore } from "../stores/theme";
-import { useUpdateStore } from "../stores/update";
+
+/** 源码仓库地址，顶部栏 GitHub 按钮打开这里 */
+const GITHUB_URL = "https://github.com/zuorn/xiangqi";
+
+const emit = defineEmits<{ (e: "open-settings"): void }>();
 
 const game = useGameStore();
 const engine = useEngineStore();
 const link = useLinkStore();
 const manual = useManualStore();
 const theme = useThemeStore();
-const updates = useUpdateStore();
 const recognizing = ref(false);
-const showLinkSettings = ref(false);
 const saveMenuOpen = ref(false);
 const soundOn = ref(isSoundEnabled());
 const toolbarRef = ref<HTMLElement | null>(null);
@@ -73,6 +75,19 @@ onBeforeUnmount(() => {
 function toggleSound() {
   soundOn.value = !soundOn.value;
   setSoundEnabled(soundOn.value);
+}
+
+/** 打开源码仓库：桌面端走 Rust 的 open_external（默认浏览器），浏览器预览时直接开新页 */
+async function openGithub() {
+  try {
+    if (inTauri()) {
+      await invoke("open_external", { url: GITHUB_URL });
+    } else {
+      window.open(GITHUB_URL, "_blank", "noopener");
+    }
+  } catch {
+    /* 打不开浏览器不影响棋局 */
+  }
 }
 
 const linkModeLabel = computed(() =>
@@ -402,37 +417,10 @@ async function playNow() {
       <span class="tool-btn-label">{{ link.running ? "停止" : "连线" }}</span>
     </button>
 
-    <button
-      class="tool-btn-outer"
-      type="button"
-      title="连线设置"
-      @click="showLinkSettings = true"
-    >
-      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
-        <circle cx="16" cy="7" r="2" />
-        <circle cx="8" cy="17" r="2" />
-      </svg>
-      <span class="tool-btn-label">设置</span>
-    </button>
-
     <span class="tool-btn-divider" aria-hidden="true">|</span>
 
     <button
-      class="tool-btn-outer"
-      type="button"
-      :title="`音效开关（当前：${soundOn ? '开' : '关'}）`"
-      @click="toggleSound"
-    >
-      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 9v6h4l5 4V5L8 9z" />
-        <path v-if="soundOn" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
-        <path v-else d="M17 9l4 6M21 9l-4 6" />
-      </svg>
-    </button>
-
-    <button
-      class="tool-btn-outer tool-theme-btn"
+      class="tool-btn-outer tool-icon-btn"
       type="button"
       :title="`主题：${theme.label}（点击切换 跟随系统 / 浅色 / 深色）`"
       aria-label="切换主题"
@@ -463,28 +451,51 @@ async function playNow() {
     </button>
 
     <button
-      class="tool-btn-outer tool-update-btn"
+      class="tool-btn-outer tool-icon-btn"
       type="button"
-      :class="{ active: updates.hasUpdate }"
-      :title="
-        updates.hasUpdate
-          ? `发现新版本 v${updates.available?.version}（点击查看）`
-          : `检查更新（当前 v${updates.version || '未知'}）`
-      "
-      aria-label="检查更新"
-      @click="updates.openPanel()"
+      :title="`音效开关（当前：${soundOn ? '开' : '关'}）`"
+      aria-label="音效开关"
+      @click="toggleSound"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M20.5 11.2A8.5 8.5 0 0 1 5.4 16.4" />
-        <path d="M3.5 12.8A8.5 8.5 0 0 1 18.6 7.6" />
-        <path d="M18.8 3.5v4.4h-4.4" />
-        <path d="M5.2 20.5v-4.4h4.4" />
+        <path d="M4 9v6h4l5 4V5L8 9z" />
+        <path v-if="soundOn" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
+        <path v-else d="M17 9l4 6M21 9l-4 6" />
       </svg>
-      <span class="tool-btn-label">更新</span>
-      <span v-if="updates.hasUpdate" class="update-dot" aria-hidden="true"></span>
+    </button>
+
+    <button
+      class="tool-btn-outer"
+      type="button"
+      title="设置（棋盘、引擎、连线、关于）"
+      @click="emit('open-settings')"
+    >
+      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+        <circle cx="16" cy="7" r="2" />
+        <circle cx="8" cy="17" r="2" />
+      </svg>
+      <span class="tool-btn-label">设置</span>
+    </button>
+
+    <button
+      class="tool-btn-outer tool-icon-btn"
+      type="button"
+      title="在 GitHub 上查看源码"
+      aria-label="GitHub"
+      @click="openGithub"
+    >
+      <svg
+        class="tool-btn-icon tool-btn-icon--brand"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <path
+          d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"
+        />
+      </svg>
     </button>
   </div>
-  <LinkPanel v-if="showLinkSettings" @close="showLinkSettings = false" />
 </template>
 
 <style scoped>
@@ -606,18 +617,6 @@ async function playNow() {
   transform: translateX(-50%);
 }
 
-/* 有可用更新时在图标角落点一颗红点 */
-.tool-update-btn .update-dot {
-  position: absolute;
-  top: 5px;
-  right: 4px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--danger);
-  box-shadow: 0 0 6px rgba(227, 66, 52, 0.65);
-}
-
 .tool-btn-placeholder {
   cursor: default;
 }.tool-btn-placeholder:hover {
@@ -651,6 +650,15 @@ async function playNow() {
   width: 21px;
   height: 21px;
   stroke-width: 1.85;
+}
+
+/* 品牌图标（GitHub）：官方标志本身是实心轮廓，改成填充并略收尺寸，
+   避免实心块在 19px 的描边图标旁显得过重 */
+.tool-btn-icon--brand {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  stroke: none;
 }
 
 .tool-btn-label {
@@ -744,8 +752,8 @@ async function playNow() {
   background: var(--bg-elevated);
 }
 
-/* 主题切换：纯图标小按钮，避免占满一整格宽度 */
-.tool-theme-btn {
+/* 纯图标小按钮（主题 / 音效 / GitHub），避免占满一整格宽度 */
+.tool-icon-btn {
   width: 30px;
   min-width: 30px;
   padding: 0;

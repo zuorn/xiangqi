@@ -299,6 +299,7 @@ export const useGameStore = defineStore("game", {
               this.maybeTriggerEngineMove();
             } else {
               engine.clearLines();
+              this.backgroundThink();
             }
           } else {
             engine.onPositionChanged(this.fen, this.history, {
@@ -397,6 +398,19 @@ export const useGameStore = defineStore("game", {
       if (!this.enginePlays(this.turn)) return;
       this.message = "引擎思考中…";
       void useEngineStore().move(this.fen, this.history, {
+        ply: this.history.length,
+        redToMove: this.redGo
+      });
+    },
+    /**
+     * 后台思考：轮到人走时引擎先在后台算这一手（不是替人走子），
+     * 评估条与提示箭头会跟着实时更新；人一走子就被新的搜索顶掉。
+     */
+    backgroundThink() {
+      if (!this.ready || this.gameOver || this.replayMode) return;
+      const engine = useEngineStore();
+      if (!engine.background || !engine.selected) return;
+      void engine.start(this.fen, this.history, {
         ply: this.history.length,
         redToMove: this.redGo
       });

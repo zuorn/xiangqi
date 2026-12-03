@@ -96,8 +96,8 @@ const startCurrent = computed(() => nav.cursor === -1);
 const roundCount = computed(() => Math.ceil(moveCount.value / 2));
 const stepText = computed(() =>
   nav.cursor < 0
-    ? `开始 · 共 ${roundCount.value} 步`
-    : `第 ${Math.ceil((nav.cursor + 1) / 2)} / ${roundCount.value} 步`
+    ? `开始 · 共 ${roundCount.value} 回合`
+    : `第 ${Math.ceil((nav.cursor + 1) / 2)} / ${roundCount.value} 回合`
 );
 
 function jumpTo(cell: MoveCell | null) {

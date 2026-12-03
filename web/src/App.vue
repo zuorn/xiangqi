@@ -7,12 +7,14 @@ import EvalBar from "./components/EvalBar.vue";
 import ManualPanel from "./components/ManualPanel.vue";
 import NavBar from "./components/NavBar.vue";
 import ScoreChart from "./components/ScoreChart.vue";
+import SettingsPage from "./components/SettingsPage.vue";
 import ToolBar from "./components/ToolBar.vue";
 import UpdateDialog from "./components/UpdateDialog.vue";
 import { useGameStore } from "./stores/game";
 import { useEngineStore } from "./stores/engine";
 import { useLinkStore } from "./stores/link";
 import { useManualStore } from "./stores/manual";
+import { useSettingsStore } from "./stores/settings";
 import { useThemeStore } from "./stores/theme";
 import { useUpdateStore } from "./stores/update";
 
@@ -20,8 +22,22 @@ const game = useGameStore();
 const engine = useEngineStore();
 const link = useLinkStore();
 const manual = useManualStore();
+const prefs = useSettingsStore();
 const theme = useThemeStore();
 const updates = useUpdateStore();
+
+/** 设置页占满整个窗口，打开时棋局保持原状 */
+const settingsOpen = ref(false);
+/** 打开设置页时落在哪个分组：工具栏进来默认棋盘，面板浮层进来直接引擎 */
+const settingsTab = ref<"board" | "engine" | "link" | "about">("board");
+
+function openSettings(tab: "board" | "engine" | "link" | "about" = "board") {
+  settingsTab.value = tab;
+  settingsOpen.value = true;
+}
+
+/** 棋盘上的引擎提示箭头按设置页开关过滤 */
+const boardTips = computed(() => (prefs.board.tips ? engine.tips : []));
 
 const SIDE_MIN = 264;
 const SIDE_SPLITTER = 6;
@@ -203,7 +219,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="game-shell">
-    <ToolBar />
+    <ToolBar @open-settings="openSettings('board')" />
     <div class="game-body" :style="{ '--side-w': `${sideWidth}px` }">
       <section class="board-col">
         <div class="board-area">
@@ -215,7 +231,8 @@ onBeforeUnmount(() => {
               :selected="game.selected"
               :last-step="game.lastStep"
               :flipped="game.flipped"
-              :tips="engine.tips"
+              :tips="boardTips"
+              :animate="prefs.board.animate"
               @cell-click="game.clickCell"
             />
             <NavBar />
@@ -232,7 +249,7 @@ onBeforeUnmount(() => {
         @mousedown="startResize"
       />
       <aside class="side-area">
-        <EnginePanel :style="engineStyle" />
+        <EnginePanel :style="engineStyle" @open-settings="openSettings('engine')" />
         <div
           class="row-splitter"
           :class="{ dragging: rowTarget === 'engine' }"
@@ -255,5 +272,16 @@ onBeforeUnmount(() => {
       </aside>
     </div>
     <UpdateDialog v-if="updates.open" @close="updates.close()" />
+    <SettingsPage v-if="settingsOpen" :initial-tab="settingsTab" @close="settingsOpen = false" />
   </main>
 </template>
+
+
+
+
+
+
+
+
+
+

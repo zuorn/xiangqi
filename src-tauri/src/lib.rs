@@ -47,6 +47,7 @@ pub fn run() {
             engine::engine_remove,
             engine::engine_select,
             engine::engine_set_multipv,
+engine::engine_set_option,
             engine::engine_analyze,
             engine::engine_stop,
             engine::engine_shutdown,
