@@ -336,8 +336,16 @@ jobs:
           mkdir -p artifacts
           cp "$BUNDLE"/dmg/*.dmg artifacts/
           cp "$BUNDLE"/dmg/*.dmg.sig artifacts/ 2>/dev/null || true
-          cp "$BUNDLE"/macos/*.app.tar.gz artifacts/ 2>/dev/null || true
-          cp "$BUNDLE"/macos/*.app.tar.gz.sig artifacts/ 2>/dev/null || true
+
+          # 更新包：统一改成带版本号的名称，release 列表里才看得出是哪个版本
+          if ls "$BUNDLE"/macos/*.app.tar.gz >/dev/null 2>&1; then
+            for f in "$BUNDLE"/macos/*.app.tar.gz; do
+              cp "$f" "artifacts/${PRODUCT}_${VERSION}_macos-universal.app.tar.gz"
+            done
+            for f in "$BUNDLE"/macos/*.app.tar.gz.sig; do
+              cp "$f" "artifacts/${PRODUCT}_${VERSION}_macos-universal.app.tar.gz.sig"
+            done
+          fi
 
           # 便携包：整个 .app 打包，解压后有签名校验（首次打开需允许运行）
           ditto -c -k --sequesterRsrc --keepParent \

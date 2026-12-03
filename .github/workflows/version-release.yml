@@ -80,6 +80,8 @@ jobs:
             --target "$GITHUB_SHA" \
             --generate-notes
 
+          # updater-*.json 只是合并 latest.json 用的中间分片，不挂到 release
+          rm -f dist/updater-*.json
           ls -1 dist
           gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \

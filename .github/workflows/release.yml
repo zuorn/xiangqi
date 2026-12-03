@@ -66,6 +66,8 @@ jobs:
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
           # 三平台的安装包、便携包与自动更新清单（latest.json）一起挂到 release 下
+          # updater-*.json 只是合并 latest.json 用的中间分片，不挂到 release
+          rm -f dist/updater-*.json
           gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
             --jq '.assets[] | "\(.name)\t\(.size)"'
