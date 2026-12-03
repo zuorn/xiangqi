@@ -194,16 +194,21 @@ pub fn translate(grid: &Grid, mv: &str, has_go: bool) -> String {
 /// 连续翻译引擎着法序列，着法间用两个空格分隔，对应 `ChessBoard.translate(List)`。
 pub fn translate_pv(grid: &Grid, moves: &[String]) -> String {
     let mut copy = *grid;
-    let mut s = String::new();
+    let mut parts: Vec<String> = Vec::new();
     for mv in moves {
-        s.push_str(&translate(&copy, mv, false));
-        s.push_str("  ");
+        let text = translate(&copy, mv, false);
+        // 源格没有棋子或格式不是 ICCS 时 translate 会原样返回着法，
+        // 后续着法也就无法保证和棋盘同步了，这里直接截断，
+        // 避免把 "e2g2" 这类引擎坐标混进中文棋谱。
+        if text == *mv {
+            break;
+        }
+        parts.push(text);
         if let Some(step) = step_for_board(mv) {
             raw_move(&mut copy, step);
         }
     }
-    s.truncate(s.len().saturating_sub(2));
-    s
+    parts.join("  ")
 }
 
 fn cn_piece(c: char) -> Option<char> {
@@ -490,5 +495,18 @@ mod tests {
         let pv = vec!["h2e2".to_string(), "h9g7".to_string()];
         assert_eq!(translate_pv(&g, &pv), "炮二平五  马８进７");
         assert_eq!(translate_pv(&g, &[]), "");
+    }
+
+    #[test]
+    fn pv_translation_stops_when_a_move_cannot_be_named() {
+        let g = init_board();
+        // e2 上是红炮，但 g7 上没有红子，属于对不上的着法：
+        // 这一手之后的着法就不可信，整段到此为止。
+        let pv = vec![
+            "h2e2".to_string(),
+            "g7h9".to_string(),
+            "b0c2".to_string(),
+        ];
+        assert_eq!(translate_pv(&g, &pv), "炮二平五");
     }
 }

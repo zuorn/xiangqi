@@ -14,13 +14,25 @@ function digitIndex(ch: string): number {
   return -1;
 }
 
-/** 把着法里的数字（全角/半角）替换成中文数字，例如“马８进７” → “马八进七”。 */
-export function toChineseNumerals(text: string): string {
-  if (!text) return text;
+/** ICCS 坐标着法（如 e2g2），原样显示，不做数字本地化 */
+const ICCS_MOVE = /^[a-iA-I][0-9][a-iA-I][0-9]$/;
+
+function convertDigits(text: string): string {
   let out = "";
   for (const ch of text) {
     const n = digitIndex(ch);
     out += n >= 0 ? CN_DIGITS[n] : ch;
   }
   return out;
+}
+
+/**
+ * 把着法里的数字（全角/半角）替换成中文数字，例如“马８进７” → “马八进七”。
+ * 引擎没翻译成功的 ICCS 坐标（如 e2g2）保持原样，避免出现 “e二g二”。
+ */
+export function toChineseNumerals(text: string): string {
+  if (!text) return text;
+  return text.replace(/\S+/g, (token) =>
+    ICCS_MOVE.test(token) ? token : convertDigits(token)
+  );
 }

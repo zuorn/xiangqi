@@ -63,6 +63,8 @@ pub struct EngineManager {
     searching: Arc<AtomicBool>,
     suppress_bestmove: Arc<AtomicBool>,
     search_gen: Arc<AtomicU64>,
+    /// 正在等上一条搜索收尾（stop 之后、bestmove 之前的 info 属于旧局面，直接丢弃）
+    draining: Arc<AtomicBool>,
 }
 
 impl EngineManager {
@@ -73,6 +75,7 @@ impl EngineManager {
             searching: Arc::new(AtomicBool::new(false)),
             suppress_bestmove: Arc::new(AtomicBool::new(false)),
             search_gen: Arc::new(AtomicU64::new(0)),
+            draining: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -162,9 +165,11 @@ fn start_engine(
     grid: Arc<Mutex<Option<Grid>>>,
     searching: Arc<AtomicBool>,
     suppress_bestmove: Arc<AtomicBool>,
+    draining: Arc<AtomicBool>,
 ) -> Result<EngineSession, String> {
     let (mut session, rx) = EngineSession::start(OsStr::new(&cfg.path), &[])
         .map_err(|_| "spawn_failed".to_string())?;
+    draining.store(false, Ordering::SeqCst);
     let _ = session.send(&cfg.protocol);
     for (k, v) in &cfg.options {
         let cmd = if cfg.protocol == "uci" {
@@ -182,6 +187,11 @@ fn start_engine(
             while let Ok(line) = rx.recv() {
                 if let Some(info) = parse_info(&line) {
                     if info.pv.is_empty() {
+                        continue;
+                    }
+                    // 换了局面：上一条搜索残留的 info 用的是旧局面，
+                    // 拿新棋盘去翻译会翻出半中半英的乱码，直接丢掉。
+                    if draining.load(Ordering::SeqCst) {
                         continue;
                     }
                     let pv: Vec<String> = info
@@ -209,6 +219,8 @@ fn start_engine(
                     };
                     let _ = app.emit("engine://info", payload);
                 } else if let Some(bm) = parse_bestmove(&line) {
+                    // 旧搜索收尾了，后面的 info 才是新局面的
+                    draining.store(false, Ordering::SeqCst);
                     let skipped = suppress_bestmove.swap(false, Ordering::SeqCst);
                     if skipped {
                         // bestmove produced by the stop issued before a new search
@@ -462,6 +474,7 @@ pub fn engine_analyze(
             manager.grid.clone(),
             manager.searching.clone(),
             manager.suppress_bestmove.clone(),
+            manager.draining.clone(),
         )?;
         guard = manager.running.lock().unwrap();
         *guard = Some(Running {
@@ -473,7 +486,11 @@ pub fn engine_analyze(
     let running = guard.as_mut().ok_or_else(|| "spawn_failed".to_string())?;
     if manager.searching.swap(false, Ordering::SeqCst) {
         manager.suppress_bestmove.store(true, Ordering::SeqCst);
+        manager.draining.store(true, Ordering::SeqCst);
         let _ = running.session.send("stop");
+    } else {
+        // 没有在跑的搜索，就没有残留 info 需要丢弃（防止上一次收尾没清干净）
+        manager.draining.store(false, Ordering::SeqCst);
     }
     let mut pos = format!("position fen {fen}");
     if !moves.is_empty() {
@@ -494,6 +511,9 @@ pub fn engine_analyze(
 #[tauri::command]
 pub fn engine_stop(manager: State<EngineManager>) -> Result<(), String> {
     manager.search_gen.fetch_add(1, Ordering::SeqCst);
+    if manager.searching.load(Ordering::SeqCst) {
+        manager.draining.store(true, Ordering::SeqCst);
+    }
     if let Some(r) = manager.running.lock().unwrap().as_mut() {
         let _ = r.session.send("stop");
     }
