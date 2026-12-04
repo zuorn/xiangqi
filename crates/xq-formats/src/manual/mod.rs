@@ -3,14 +3,22 @@
 //! 模型对应 Java `ChessManual` / `ManualRecord`；PGN 解析、写出与编码探测在
 //! [`pgn`] 子模块，翻译规则复用 `xq-core` 的记谱函数。
 
+pub mod cbr;
+pub mod import_;
 pub mod pgn;
+pub mod txq;
+pub mod xqf;
 
 use xq_core::{
     cn_to_step, fen_to_board, in_bounds, step_for_board, step_for_engine, translate, try_move, Grid,
     MoveError, Step, EMPTY,
 };
 
+pub use cbr::{encode_cbr, read_cbr, save_cbr};
+pub use import_::{read_import_file, parse_import_text, ImportedGame};
 pub use pgn::{parse_pgn_text, pgn_text, read_pgn, save_pgn};
+pub use txq::{parse_txq_text, read_txq, save_txq, txq_text};
+pub use xqf::{encode_xqf, read_xqf, save_xqf};
 
 /// 棋谱节点，对应 Java `ManualRecord`。
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -255,6 +263,41 @@ mod tests {
             build_linear(FEN, &["b0b1".to_string()]).unwrap_err(),
             "illegal"
         );
+    }
+
+    #[test]
+    fn xqf_encode_writes_header_and_main_line() {
+        let cm = sample();
+        let bytes = encode_xqf(&cm).unwrap();
+        assert!(bytes.starts_with(b"XQ"));
+        assert_eq!(bytes[2], 18);
+        // 头 1024 字节 + 根节点 4 字节 + 第一步 4 字节 + 第二步 4 字节。
+        assert!(bytes.len() >= 1024 + 12);
+        // 标题「测试」GBK 写入偏移 80：首字节为长度，随后为 GBK 编码。
+        let (gbk, _, _) = encoding_rs::GBK.encode("测试");
+        assert_eq!(bytes[80], gbk.len() as u8);
+        assert_eq!(&bytes[81..81 + gbk.len()], &gbk[..]);
+    }
+
+    #[test]
+    fn cbr_encode_writes_header_and_main_line() {
+        let cm = sample();
+        let bytes = encode_cbr(&cm).unwrap();
+        assert_eq!(&bytes[..15], b"CCBridge Record");
+        assert_eq!(bytes[19], 2);
+        // 头 2112 字节 + 根节点 4 字节 + 两步各 4 字节。
+        assert!(bytes.len() >= 2112 + 12);
+        // 走棋方：默认红方编码 1。
+        assert_eq!(bytes[2112], 1);
+    }
+
+    #[test]
+    fn xqf_cbr_reject_bad_position() {
+        // 单字占位不足以凑满 9 列，布局校验应失败。
+        let mut cm = ChessManual::new("9/9/9/9/9/9/9/9/9/1 w - - 0 1");
+        let _ = &mut cm;
+        assert!(encode_xqf(&cm).is_err());
+        assert!(encode_cbr(&cm).is_err());
     }
 
     #[test]

@@ -1,8 +1,12 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use xq_core::{fen_to_board, step_for_board, try_move, MoveError};
-use xq_formats::manual::{build_linear, read_pgn, save_pgn, ChessManual};
+use tauri::{AppHandle, Manager};
+use xq_core::{board_to_fen, fen_to_board, step_for_board, translate, try_move, MoveError};
+use xq_formats::manual::{
+    build_linear, parse_import_text, read_import_file, read_pgn, save_cbr, save_pgn, save_txq,
+    save_xqf, ChessManual, ImportedGame,
+};
 
 use crate::commands::GameState;
 
@@ -91,6 +95,59 @@ pub fn manual_save(fen: String, moves: Vec<String>, path: String) -> Result<usiz
     Ok(moves.len())
 }
 
+/// 按扩展名导出棋谱：支持 PGN / TXQ / XQF / CBR；其余格式返回明确错误。
+#[tauri::command]
+pub fn manual_save_as(
+    fen: String,
+    moves: Vec<String>,
+    path: String,
+) -> Result<usize, String> {
+    let cm = build_linear(&fen, &moves)?;
+    let lower = path.to_lowercase();
+    let target = Path::new(&path);
+    match lower.rsplit('.').next().unwrap_or("") {
+        "pgn" => save_pgn(&cm, target),
+        "txq" => save_txq(&cm, target),
+        "xqf" => save_xqf(&cm, target),
+        "cbr" => save_cbr(&cm, target),
+        other => Err(format!("unsupported_format:{other}")),
+    }?;
+    Ok(moves.len())
+}
+
+/// 导入结果：起始 FEN、引擎坐标主链着法、可选标题。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportResult {
+    fen: String,
+    moves: Vec<String>,
+    name: Option<String>,
+}
+
+impl From<ImportedGame> for ImportResult {
+    fn from(g: ImportedGame) -> Self {
+        Self {
+            fen: g.fen,
+            moves: g.moves,
+            name: g.name,
+        }
+    }
+}
+
+/// 从棋谱文件导入：PGN / TXQ / XQF / CBR。
+#[tauri::command]
+pub fn manual_import_file(path: String) -> Result<ImportResult, String> {
+    let game = read_import_file(Path::new(&path))?;
+    Ok(game.into())
+}
+
+/// 从粘贴文本导入：自动识别 FEN / FEN+着法 / 东萍片段 / 中文记谱 / PGN。
+#[tauri::command]
+pub fn manual_import_text(text: String) -> Result<ImportResult, String> {
+    let game = parse_import_text(&text)?;
+    Ok(game.into())
+}
+
 /// 为对局历史生成逐步中文记谱，供棋谱面板显示。
 #[tauri::command]
 pub fn manual_annotate(fen: String, moves: Vec<String>) -> Result<Vec<String>, String> {
@@ -105,6 +162,81 @@ pub fn manual_annotate(fen: String, moves: Vec<String>) -> Result<Vec<String>, S
         cur = child;
     }
     Ok(out)
+}
+
+/// 导出棋谱文本：`fen` 为起始局面 FEN，`moves` 为引擎坐标着法序列。
+///
+/// 返回三类可复制/可分享的文本：
+/// - `text`：按回合编号的中文记谱（红方奇数步、黑方偶数步）；
+/// - `fenMoves`：起始 FEN 后接空格分隔的引擎坐标着法；
+/// - `dongping`：东萍象棋网可识别的局面片段（FEN 与着法以 `#` 分隔）；
+/// - `currentFen`：走完当前序列后的局面 FEN（供「局面链接」使用）；
+/// - `frames`：逐步局面网格（含初始空步），供前端绘制图片/动图帧。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualExport {
+    text: String,
+    fen_moves: String,
+    dongping: String,
+    current_fen: String,
+    frames: Vec<Vec<String>>,
+}
+
+#[tauri::command]
+pub fn manual_export(fen: String, moves: Vec<String>) -> Result<ManualExport, String> {
+    let mut grid = fen_to_board(&fen).ok_or("bad_fen")?;
+    let mut cn: Vec<String> = Vec::with_capacity(moves.len());
+    let mut red_go = !matches!(fen.split_whitespace().nth(1), Some("b"));
+    let mut frames: Vec<Vec<String>> = Vec::with_capacity(moves.len() + 1);
+    frames.push(grid.iter().map(|row| row.iter().collect()).collect());
+    for mv in &moves {
+        let step = step_for_board(mv).ok_or("bad_move")?;
+        let name = translate(&grid, mv, false);
+        let (next, _) = try_move(&grid, step.start, step.end).map_err(|e| match e {
+            MoveError::Illegal => "illegal",
+            MoveError::SelfCheck => "self_check",
+        })?;
+        grid = next;
+        red_go = !red_go;
+        cn.push(name);
+        frames.push(grid.iter().map(|row| row.iter().collect()).collect());
+    }
+
+    // 中文记谱按回合换行：红方记步号，黑方与之同行。
+    let mut text = String::new();
+    let mut i = 0;
+    while i < cn.len() {
+        let round = i / 2 + 1;
+        text.push_str(&format!("{}. ", round));
+        text.push_str(&cn[i]);
+        if let Some(black) = cn.get(i + 1) {
+            text.push(' ');
+            text.push_str(black);
+        }
+        text.push('\n');
+        i += 2;
+    }
+
+    let fen_moves = if moves.is_empty() {
+        fen.clone()
+    } else {
+        format!("{} {}", fen, moves.join(" "))
+    };
+
+    // 东萍片段：起始 FEN + 逐步坐标着法，以 `#` 分隔（东萍老站格式）。
+    let dongping = if moves.is_empty() {
+        fen.clone()
+    } else {
+        format!("{}#{}", fen, moves.join("-"))
+    };
+
+    Ok(ManualExport {
+        text,
+        fen_moves,
+        dongping,
+        current_fen: board_to_fen(&grid, Some(red_go)),
+        frames,
+    })
 }
 
 #[cfg(test)]
@@ -208,4 +340,191 @@ mod tests {
             "illegal"
         );
     }
+}
+
+// —— 图片 / 动图导出：在 Rust 侧把逐步局面绘成 PNG / GIF ——
+
+const PIECE: f32 = 72.0;
+const PADDING: f32 = PIECE / 6.0;
+const POS: f32 = PADDING + PIECE / 2.0;
+const BOARD_W: f32 = 2.0 * PADDING + PIECE * 9.0;
+const BOARD_H: f32 = 2.0 * PADDING + PIECE * 10.0;
+
+const PIECE_FILES: &[(&str, &str)] = &[
+    ("r", "chariot"), ("n", "horse"), ("b", "elephant"), ("a", "advisor"),
+    ("k", "king"), ("c", "cannon"), ("p", "pawn"),
+    ("R", "chariot"), ("N", "horse"), ("B", "elephant"), ("A", "advisor"),
+    ("K", "king"), ("C", "cannon"), ("P", "pawn"),
+];
+
+fn piece_image_path(app: &AppHandle, side: &str, ty: &str) -> Option<PathBuf> {
+    let name = format!("{}_{}.png", side, ty);
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = app.path().resource_dir().ok() {
+        candidates.push(dir.join("images").join(&name));
+    }
+    let dev_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    candidates.push(dev_root.join("resources/images").join(&name));
+    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
+        candidates.push(dir.join("images").join(&name));
+    }
+    candidates.into_iter().find(|p| p.exists())
+}
+
+struct PieceSprite {
+    img: image::RgbaImage,
+}
+
+fn load_pieces(app: &AppHandle) -> Vec<Option<PieceSprite>> {
+    PIECE_FILES
+        .iter()
+        .map(|(ch, ty)| {
+            let side = if ch.chars().next().map(|c| c.is_ascii_uppercase()).unwrap_or(false) {
+                "red"
+            } else {
+                "black"
+            };
+            let path = piece_image_path(app, side, ty)?;
+            let img = image::open(&path).ok()?.into_rgba8();
+            Some(PieceSprite { img })
+        })
+        .collect()
+}
+
+fn fill_wood(canvas: &mut image::RgbaImage) {
+    let w = canvas.width() as f32;
+    let h = canvas.height() as f32;
+    // 基础暖色木纹底（简化版：三段渐变 + 外框），与前端默认棋盘同色系。
+    for y in 0..canvas.height() {
+        let t = y as f32 / h;
+        let (r, g, b) = if t < 0.45 {
+            (240u8, 213u8, 160u8)
+        } else {
+            (227u8, 189u8, 130u8)
+        };
+        for x in 0..canvas.width() {
+            canvas.put_pixel(x, y, image::Rgba([r, g, b, 255]));
+        }
+    }
+    let fw = 10u32;
+    let frame = image::Rgba([177, 127, 62, 255]);
+    for i in 0..fw {
+        for x in 0..w as u32 {
+            canvas.put_pixel(x, i, frame);
+            canvas.put_pixel(x, h as u32 - 1 - i, frame);
+        }
+        for y in 0..h as u32 {
+            canvas.put_pixel(i, y, frame);
+            canvas.put_pixel(w as u32 - 1 - i, y, frame);
+        }
+    }
+}
+
+fn draw_lines(canvas: &mut image::RgbaImage) {
+    let line = image::Rgba([111, 90, 64, 204]);
+    let put = |c: &mut image::RgbaImage, x: u32, y: u32| {
+        if x < c.width() && y < c.height() {
+            c.put_pixel(x, y, line);
+        }
+    };
+    // 外框
+    for i in 0..=8 {
+        let x = (POS + PIECE * i as f32).round() as u32;
+        for y in (POS.round() as u32)..=(POS + PIECE * 9.0).round() as u32 {
+            put(canvas, x, y);
+        }
+    }
+    for i in 0..=9 {
+        let y = (POS + PIECE * i as f32).round() as u32;
+        for x in (POS.round() as u32)..=(POS + PIECE * 8.0).round() as u32 {
+            put(canvas, x, y);
+        }
+    }
+}
+
+fn draw_frame(
+    rows: &[String],
+    sprites: &[Option<PieceSprite>],
+    scale: u32,
+) -> image::RgbaImage {
+    let w = (BOARD_W * scale as f32).round() as u32;
+    let h = (BOARD_H * scale as f32).round() as u32;
+    let mut canvas = image::RgbaImage::new(w, h);
+    fill_wood(&mut canvas);
+    draw_lines(&mut canvas);
+
+    let size = (PIECE * 1.25 * scale as f32).round() as u32;
+    for row in 0..10 {
+        let line = rows.get(row).map(|s| s.as_str()).unwrap_or("");
+        for col in 0..9 {
+            let ch = line.chars().nth(col).unwrap_or(' ');
+            let Some(idx) = PIECE_FILES.iter().position(|(c, _)| c.chars().next() == Some(ch)) else {
+                continue;
+            };
+            let Some(sprite) = &sprites[idx] else { continue };
+            let cx = (POS + PIECE * col as f32) * scale as f32;
+            let cy = (POS + PIECE * row as f32) * scale as f32;
+            let resized = image::imageops::resize(
+                &sprite.img,
+                size,
+                size,
+                image::imageops::FilterType::Lanczos3,
+            );
+            let dx = (cx - size as f32 / 2.0).round() as u32;
+            let dy = (cy - size as f32 / 2.0).round() as u32;
+            image::imageops::overlay(&mut canvas, &resized, dx.min(w.saturating_sub(size)) as i64, dy.min(h.saturating_sub(size)) as i64);
+        }
+    }
+    canvas
+}
+
+/// 导出当前局面为 PNG，返回写入后的绝对路径。
+#[tauri::command]
+pub fn export_png(
+    app: AppHandle,
+    rows: Vec<String>,
+    path: String,
+    scale: Option<u32>,
+) -> Result<String, String> {
+    let scale = scale.unwrap_or(2).clamp(1, 4);
+    let sprites = load_pieces(&app);
+    let frame = draw_frame(&rows, &sprites, scale);
+    let out = Path::new(&path);
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    frame.save(out).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// 导出逐步对局为 GIF 动图，返回写入后的绝对路径。
+#[tauri::command]
+pub fn export_gif(
+    app: AppHandle,
+    frames: Vec<Vec<String>>,
+    path: String,
+    delay_ms: Option<u32>,
+    scale: Option<u32>,
+) -> Result<String, String> {
+    let scale = scale.unwrap_or(2).clamp(1, 4);
+    let delay = delay_ms.unwrap_or(600).clamp(80, 5000);
+    if frames.is_empty() {
+        return Err("没有可导出的着法".into());
+    }
+    let sprites = load_pieces(&app);
+    let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+    let mut encoder = image::codecs::gif::GifEncoder::new_with_speed(file, 20);
+    encoder.set_repeat(image::codecs::gif::Repeat::Infinite).map_err(|e| e.to_string())?;
+    for rows in &frames {
+        let frame = draw_frame(rows, &sprites, scale);
+        encoder
+            .encode_frame(image::Frame::from_parts(
+                frame,
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(delay, 1000),
+            ))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(path)
 }

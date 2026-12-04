@@ -4,9 +4,11 @@ import BookPanel from "./components/BookPanel.vue";
 import ChessBoardCanvas from "./components/ChessBoardCanvas.vue";
 import EnginePanel from "./components/EnginePanel.vue";
 import EvalBar from "./components/EvalBar.vue";
+import ImportDialog from "./components/ImportDialog.vue";
 import ManualPanel from "./components/ManualPanel.vue";
 import NavBar from "./components/NavBar.vue";
 import ScoreChart from "./components/ScoreChart.vue";
+import SaveShareDialog from "./components/SaveShareDialog.vue";
 import SettingsPage from "./components/SettingsPage.vue";
 import ToolBar from "./components/ToolBar.vue";
 import UpdateDialog from "./components/UpdateDialog.vue";
@@ -28,6 +30,34 @@ const updates = useUpdateStore();
 
 /** 设置页占满整个窗口，打开时棋局保持原状 */
 const settingsOpen = ref(false);
+/** 保存 / 分享弹窗 */
+const saveOpen = ref(false);
+/** 保存按钮的屏幕位置，弹窗锚定在其下方 */
+const saveAnchor = ref<DOMRect | undefined>(undefined);
+/** 导入棋谱弹窗 */
+const importOpen = ref(false);
+/** 导入按钮的屏幕位置，弹窗锚定在其下方 */
+const importAnchor = ref<DOMRect | undefined>(undefined);
+
+function openSavePanel(anchor?: DOMRect) {
+  saveAnchor.value = anchor;
+  saveOpen.value = true;
+}
+
+function closeSavePanel() {
+  saveOpen.value = false;
+  saveAnchor.value = undefined;
+}
+
+function openImport(anchor?: DOMRect) {
+  importAnchor.value = anchor;
+  importOpen.value = true;
+}
+
+function closeImport() {
+  importOpen.value = false;
+  importAnchor.value = undefined;
+}
 /** 打开设置页时落在哪个分组：工具栏进来默认棋盘，面板浮层进来直接引擎 */
 const settingsTab = ref<"board" | "engine" | "link" | "about">("board");
 
@@ -277,8 +307,11 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="game-shell">
-    <ToolBar @open-settings="openSettings('board')" />
-    <div
+    <ToolBar
+      @open-settings="openSettings('board')"
+      @open-save="openSavePanel"
+      @open-import="openImport"
+    />    <div
       class="game-body"
       :class="{ 'side-auto': sideAuto }"
       :style="{ '--side-w': `${sideWidth}px` }"
@@ -336,6 +369,8 @@ onBeforeUnmount(() => {
       </aside>
     </div>
     <UpdateDialog v-if="updates.open" @close="updates.close()" />
+    <SaveShareDialog v-if="saveOpen" :anchor="saveAnchor" @close="closeSavePanel" />
+    <ImportDialog v-if="importOpen" :anchor="importAnchor" @close="closeImport" />
     <SettingsPage v-if="settingsOpen" :initial-tab="settingsTab" @close="settingsOpen = false" />
   </main>
 </template>

@@ -143,6 +143,23 @@ export const useManualStore = defineStore("manual", {
         this.saving = false;
       }
     },
+    /** 由保存/分享弹窗直接落盘：路径为空时先弹系统保存框。 */
+    async saveToDialog(defaultName: string): Promise<boolean> {
+      const game = useGameStore();
+      if (this.open || game.replayMode) return false;
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const path =
+        game.savedPath ||
+        (await save({
+          title: "保存棋谱",
+          defaultPath: defaultName,
+          filters: [{ name: "PGN 棋谱", extensions: ["pgn"] }]
+        }));
+      if (typeof path !== "string" || !path) return false;
+      const target = /\.pgn$/i.test(path) ? path : `${path}.pgn`;
+      await this.saveTo(target);
+      return !this.error;
+    },
     close() {
       const live = this.live;
       this.live = null;

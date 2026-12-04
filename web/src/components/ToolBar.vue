@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { inTauri, ipc } from "../services/ipc";
+import { inTauri } from "../services/ipc";
 import { isSoundEnabled, setSoundEnabled } from "../services/sound";
 import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
@@ -13,22 +12,32 @@ import { useThemeStore } from "../stores/theme";
 /** 源码仓库地址，顶部栏 GitHub 按钮打开这里 */
 const GITHUB_URL = "https://github.com/zuorn/xiangqi";
 
-const emit = defineEmits<{ (e: "open-settings"): void }>();
+const emit = defineEmits<{
+  (e: "open-settings"): void;
+  (e: "open-save", anchor?: DOMRect): void;
+  (e: "open-import", anchor?: DOMRect): void;
+}>();
 
 const game = useGameStore();
 const engine = useEngineStore();
 const link = useLinkStore();
 const manual = useManualStore();
 const theme = useThemeStore();
-const recognizing = ref(false);
-const saveMenuOpen = ref(false);
 const soundOn = ref(isSoundEnabled());
 const toolbarRef = ref<HTMLElement | null>(null);
+const saveBtnRef = ref<HTMLButtonElement | null>(null);
+const importBtnRef = ref<HTMLButtonElement | null>(null);
 const compact = ref(false);
 let toolbarObserver: ResizeObserver | null = null;
 
-function closeSaveMenu() {
-  saveMenuOpen.value = false;
+function openSavePanel() {
+  const rect = saveBtnRef.value?.getBoundingClientRect();
+  emit("open-save", rect ?? undefined);
+}
+
+function openImportPanel() {
+  const rect = importBtnRef.value?.getBoundingClientRect();
+  emit("open-import", rect ?? undefined);
 }
 
 // 以「完整文字」状态逐个测量按钮实际宽度：放不下则切换到纯图标模式
@@ -38,9 +47,7 @@ function measureToolbar() {
   el.classList.add("measuring");
   const style = getComputedStyle(el);
   const gap = Number.parseFloat(style.columnGap) || 0;
-  const items = Array.from(el.children).filter(
-    (child) => !child.classList.contains("tool-save-menu")
-  ) as HTMLElement[];
+  const items = Array.from(el.children) as HTMLElement[];
   const needed = items.reduce(
     (sum, child) => sum + child.getBoundingClientRect().width,
     0
@@ -58,7 +65,6 @@ function scheduleMeasure() {
 }
 
 onMounted(() => {
-  window.addEventListener("click", closeSaveMenu);
   window.addEventListener("resize", scheduleMeasure);
   if (toolbarRef.value) {
     toolbarObserver = new ResizeObserver(scheduleMeasure);
@@ -67,7 +73,6 @@ onMounted(() => {
   scheduleMeasure();
 });
 onBeforeUnmount(() => {
-  window.removeEventListener("click", closeSaveMenu);
   window.removeEventListener("resize", scheduleMeasure);
   toolbarObserver?.disconnect();
 });
@@ -125,70 +130,6 @@ async function restart() {
   await game.restart();
 }
 
-async function importPgn() {
-  try {
-    const path = await open({
-      multiple: false,
-      directory: false,
-      title: "打开棋谱",
-      filters: [{ name: "PGN 棋谱", extensions: ["pgn"] }]
-    });
-    if (typeof path === "string" && path) {
-      await stopLink();
-      await manual.openFile(path);
-    }
-  } catch (e) {
-    manual.error = String(e);
-  }
-}
-
-async function importBoardImage() {
-  try {
-    const path = await open({
-      multiple: false,
-      directory: false,
-      title: "图片识局",
-      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "bmp"] }]
-    });
-    if (typeof path !== "string" || !path) return;
-    await stopLink();
-    recognizing.value = true;
-    const result = await ipc.recognizeImage(path);
-    if (!result.valid) {
-      const ok = await confirm(
-        "检测到局面不合法，可能会导致引擎退出或者崩溃，是否继续？",
-        { title: "提示", kind: "warning" }
-      );
-      if (!ok) return;
-    }
-    manual.close();
-    await game.load(result.fen);
-  } catch (e) {
-    await message(String(e), { title: "图片识局失败", kind: "error" });
-  } finally {
-    recognizing.value = false;
-  }
-}
-
-async function saveGame(asNew: boolean) {
-  try {
-    const path =
-      !asNew && game.savedPath
-        ? game.savedPath
-        : await save({
-            title: "保存棋谱",
-            defaultPath: "对局.pgn",
-            filters: [{ name: "PGN 棋谱", extensions: ["pgn"] }]
-          });
-    if (typeof path === "string" && path) {
-      const target = /\.pgn$/i.test(path) ? path : `${path}.pgn`;
-      await manual.saveTo(target);
-    }
-  } catch (e) {
-    manual.error = String(e);
-  }
-}
-
 async function toggleAnalyze() {
   if (engine.analyzing) {
     await engine.stop();
@@ -228,11 +169,11 @@ async function playNow() {
     </button>
 
     <button
+      ref="importBtnRef"
       class="tool-btn-outer"
       type="button"
       title="导入棋谱"
-      :disabled="manual.loading"
-      @click="importPgn"
+      @click="openImportPanel"
     >
       <svg class="tool-btn-icon tool-btn-icon--import" viewBox="0 0 24 24" aria-hidden="true">
         <rect x="5" y="4" width="14" height="16" rx="1.5" />
@@ -240,16 +181,17 @@ async function playNow() {
         <rect x="8" y="4" width="8" height="3.5" rx="0.6" />
         <path d="M8.5 12h7M8.5 16h7" />
       </svg>
-      <span class="tool-btn-label">{{ manual.loading ? "打开中" : "导入" }}</span>
+      <span class="tool-btn-label">导入</span>
     </button>
 
     <div class="tool-save-group" @click.stop>
       <button
+        ref="saveBtnRef"
         class="tool-btn-outer"
         type="button"
-        title="保存棋谱"
+        title="保存 / 分享"
         :disabled="!canSave"
-        @click="saveGame(false)"
+        @click="openSavePanel"
       >
         <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M5 3h11l3 3v15H5z" />
@@ -258,25 +200,6 @@ async function playNow() {
         </svg>
         <span class="tool-btn-label">保存</span>
       </button>
-      <button
-        class="tool-save-more"
-        type="button"
-        title="保存选项"
-        :disabled="!canSave"
-        @click="saveMenuOpen = !saveMenuOpen"
-      >
-        <svg class="tool-btn-chevron" viewBox="0 0 12 12" aria-hidden="true">
-          <path d="m2 4 4 4 4-4" />
-        </svg>
-      </button>
-      <div v-if="saveMenuOpen" class="tool-save-menu">
-        <button type="button" @click.stop="saveGame(false); closeSaveMenu()">
-          保存棋谱
-        </button>
-        <button type="button" @click.stop="saveGame(true); closeSaveMenu()">
-          另存为…
-        </button>
-      </div>
     </div>
 
     <span class="tool-btn-divider" aria-hidden="true">|</span>
@@ -359,21 +282,6 @@ async function playNow() {
     <button
       class="tool-btn-outer"
       type="button"
-      title="图片识局"
-      :disabled="recognizing || manual.loading"
-      @click="importBoardImage"
-    >
-      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="16" rx="2" />
-        <circle cx="9" cy="9.5" r="1.6" />
-        <path d="M4 17l5-5 3.5 3.5L16 11l4 4" />
-      </svg>
-      <span class="tool-btn-label">{{ recognizing ? "识别中" : "识局" }}</span>
-    </button>
-
-    <button
-      class="tool-btn-outer"
-      type="button"
       title="翻转棋盘"
       :class="{ active: game.flipped }"
       :disabled="!game.ready"
@@ -406,7 +314,7 @@ async function playNow() {
       class="tool-btn-outer"
       type="button"
       :class="{ active: link.running }"
-      :disabled="!game.ready || manual.open || recognizing"
+      :disabled="!game.ready || manual.open"
       :title="link.running ? '停止连线' : '连线目标窗口'"
       @click="link.toggle()"
     >
@@ -697,70 +605,6 @@ async function playNow() {
   align-items: center;
 }
 
-.tool-save-more {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 36px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--fg-dim);
-  cursor: pointer;
-}
-
-.tool-save-more:hover:not(:disabled) {
-  color: var(--fg);
-}
-
-.tool-save-more:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.tool-btn-chevron {
-  width: 11px;
-  height: 11px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.tool-save-menu {
-  position: absolute;
-  top: 38px;
-  right: 0;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  min-width: 112px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-panel);
-  box-shadow: 0 6px 18px var(--shadow-color);
-}
-
-.tool-save-menu button {
-  height: 30px;
-  padding: 0 10px;
-  border: none;
-  border-radius: 4px;
-  background: none;
-  color: var(--fg);
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.tool-save-menu button:hover {
-  background: var(--bg-elevated);
-}
-
 /* 纯图标小按钮（主题 / 音效 / GitHub），避免占满一整格宽度 */
 .tool-icon-btn {
   width: 30px;
@@ -785,10 +629,6 @@ async function playNow() {
   width: 10px;
 }
 
-.tool-buttons-container.compact .tool-save-more {
-  width: 14px;
-}
-
 /* 测量时临时按完整文字布局，判断是否需要切换紧凑模式 */
 .tool-buttons-container.measuring .tool-btn-outer {
   width: auto !important;
@@ -803,9 +643,5 @@ async function playNow() {
 
 .tool-buttons-container.measuring .tool-btn-divider {
   width: 14px !important;
-}
-
-.tool-buttons-container.measuring .tool-save-more {
-  width: 16px !important;
 }
 </style>

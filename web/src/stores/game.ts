@@ -183,6 +183,24 @@ export const useGameStore = defineStore("game", {
         this.message = this.redGo ? "红方走棋" : "黑方走棋";
       }
     },
+    /** 导入棋谱：以给定起始 FEN 与着法序列载入对局（覆盖当前局面）。 */
+    async importGame(fen: string, moves: string[]) {
+      this.error = "";
+      await this.stopAutoPlay();
+      const engine = useEngineStore();
+      await engine.stop(false);
+      this.engineRed = false;
+      this.engineBlack = false;
+      this.oneShotSide = null;
+      this.replayMode = false;
+      this.savedPath = null;
+      this.savedMoves = 0;
+      await this.load(fen);
+      if (this.error) return;
+      if (moves.length > 0) {
+        await this.loadReplay(fen, moves);
+      }
+    },
     snapshotSession(): SessionSnapshot {
       return {
         fen: this.fen,

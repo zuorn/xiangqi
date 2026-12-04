@@ -20,12 +20,38 @@ export interface ManualView {
   nodes: ManualNode[];
 }
 
+export interface ManualExport {
+  text: string;
+  fenMoves: string;
+  dongping: string;
+  currentFen: string;
+  frames: string[][];
+}
+
+export interface ImportResult {
+  fen: string;
+  moves: string[];
+  name: string | null;
+}
+
 export const manualIpc = {
   open: (path: string) => invoke<ManualView>("manual_open", { path }),
   position: (fen: string, moves: string[]) =>
     invoke<GameState>("manual_position", { fen, moves }),
   save: (fen: string, moves: string[], path: string) =>
     invoke<number>("manual_save", { fen, moves, path }),
+  saveAs: (fen: string, moves: string[], path: string) =>
+    invoke<number>("manual_save_as", { fen, moves, path }),
+  importFile: (path: string) =>
+    invoke<ImportResult>("manual_import_file", { path }),
+  importText: (text: string) =>
+    invoke<ImportResult>("manual_import_text", { text }),
   annotate: (fen: string, moves: string[]) =>
-    invoke<string[]>("manual_annotate", { fen, moves })
+    invoke<string[]>("manual_annotate", { fen, moves }),
+  export: (fen: string, moves: string[]) =>
+    invoke<ManualExport>("manual_export", { fen, moves }),
+  exportPng: (rows: string[], path: string, scale?: number) =>
+    invoke<string>("export_png", { rows, path, scale }),
+  exportGif: (frames: string[][], path: string, delayMs?: number, scale?: number) =>
+    invoke<string>("export_gif", { frames, path, delayMs, scale })
 };
