@@ -88,6 +88,8 @@ async function cleanOldSkins(kind: SkinKind, keep: string) {
  */
 export async function resolveSkinUrl(stored: string): Promise<string> {
   if (!stored) return "";
+  // 内置棋盘主题不是图片，交给 services/boardTheme 处理。
+  if (stored.startsWith("builtin:")) return "";
   if (stored.startsWith("data:") || stored.startsWith("http") || stored.startsWith("asset:")) {
     return stored;
   }

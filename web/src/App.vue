@@ -340,6 +340,7 @@ onBeforeUnmount(() => {
               :tips="boardTips"
               :animate="prefs.board.animate"
               :board-skin="prefs.skin.board"
+              :piece-skin="prefs.skin.piece"
               @cellClick="game.clickCell"
               @contextMenu="openContextMenu"            />
             <NavBar />

@@ -2,35 +2,34 @@
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { resolveResource } from "@tauri-apps/api/path";
+import {
+  BOARD,
+  boardStyleOf,
+  paintBoard,
+  resolveBoardImage,
+  type BoardStyle
+} from "../services/boardTheme";
+import { drawPieceDisc, pieceStyleOf, resolvePieceImage } from "../services/pieceTheme";
 
 /**
  * 设置页「棋盘与棋子」顶部的迷你棋盘预览：
  * 只取棋盘中部横向条带（上排黑卒/马、河界品牌名、下排红兵/炮），
- * 不复刻整盘；底纹、格线与主棋盘保持同一套风格。
+ * 不复刻整盘；底纹、格线与主棋盘共用 services/boardTheme 的绘制口径。
  */
 const props = defineProps({
   boardSkin: { type: String, default: "" },
+  pieceSkin: { type: String, default: "" },
   showPieces: { type: Boolean, default: true },
   /** cover=填满容器居中裁切（左侧大预览）；contain=整张条带完整放入（右侧小预览） */
   fit: { type: String, default: "cover" }
 });
 
-const PIECE = 72;
-const PADDING = PIECE / 6;
-const POS = PADDING + PIECE / 2;
-const W = 2 * PADDING + PIECE * 9;
-const H = 2 * PADDING + PIECE * 10;
+const { PIECE, POS, W, H } = BOARD;
 
 // 预览裁剪窗口：只显示中部这段（覆盖黑卒行、河界、红兵行）。
 const CROP_TOP = PIECE * 2.2;
 const CROP_BOTTOM = PIECE * 7.8;
 const CROP_H = CROP_BOTTOM - CROP_TOP;
-
-const FACE_FONT = '"KaiTi", "STKaiti", "楷体", "Kaiti SC", "SimSun", "宋体", "Microsoft YaHei", serif';
-const RED = "#a3261c";
-const BLACK = "#17343a";
-const LINE_COLOR = "#6f5a40";
-const RIVER_COLOR = "#6b5537";
 
 const PIECE_TYPES: Record<string, string> = {
   r: "chariot", n: "horse", b: "elephant", a: "advisor", k: "king", c: "cannon", p: "pawn"
@@ -47,7 +46,6 @@ const PREVIEW_PIECES: Array<[string, number, number]> = [
 ];
 
 const pieceImgs = new Map<string, HTMLImageElement>();
-const imgReady = new Map<string, Promise<void>>();
 
 function pieceKey(ch: string): string {
   const type = PIECE_TYPES[ch.toLowerCase()];
@@ -56,130 +54,62 @@ function pieceKey(ch: string): string {
   return `${side}_${type}`;
 }
 
-function loadImage(key: string): Promise<void> {
-  if (imgReady.has(key)) return imgReady.get(key)!;
+async function loadImage(key: string) {
   const img = new Image();
-  const p = new Promise<void>((resolve) => {
-    img.onload = () => resolve();
-    img.onerror = () => resolve();
-  });
   const loadFrom = (src: string) =>
     new Promise<void>((res, rej) => {
       img.onload = () => res();
       img.onerror = () => rej(new Error(src));
       img.src = src;
     });
-  const task = (async () => {
+  try {
+    const path = await resolveResource(`images/${key}.png`);
+    await loadFrom(convertFileSrc(path));
+    pieceImgs.set(key, img);
+  } catch {
+    // 浏览器调试环境：新建图片对象回退到静态资源路径，避免复用已触发 onerror 的 img。
+    const fallback = new Image();
     try {
-      const path = await resolveResource(`images/${key}.png`);
-      await loadFrom(convertFileSrc(path));
-      pieceImgs.set(key, img);
-    } catch {
-      // 浏览器调试环境：新建图片对象回退到静态资源路径，避免复用已触发 onerror 的 img。
-      const fallback = new Image();
       await new Promise<void>((res, rej) => {
         fallback.onload = () => res();
         fallback.onerror = () => rej(new Error("/images/" + key + ".png"));
         fallback.src = `/images/${key}.png`;
       });
       pieceImgs.set(key, fallback);
+    } catch {
+      /* 资源缺失时保持程序化绘制 */
     }
-  })();
-  imgReady.set(key, task);
-  return p;
+  }
 }
 
 // —— 底纹 ——
 let bgCanvas: HTMLCanvasElement | null = null;
 let bgStamp = "";
-let skinImg: HTMLImageElement | null = null;
-let skinSrc = "";
-
-function loadSkin(src: string) {
-  if (!src) {
-    skinImg = null;
-    skinSrc = "";
-    invalidate();
-    return;
-  }
-  const img = new Image();
-  img.onload = () => {
-    skinImg = img;
-    skinSrc = src;
-    invalidate();
-  };
-  img.onerror = () => {
-    skinImg = null;
-    skinSrc = "";
-    invalidate();
-  };
-  img.src = src;
-}
+let boardStyle: BoardStyle = boardStyleOf("");
+let boardCustomImg: HTMLImageElement | null = null;
 
 function invalidate() {
   bgStamp = "";
   draw();
 }
 
-function drawWood(c: CanvasRenderingContext2D) {
-  const base = c.createLinearGradient(0, 0, W, H);
-  base.addColorStop(0, "#f7e2b4");
-  base.addColorStop(0.45, "#f0d5a0");
-  base.addColorStop(1, "#e3bd82");
-  c.fillStyle = base;
-  c.fillRect(0, 0, W, H);
-
-  const glow = c.createRadialGradient(W * 0.42, H * 0.35, 8, W * 0.42, H * 0.35, H * 0.8);
-  glow.addColorStop(0, "rgba(255,250,235,0.38)");
-  glow.addColorStop(1, "rgba(255,250,235,0)");
-  c.fillStyle = glow;
-  c.fillRect(0, 0, W, H);
-}
-
-function drawBoardLines(c: CanvasRenderingContext2D) {
-  c.save();
-  c.strokeStyle = LINE_COLOR;
-  c.globalAlpha = 0.8;
-  c.lineWidth = PIECE / 80;
-  c.strokeRect(POS, POS, PIECE * 8, PIECE * 9);
-
-  for (let i = 1; i < 9; i++) {
-    c.beginPath();
-    c.moveTo(POS, POS + PIECE * i);
-    c.lineTo(POS + PIECE * 8, POS + PIECE * i);
-    c.stroke();
-  }
-  for (let i = 1; i < 8; i++) {
-    c.beginPath();
-    c.moveTo(POS + PIECE * i, POS);
-    c.lineTo(POS + PIECE * i, POS + PIECE * 4);
-    c.stroke();
-    c.beginPath();
-    c.moveTo(POS + PIECE * i, POS + PIECE * 5);
-    c.lineTo(POS + PIECE * i, POS + PIECE * 9);
-    c.stroke();
-  }
-  c.restore();
-}
-
-function drawBrandText(c: CanvasRenderingContext2D) {
-  const size = PIECE * 0.58;
-  c.save();
-  c.font = `bold ${size}px ${FACE_FONT}`;
-  c.fillStyle = RIVER_COLOR;
-  c.globalAlpha = 0.95;
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  const cy = POS + 4.5 * PIECE - CROP_TOP;
-  c.fillText("RCHESS", W / 2, cy);
-  c.restore();
+async function applyBoardSkin(stored: string) {
+  boardStyle = boardStyleOf(stored);
+  boardCustomImg = null;
+  invalidate();
+  if (!boardStyle.customSrc) return;
+  const img = await resolveBoardImage(stored);
+  // 加载期间可能已切到别的棋盘，丢弃过期结果。
+  if ((props.boardSkin ?? "").trim() !== (stored ?? "").trim()) return;
+  boardCustomImg = img;
+  invalidate();
 }
 
 function ensureBackground(): HTMLCanvasElement | null {
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   const w = Math.round(W * dpr);
   const h = Math.round(H * dpr);
-  const stamp = `${w}x${h}|${skinSrc}`;
+  const stamp = `${w}x${h}|${props.boardSkin ?? ""}`;
   if (!bgCanvas) bgCanvas = document.createElement("canvas");
   if (bgCanvas.width !== w) bgCanvas.width = w;
   if (bgCanvas.height !== h) bgCanvas.height = h;
@@ -188,76 +118,49 @@ function ensureBackground(): HTMLCanvasElement | null {
   if (!b) return null;
   b.setTransform(dpr, 0, 0, dpr, 0, 0);
   b.clearRect(0, 0, W, H);
-  if (skinImg) {
-    const iw = skinImg.naturalWidth;
-    const ih = skinImg.naturalHeight;
-    if (iw > 0 && ih > 0) {
-      const scale = Math.max(W / iw, H / ih);
-      const dw = iw * scale;
-      const dh = ih * scale;
-      b.drawImage(skinImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
-    }
-  } else {
-    drawWood(b);
-  }
-  drawBoardLines(b);
+  // 条带预览的河界位置显示产品名。
+  paintBoard(b, {
+    themeId: boardStyle.themeId,
+    customImg: boardCustomImg,
+    riverText: "RCHESS"
+  });
   bgStamp = stamp;
   return bgCanvas;
 }
 
+// —— 棋子皮肤 ——
+let pieceStyle = pieceStyleOf("");
+let pieceCustomImg: HTMLImageElement | null = null;
+
+async function applyPieceSkin(stored: string) {
+  pieceStyle = pieceStyleOf(stored);
+  pieceCustomImg = null;
+  draw();
+  if (!pieceStyle.customSrc) return;
+  const img = await resolvePieceImage(stored);
+  // 加载期间若已切到别的棋子，丢弃过期结果。
+  if ((props.pieceSkin ?? "").trim() !== (stored ?? "").trim()) return;
+  pieceCustomImg = img;
+  draw();
+}
+
 // —— 棋子 ——
 function drawPiece(c: CanvasRenderingContext2D, x: number, y: number, ch: string) {
-  const key = pieceKey(ch);
-  const img = pieceImgs.get(key);
-  const box = PIECE * 1.06;
-  if (img) {
-    c.drawImage(img, x - box / 2, y - box / 2, box, box);
-    return;
-  }
-  const word = WORDS[ch];
-  const isRed = ch >= "A" && ch <= "Z";
-  const r = PIECE * 0.455;
-  c.save();
-  c.translate(x, y + PIECE * 0.05);
-  c.scale(1, 0.92);
-  const shadow = c.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 1.18);
-  shadow.addColorStop(0, "rgba(60,35,15,0.36)");
-  shadow.addColorStop(0.7, "rgba(60,35,15,0.2)");
-  shadow.addColorStop(1, "rgba(60,35,15,0)");
-  c.fillStyle = shadow;
-  c.beginPath();
-  c.arc(0, 0, r * 1.18, 0, Math.PI * 2);
-  c.fill();
-  c.restore();
-
-  const rim = c.createLinearGradient(x - r, y - r, x + r, y + r);
-  rim.addColorStop(0, "#ffe9b8");
-  rim.addColorStop(0.5, "#f2c97c");
-  rim.addColorStop(1, "#c88f3e");
-  c.fillStyle = rim;
-  c.beginPath();
-  c.arc(x, y, r, 0, Math.PI * 2);
-  c.fill();
-  c.strokeStyle = "rgba(146,99,44,0.45)";
-  c.lineWidth = 1;
-  c.beginPath();
-  c.arc(x, y, r * 0.87, 0, Math.PI * 2);
-  c.stroke();
-
-  const fs = r * 1.18;
-  c.save();
-  c.font = `bold ${fs}px ${FACE_FONT}`;
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  c.fillStyle = isRed ? RED : BLACK;
-  c.fillText(word, x, y + fs * 0.03);
-  c.restore();
+  drawPieceDisc(c, {
+    themeId: pieceStyle.themeId,
+    customImg: pieceCustomImg,
+    assetImg: pieceImgs.get(pieceKey(ch)) ?? null,
+    isRed: ch >= "A" && ch <= "Z",
+    word: WORDS[ch],
+    x,
+    y,
+    size: PIECE
+  });
 }
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 let ctx: CanvasRenderingContext2D | null = null;
 let ro: ResizeObserver | null = null;
-let viewScale = 1;
 
 function draw() {
   if (!ctx) return;
@@ -281,13 +184,16 @@ function draw() {
   // 先在完整坐标系里铺底，再裁出中部条带。
   const bg = ensureBackground();
   if (bg) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bg, 0, CROP_TOP, W, CROP_H, 0, 0, W, CROP_H);
   } else {
-    drawWood(ctx);
-    drawBoardLines(ctx);
+    paintBoard(ctx, {
+      themeId: boardStyle.themeId,
+      customImg: boardCustomImg,
+      riverText: "RCHESS"
+    });
   }
-  // 品牌名在条带坐标系内单独绘制，避免被裁剪/缩放挤出可见区域。
-  drawBrandText(ctx);
 
   if (props.showPieces) {
     for (const [ch, col, row] of PREVIEW_PIECES) {
@@ -309,26 +215,10 @@ function fit() {
   // 画布填满容器，按等比缩放并居中；cover 超出部分裁掉，contain 完整放入。
   el.style.width = `${availW}px`;
   el.style.height = `${availH}px`;
-  viewScale =
-    props.fit === "contain"
-      ? Math.min(availW / W, availH / CROP_H)
-      : Math.max(availW / W, availH / CROP_H);
   const dpr = window.devicePixelRatio || 1;
   el.width = Math.round(availW * dpr);
   el.height = Math.round(availH * dpr);
   draw();
-}
-
-async function resolveSkin(src: string): Promise<string> {
-  if (!src) return "";
-  if (src.startsWith("data:") || src.startsWith("http") || src.startsWith("asset:")) return src;
-  try {
-    const { exists } = await import("@tauri-apps/plugin-fs");
-    if (await exists(src)) return convertFileSrc(src);
-  } catch {
-    /* 非 Tauri 环境 */
-  }
-  return "";
 }
 
 onMounted(async () => {
@@ -342,7 +232,8 @@ onMounted(async () => {
   const keys = [...new Set(Object.values(PIECE_TYPES).flatMap((type) => [`red_${type}`, `black_${type}`]))];
   await Promise.all(keys.map((k) => loadImage(k)));
   draw();
-  void resolveSkin(props.boardSkin ?? "").then((url) => loadSkin(url));
+  void applyBoardSkin(props.boardSkin ?? "");
+  void applyPieceSkin(props.pieceSkin ?? "");
 });
 
 onBeforeUnmount(() => {
@@ -352,7 +243,12 @@ onBeforeUnmount(() => {
 
 watch(
   () => props.boardSkin,
-  (cur) => void resolveSkin(cur ?? "").then((url) => loadSkin(url))
+  (cur) => void applyBoardSkin(cur ?? "")
+);
+
+watch(
+  () => props.pieceSkin,
+  (cur) => void applyPieceSkin(cur ?? "")
 );
 </script>
 

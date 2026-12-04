@@ -3,6 +3,19 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { resolveResource } from "@tauri-apps/api/path";
 import { clearBoardBusy, noteBoardBusy } from "../services/boardAnimation";
+import {
+  BOARD,
+  boardStyleOf,
+  paintBoard,
+  resolveBoardImage,
+  type BoardStyle
+} from "../services/boardTheme";
+import {
+  drawPieceDisc,
+  pieceStyleOf,
+  resolvePieceImage,
+  type PieceStyle
+} from "../services/pieceTheme";
 import type { CellPoint, StepPair } from "../stores/game";
 
 const props = defineProps<{
@@ -15,6 +28,8 @@ const props = defineProps<{
   animate?: boolean;
   /** 自定义棋盘皮肤底图（绝对路径 / data URL）；空串用程序化木纹棋盘 */
   boardSkin?: string;
+  /** 棋子皮肤：空串=默认贴图，"builtin:<id>"=内置材质，其余=自定义材质图 */
+  pieceSkin?: string;
 }>();
 
 const emit = defineEmits<{
@@ -22,18 +37,11 @@ const emit = defineEmits<{
   (e: "contextMenu", x: number, y: number): void;
 }>();
 
-const PIECE = 72;const PADDING = PIECE / 6;
-const POS = PADDING + PIECE / 2;
-const W = 2 * PADDING + PIECE * 9;
-const H = 2 * PADDING + PIECE * 10;
+const { PIECE, PADDING, POS, W, H } = BOARD;
 
 // Piece character colors (Tiantian Xiangqi style)
-const RED = "#a3261c";
-const BLACK = "#17343a";
 const TIP_FIRST = "#8e44ad";
 const TIP_OTHER = "#27ae60";
-const LINE_COLOR = "#6f5a40";
-const RIVER_COLOR = "#806a4d";
 
 // Traditional glyphs, as in the reference style.
 const WORDS: Record<string, string> = {
@@ -48,7 +56,6 @@ const PIECE_TYPES: Record<string, string> = {
   r: "chariot", n: "horse", b: "elephant", a: "advisor", k: "king", c: "cannon", p: "pawn"
 };
 const PIECE_NAMES = Object.values(PIECE_TYPES);
-const PIECE_BOX = 1.25;
 const pieceImgs = new Map<string, HTMLImageElement>();
 
 function pieceKey(ch: string): string {
@@ -337,147 +344,6 @@ function fit() {
   }
 }
 
-// 木质棋盘底色：暖色渐变 + 细木纹 + 外框。
-function drawWood(c: CanvasRenderingContext2D) {
-  const base = c.createLinearGradient(0, 0, W, H);
-  base.addColorStop(0, "#f7e2b4");
-  base.addColorStop(0.45, "#f0d5a0");
-  base.addColorStop(1, "#e3bd82");
-  c.fillStyle = base;
-  c.fillRect(0, 0, W, H);
-
-  const glow = c.createRadialGradient(W * 0.42, H * 0.35, 8, W * 0.42, H * 0.35, H * 0.8);
-  glow.addColorStop(0, "rgba(255,250,235,0.38)");
-  glow.addColorStop(1, "rgba(255,250,235,0)");
-  c.fillStyle = glow;
-  c.fillRect(0, 0, W, H);
-
-  let seed = 987654321;
-  const rnd = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  c.save();
-  c.lineCap = "round";
-  for (let i = 0; i < 110; i++) {
-    const y0 = rnd() * H;
-    const amp = 1.5 + rnd() * 5;
-    const f1 = 0.004 + rnd() * 0.01;
-    const f2 = 0.02 + rnd() * 0.03;
-    const ph = rnd() * Math.PI * 2;
-    const alpha = 0.018 + rnd() * 0.045;
-    c.beginPath();
-    for (let x = -20; x <= W + 20; x += 9) {
-      const yy = y0 + Math.sin(x * f1 + ph) * amp + Math.sin(x * f2 + ph * 1.7) * amp * 0.35;
-      if (x === -20) c.moveTo(x, yy);
-      else c.lineTo(x, yy);
-    }
-    c.strokeStyle = `rgba(143,98,49,${alpha})`;
-    c.lineWidth = 0.5 + rnd() * 1.4;
-    c.stroke();
-  }
-  c.restore();
-
-  const fw = 10;
-  const frame = c.createLinearGradient(0, 0, W, H);
-  frame.addColorStop(0, "#d8ad6c");
-  frame.addColorStop(0.5, "#b17f3e");
-  frame.addColorStop(1, "#825527");
-  c.fillStyle = frame;
-  c.fillRect(0, 0, W, fw);
-  c.fillRect(0, H - fw, W, fw);
-  c.fillRect(0, 0, fw, H);
-  c.fillRect(W - fw, 0, fw, H);
-  c.strokeStyle = "rgba(255,238,200,0.7)";
-  c.lineWidth = 1.4;
-  c.strokeRect(fw + 0.7, fw + 0.7, W - 2 * fw - 1.4, H - 2 * fw - 1.4);
-  c.strokeStyle = "rgba(92,56,22,0.35)";
-  c.lineWidth = 1;
-  c.strokeRect(fw + 2.2, fw + 2.2, W - 2 * fw - 4.4, H - 2 * fw - 4.4);
-}
-
-function drawStars(c: CanvasRenderingContext2D, x: number, y: number, style: string) {
-  const offset = PIECE / 16;
-  const len = PIECE / 6;
-  const polyline = (pts: number[]) => {
-    c.beginPath();
-    c.moveTo(pts[0], pts[1]);
-    c.lineTo(pts[2], pts[3]);
-    c.lineTo(pts[4], pts[5]);
-    c.stroke();
-  };
-  if (style.includes("l")) {
-    polyline([x - offset - len, y - offset, x - offset, y - offset, x - offset, y - offset - len]);
-    polyline([x - offset - len, y + offset, x - offset, y + offset, x - offset, y + offset + len]);
-  }
-  if (style.includes("r")) {
-    polyline([x + offset + len, y - offset, x + offset, y - offset, x + offset, y - offset - len]);
-    polyline([x + offset + len, y + offset, x + offset, y + offset, x + offset, y + offset + len]);
-  }
-}
-
-function drawBoardLines(c: CanvasRenderingContext2D) {
-  c.save();
-  c.strokeStyle = LINE_COLOR;
-  c.globalAlpha = 0.8;
-  c.lineWidth = PIECE / 80;
-  c.strokeRect(POS, POS, PIECE * 8, PIECE * 9);
-
-  for (let i = 1; i < 9; i++) {
-    c.beginPath();
-    c.moveTo(POS, POS + PIECE * i);
-    c.lineTo(POS + PIECE * 8, POS + PIECE * i);
-    c.stroke();
-  }
-  for (let i = 1; i < 8; i++) {
-    c.beginPath();
-    c.moveTo(POS + PIECE * i, POS);
-    c.lineTo(POS + PIECE * i, POS + PIECE * 4);
-    c.stroke();
-    c.beginPath();
-    c.moveTo(POS + PIECE * i, POS + PIECE * 5);
-    c.lineTo(POS + PIECE * i, POS + PIECE * 9);
-    c.stroke();
-  }
-
-  const diagonal = (x1: number, y1: number, x2: number, y2: number) => {
-    c.beginPath();
-    c.moveTo(x1, y1);
-    c.lineTo(x2, y2);
-    c.stroke();
-  };
-  diagonal(POS + PIECE * 3, POS, POS + PIECE * 5, POS + PIECE * 2);
-  diagonal(POS + PIECE * 3, POS + PIECE * 2, POS + PIECE * 5, POS);
-  diagonal(POS + PIECE * 3, POS + PIECE * 9, POS + PIECE * 5, POS + PIECE * 7);
-  diagonal(POS + PIECE * 3, POS + PIECE * 7, POS + PIECE * 5, POS + PIECE * 9);
-
-  for (let i = 0; i < 9; i += 2) {
-    const style = i === 0 ? "r" : i === 8 ? "l" : "lr";
-    drawStars(c, POS + PIECE * i, POS + PIECE * 3, style);
-    drawStars(c, POS + PIECE * i, POS + PIECE * 6, style);
-  }
-  for (let i = 1; i < 9; i += 6) {
-    drawStars(c, POS + PIECE * i, POS + PIECE * 2, "lr");
-    drawStars(c, POS + PIECE * i, POS + PIECE * 7, "lr");
-  }
-  c.restore();
-}
-
-function drawCenterText(c: CanvasRenderingContext2D) {
-  const size = PIECE * 0.62;
-  c.save();
-  c.font = `${size}px ${FACE_FONT}`;
-  c.fillStyle = RIVER_COLOR;
-  c.globalAlpha = 0.92;
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  const cy = POS + 4.5 * PIECE;
-  c.fillText("楚", POS + PIECE * 2, cy);
-  c.fillText("河", POS + PIECE * 3, cy);
-  c.fillText("漢", POS + PIECE * 5, cy);
-  c.fillText("界", POS + PIECE * 6, cy);
-  c.restore();
-}
 
 // —— 落点 / 选中 标记动画 ——
 // 参考站点：刚走的棋子在落点外罩一圈柔白“光晕”，起点留一颗小星；
@@ -654,49 +520,28 @@ function drawSelectionHalo(
   drawSoftHalo(c, cx, cy, HALO_BLUE_LIGHT, 0.52 * vis.pulse, vis.scale);
   if (!reduce) drawHaloSheen(c, now, cx, cy, HALO_BLUE_LIGHT, 0.45, 5600, vis.scale);
 }
-// 棋盘底纹（木纹、格线、河界字）缓存到离屏画布，动画帧只需贴图，
-// 避免每帧重绘上百条木纹曲线。
+// 棋盘底纹（主题纹理 / 自定义底图、格线、河界字）缓存到离屏画布，动画帧只需贴图，
+// 避免每帧重绘上百条纹理曲线。
 let bgCanvas: HTMLCanvasElement | null = null;
 let bgStamp = "";
 
-// 自定义棋盘皮肤底图：加载失败或未配置时回退到程序化木纹棋盘。
-let boardSkinImg: HTMLImageElement | null = null;
-let boardSkinSrc = "";
+// 当前棋盘存储值（"builtin:<id>" 或自定义图片路径）与解析结果。
+let boardStored = "";
+let boardStyle: BoardStyle = boardStyleOf("");
+let boardCustomImg: HTMLImageElement | null = null;
 
-function loadBoardSkin(src: string) {
-  if (!src) {
-    boardSkinImg = null;
-    boardSkinSrc = "";
-    invalidateBackground();
-    return;
-  }
-  const img = new Image();
-  img.onload = () => {
-    boardSkinImg = img;
-    boardSkinSrc = src;
-    invalidateBackground();
-  };
-  img.onerror = () => {
-    boardSkinImg = null;
-    boardSkinSrc = "";
-    invalidateBackground();
-  };
-  img.src = src;
-}
-
-/** 启动时把存储的本地路径解析成可加载 URL（Tauri asset 协议）。 */
-async function resolveBoardSkin(stored: string): Promise<string> {
-  if (!stored) return "";
-  if (stored.startsWith("data:") || stored.startsWith("http") || stored.startsWith("asset:")) {
-    return stored;
-  }
-  try {
-    const { exists } = await import("@tauri-apps/plugin-fs");
-    if (await exists(stored)) return convertFileSrc(stored);
-  } catch {
-    /* 非 Tauri 环境忽略 */
-  }
-  return "";
+/** 应用棋盘皮肤：内置主题直接可画，自定义图片需要先加载。 */
+async function applyBoardSkin(stored: string) {
+  boardStored = (stored ?? "").trim();
+  boardStyle = boardStyleOf(boardStored);
+  boardCustomImg = null;
+  invalidateBackground();
+  if (!boardStyle.customSrc) return;
+  const img = await resolveBoardImage(boardStored);
+  // 加载过程中可能已切换到别的棋盘，丢弃过期结果。
+  if (boardStored !== (stored ?? "").trim()) return;
+  boardCustomImg = img;
+  invalidateBackground();
 }
 
 function invalidateBackground() {
@@ -704,11 +549,30 @@ function invalidateBackground() {
   draw();
 }
 
+// 当前棋子存储值（""=默认贴图，"builtin:<id>"=内置材质，其余=自定义材质图）。
+let pieceStored = "";
+let pieceStyle: PieceStyle = pieceStyleOf("");
+let pieceCustomImg: HTMLImageElement | null = null;
+
+/** 应用棋子皮肤：内置材质立即可画；自定义材质图需要先解码。 */
+async function applyPieceSkin(stored: string) {
+  pieceStored = (stored ?? "").trim();
+  pieceStyle = pieceStyleOf(pieceStored);
+  pieceCustomImg = null;
+  draw();
+  if (!pieceStyle.customSrc) return;
+  const img = await resolvePieceImage(pieceStored);
+  // 加载期间若已切到别的棋子，丢弃过期结果。
+  if (pieceStored !== (stored ?? "").trim()) return;
+  pieceCustomImg = img;
+  draw();
+}
+
 function ensureBackground(): HTMLCanvasElement | null {
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   const w = Math.round(W * dpr);
   const h = Math.round(H * dpr);
-  const stamp = `${w}x${h}|${boardSkinSrc}`;
+  const stamp = `${w}x${h}|${boardStored}`;
   if (!bgCanvas) bgCanvas = document.createElement("canvas");
   if (bgCanvas.width !== w) bgCanvas.width = w;
   if (bgCanvas.height !== h) bgCanvas.height = h;
@@ -717,21 +581,7 @@ function ensureBackground(): HTMLCanvasElement | null {
   if (!bctx) return null;
   bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   bctx.clearRect(0, 0, W, H);
-  if (boardSkinImg) {
-    // 用户自选棋盘图按 cover 方式铺满整盘；格线与河界字仍叠加在上面。
-    const iw = boardSkinImg.naturalWidth;
-    const ih = boardSkinImg.naturalHeight;
-    if (iw > 0 && ih > 0) {
-      const scale = Math.max(W / iw, H / ih);
-      const dw = iw * scale;
-      const dh = ih * scale;
-      bctx.drawImage(boardSkinImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
-    }
-  } else {
-    drawWood(bctx);
-  }
-  drawBoardLines(bctx);
-  drawCenterText(bctx);
+  paintBoard(bctx, { themeId: boardStyle.themeId, customImg: boardCustomImg });
   bgStamp = stamp;
   return bgCanvas;
 }
@@ -851,72 +701,16 @@ function drawCaptureBurst(c: CanvasRenderingContext2D, now: number, reduce: bool
 }
 
 function drawPiece(c: CanvasRenderingContext2D, x: number, y: number, isRed: boolean, word: string, key: string) {
-  const img = pieceImgs.get(key);
-  if (img) {
-    const box = PIECE * PIECE_BOX;
-    c.drawImage(img, x - box / 2, y - box / 2, box, box);
-    return;
-  }
-
-  const r = PIECE * 0.455;
-
-  // Soft drop shadow toward bottom-right.
-  c.save();
-  c.translate(x + PIECE * 0.04, y + PIECE * 0.06);
-  c.scale(1, 0.92);
-  const shadow = c.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 1.18);
-  shadow.addColorStop(0, "rgba(60,35,15,0.42)");
-  shadow.addColorStop(0.7, "rgba(60,35,15,0.26)");
-  shadow.addColorStop(1, "rgba(60,35,15,0)");
-  c.fillStyle = shadow;
-  c.beginPath();
-  c.arc(0, 0, r * 1.18, 0, Math.PI * 2);
-  c.fill();
-  c.restore();
-
-  // Raised golden rim.
-  const rim = c.createLinearGradient(x - r, y - r, x + r, y + r);
-  rim.addColorStop(0, "#ffe9b8");
-  rim.addColorStop(0.35, "#e8bf7a");
-  rim.addColorStop(0.7, "#c68f45");
-  rim.addColorStop(1, "#9a6328");
-  c.fillStyle = rim;
-  c.beginPath();
-  c.arc(x, y, r, 0, Math.PI * 2);
-  c.fill();
-
-  // Wooden face with a soft radial highlight.
-  const face = c.createRadialGradient(x - r * 0.28, y - r * 0.32, r * 0.08, x, y, r * 0.9);
-  face.addColorStop(0, "#fffaf0");
-  face.addColorStop(0.55, "#f7e6c4");
-  face.addColorStop(1, "#ebd09b");
-  c.fillStyle = face;
-  c.beginPath();
-  c.arc(x, y, r * 0.87, 0, Math.PI * 2);
-  c.fill();
-
-  c.strokeStyle = "rgba(146,99,44,0.45)";
-  c.lineWidth = 1;
-  c.beginPath();
-  c.arc(x, y, r * 0.87, 0, Math.PI * 2);
-  c.stroke();
-
-  c.save();
-  c.strokeStyle = "rgba(255,255,255,0.65)";
-  c.lineWidth = 1.6;
-  c.beginPath();
-  c.arc(x, y, r * 0.94, Math.PI * 1.08, Math.PI * 1.72);
-  c.stroke();
-  c.restore();
-
-  const fs = r * 1.18;
-  c.save();
-  c.font = `bold ${fs}px ${FACE_FONT}`;
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  c.fillStyle = isRed ? RED : BLACK;
-  c.fillText(word, x, y + fs * 0.03);
-  c.restore();
+  drawPieceDisc(c, {
+    themeId: pieceStyle.themeId,
+    customImg: pieceCustomImg,
+    assetImg: pieceImgs.get(key) ?? null,
+    isRed,
+    word,
+    x,
+    y,
+    size: PIECE
+  });
 }
 
 function drawPieces(
@@ -1055,13 +849,12 @@ function draw() {
   const bg = ensureBackground();
   if (bg) {
     ctx.save();
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bg, 0, 0, W, H);
     ctx.restore();
   } else {
-    drawWood(ctx);
-    drawBoardLines(ctx);
-    drawCenterText(ctx);
+    paintBoard(ctx, { themeId: boardStyle.themeId, customImg: boardCustomImg });
   }
 
   // 走子动画期间先不显示上一着标记，等棋子落下后再亮起。
@@ -1115,7 +908,8 @@ onMounted(() => {
   if (chart) ro.observe(chart);
   fit();
   void loadPieces();
-  void resolveBoardSkin(props.boardSkin ?? "").then((url) => loadBoardSkin(url));
+  void applyBoardSkin(props.boardSkin ?? "");
+  void applyPieceSkin(props.pieceSkin ?? "");
   // 恢复局面时可能已存在上一着/选中，启动标记动画。
   if (hasAnimatedMarkers()) requestFrame();
 });
@@ -1149,10 +943,16 @@ watch(
   () => draw(),
   { deep: true }
 );
-// 棋盘皮肤更换：重新加载底图并刷新底纹缓存。
+// 棋盘皮肤更换（内置主题或自定义图片）：重算底纹并刷新缓存。
 watch(
   () => props.boardSkin,
-  (cur) => void resolveBoardSkin(cur ?? "").then((url) => loadBoardSkin(url))
+  (cur) => void applyBoardSkin(cur ?? "")
+);
+
+// 棋子皮肤更换（内置材质或自定义材质图）。
+watch(
+  () => props.pieceSkin,
+  (cur) => void applyPieceSkin(cur ?? "")
 );
 </script>
 

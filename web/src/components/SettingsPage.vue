@@ -7,7 +7,23 @@ import { useGameStore } from "../stores/game";
 import { useLinkStore, DEFAULT_LINK_SETTINGS } from "../stores/link";
 import { useUpdateStore } from "../stores/update";
 import { inTauri } from "../services/ipc";
-import { saveSkinImage, clearSkinImage, resolveSkinUrl, type SkinKind } from "../services/skin";
+import { saveSkinImage, clearSkinImage, type SkinKind } from "../services/skin";
+import {
+  BOARD_THEMES,
+  boardStyleOf,
+  boardThemeById,
+  themeValue,
+  DEFAULT_BOARD_THEME_ID
+} from "../services/boardTheme";
+import {
+  PIECE_THEMES,
+  pieceStyleOf,
+  pieceThemeById,
+  pieceValue,
+  DEFAULT_PIECE_THEME_ID
+} from "../services/pieceTheme";
+import BoardThemeThumb from "./BoardThemeThumb.vue";
+import PieceThemeThumb from "./PieceThemeThumb.vue";
 import BoardPreviewCanvas from "./BoardPreviewCanvas.vue";
 
 const emit = defineEmits<{ close: [] }>();
@@ -25,7 +41,7 @@ const updates = useUpdateStore();
 type TabId = "board" | "engine" | "link" | "about";
 
 const tabs: { id: TabId; label: string; hint: string; color: string; icon: string }[] = [
-  { id: "board", label: "棋盘与棋子", hint: "走子动画、提示箭头", color: "#d9813f", icon: "board" },
+  { id: "board", label: "棋盘与棋子", hint: "棋盘、棋子主题", color: "#d9813f", icon: "board" },
   { id: "engine", label: "引擎设置", hint: "引擎、思考时间、深度", color: "#2f7de1", icon: "chart" },
   { id: "link", label: "连线设置", hint: "扫描与点击节奏", color: "#2c8a79", icon: "cursor" },
   { id: "about", label: "关于", hint: "版本与更新", color: "#7c5cdb", icon: "info" }
@@ -67,30 +83,40 @@ function flipBoard() {
   game.toggleFlip();
 }
 
-/* 皮肤：棋子图集 / 棋盘底图。默认皮肤取自 resources/images。 */
-const piecePreview = ref("");
-const boardPreview = ref("");
+/* 皮肤：棋子材质 / 棋盘主题。两者都是「内置多套 + 可自定义图片」。 */
 const skinBusy = ref(false);
 const skinError = ref("");
 
-const PIECE_PRESET = [
-  "/images/red_king.png",
-  "/images/black_king.png"
-];
-const BOARD_PRESET = "/images/board.jpg";
-
-onMounted(async () => {
-  piecePreview.value = (await resolveSkinUrl(prefs.skin.piece)) || PIECE_PRESET[0];
-  boardPreview.value = (await resolveSkinUrl(prefs.skin.board)) || BOARD_PRESET;
-});
-
-/** 棋子预览：自定义图集时两枚都用同一张图，默认皮肤分别取红黑帅/将。 */
-const piecePreviews = computed(() =>
-  prefs.skin.piece ? [piecePreview.value, piecePreview.value] : PIECE_PRESET
+/** 当前棋盘：内置主题 id 或自定义底图。 */
+const boardStyle = computed(() => boardStyleOf(prefs.skin.board));
+const boardThemeId = computed(() => boardStyle.value.themeId);
+const isCustomBoard = computed(() => boardStyle.value.customSrc !== "");
+const boardThemeName = computed(
+  () => boardThemeById(boardThemeId.value)?.name ?? "自定义棋盘"
 );
 
-const pieceName = computed(() => (prefs.skin.piece ? "自定义棋子" : "默认棋子"));
-const boardName = computed(() => (prefs.skin.board ? "自定义棋盘" : "默认棋盘"));
+/** 当前棋子：默认木质贴图 / 内置材质 / 自定义材质图。 */
+const pieceStyle = computed(() => pieceStyleOf(prefs.skin.piece));
+const pieceThemeId = computed(() => pieceStyle.value.themeId);
+const isCustomPiece = computed(() => pieceStyle.value.customSrc !== "");
+const pieceThemeName = computed(
+  () => pieceThemeById(pieceThemeId.value)?.name ?? "自定义棋子"
+);
+
+const boardName = computed(() => (isCustomBoard.value ? "自定义棋盘" : boardThemeName.value));
+const pieceName = computed(() => (isCustomPiece.value ? "自定义棋子" : pieceThemeName.value));
+
+/** 选择内置棋盘主题：即刻生效，无需确认。 */
+function pickBoardTheme(id: string) {
+  if (id === boardThemeId.value && !isCustomBoard.value) return;
+  prefs.setSkin({ board: themeValue(id) });
+}
+
+/** 选择内置棋子材质：即刻生效，无需确认。 */
+function pickPieceTheme(id: string) {
+  if (id === pieceThemeId.value && !isCustomPiece.value) return;
+  prefs.setSkin({ piece: pieceValue(id) });
+}
 
 async function pickSkin(kind: SkinKind) {
   skinError.value = "";
@@ -117,8 +143,6 @@ async function pickSkin(kind: SkinKind) {
     // 读取本地文件并持久化到应用目录；浏览器调试环境下存 data URL。
     const url = await saveSkinImage(kind, file);
     prefs.setSkin(kind === "piece" ? { piece: url } : { board: url });
-    if (kind === "piece") piecePreview.value = url;
-    else boardPreview.value = url;
   } catch (e) {
     skinError.value = String(e);
   } finally {
@@ -157,14 +181,12 @@ function guessMime(name: string): string {
   return "image/png";
 }
 
+/** 恢复默认：棋子回默认木质贴图，棋盘回默认内置主题（同时删除已上传的图片）。 */
 async function resetSkin(kind: SkinKind) {
   await clearSkinImage(kind);
-  prefs.setSkin(kind === "piece" ? { piece: "" } : { board: "" });
-  if (kind === "piece") {
-    piecePreview.value = PIECE_PRESET[0];
-  } else {
-    boardPreview.value = BOARD_PRESET;
-  }
+  prefs.setSkin(
+    kind === "piece" ? { piece: "" } : { board: `builtin:${DEFAULT_BOARD_THEME_ID}` }
+  );
 }
 
 /* ---------------- 引擎 ---------------- */
@@ -486,14 +508,16 @@ function openIssues() {
 
           <div class="skin-layout">
             <div class="skin-layout__board">
-              <BoardPreviewCanvas :board-skin="prefs.skin.board" />
+              <BoardPreviewCanvas
+                :board-skin="prefs.skin.board"
+                :piece-skin="prefs.skin.piece"
+              />
             </div>
 
             <div class="skin-cards">
               <div class="skin-card">
                 <div class="skin-card__preview skin-card__preview--pieces">
-                  <img :src="piecePreviews[0]" alt="红方棋子" />
-                  <img :src="piecePreviews[1]" alt="黑方棋子" />
+                  <PieceThemeThumb :value="prefs.skin.piece" />
                 </div>
                 <div class="skin-card__info">
                   <span class="skin-card__label">棋子</span>
@@ -501,7 +525,7 @@ function openIssues() {
                 </div>
                 <div class="skin-card__actions">
                   <button
-                    v-if="prefs.skin.piece"
+                    v-if="isCustomPiece"
                     class="btn ghost"
                     type="button"
                     :disabled="skinBusy"
@@ -513,16 +537,22 @@ function openIssues() {
                     class="btn primary-soft"
                     type="button"
                     :disabled="skinBusy"
+                    title="上传一张材质图：自动圆形裁切到棋子圆面，并按明暗自动配红/黑字色"
                     @click="pickSkin('piece')"
                   >
-                    {{ skinBusy ? "处理中…" : "更换" }}
+                    {{ skinBusy ? "处理中…" : isCustomPiece ? "更换图片" : "自定义" }}
                   </button>
                 </div>
               </div>
 
               <div class="skin-card">
                 <div class="skin-card__preview board-preview">
-                  <BoardPreviewCanvas :board-skin="prefs.skin.board" :show-pieces="false" fit="contain" />
+                  <BoardPreviewCanvas
+                    :board-skin="prefs.skin.board"
+                    :piece-skin="prefs.skin.piece"
+                    :show-pieces="false"
+                    fit="contain"
+                  />
                 </div>
                 <div class="skin-card__info">
                   <span class="skin-card__label">棋盘</span>
@@ -530,7 +560,7 @@ function openIssues() {
                 </div>
                 <div class="skin-card__actions">
                   <button
-                    v-if="prefs.skin.board"
+                    v-if="isCustomBoard"
                     class="btn ghost"
                     type="button"
                     :disabled="skinBusy"
@@ -544,7 +574,7 @@ function openIssues() {
                     :disabled="skinBusy"
                     @click="pickSkin('board')"
                   >
-                    {{ skinBusy ? "处理中…" : "更换" }}
+                    {{ skinBusy ? "处理中…" : isCustomBoard ? "更换图片" : "自定义" }}
                   </button>
                 </div>
               </div>
@@ -552,6 +582,64 @@ function openIssues() {
           </div>
 
           <p v-if="skinError" class="panel-error">{{ skinError }}</p>
+
+          <div class="card block piece-gallery">
+            <div class="block-head">
+              <span class="block-title">棋子材质</span>
+              <span class="block-sum">{{ isCustomPiece ? "自定义材质" : pieceThemeName }}</span>
+            </div>
+            <p class="block-note">
+              内置 {{ PIECE_THEMES.length }} 套棋子，点击即刻生效；深色材质会自动换成浅色字，红黑双方都看得清。
+            </p>
+            <div class="piece-grid">
+              <button
+                v-for="theme in PIECE_THEMES"
+                :key="theme.id"
+                class="piece-tile"
+                :class="{ on: !isCustomPiece && pieceThemeId === theme.id }"
+                type="button"
+                :title="theme.group + ' · ' + theme.name"
+                @click="pickPieceTheme(theme.id)"
+              >
+                <span class="piece-tile__art">
+                  <PieceThemeThumb :value="pieceValue(theme.id)" />
+                </span>
+                <span class="piece-tile__name">{{ theme.name }}</span>
+                <span v-if="!isCustomPiece && pieceThemeId === theme.id" class="board-tile__mark">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7" /></svg>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card block board-gallery">
+            <div class="block-head">
+              <span class="block-title">棋盘主题</span>
+              <span class="block-sum">{{ isCustomBoard ? "自定义底图" : boardThemeName }}</span>
+            </div>
+            <p class="block-note">
+              内置 {{ BOARD_THEMES.length }} 套棋盘，点击即刻生效；深浅搭配已按主题自动适配格线与河界字颜色。
+            </p>
+            <div class="board-grid">
+              <button
+                v-for="theme in BOARD_THEMES"
+                :key="theme.id"
+                class="board-tile"
+                :class="{ on: !isCustomBoard && boardThemeId === theme.id }"
+                type="button"
+                :title="theme.group + ' · ' + theme.name"
+                @click="pickBoardTheme(theme.id)"
+              >
+                <span class="board-tile__art">
+                  <BoardThemeThumb :theme-id="theme.id" />
+                </span>
+                <span class="board-tile__name">{{ theme.name }}</span>
+                <span v-if="!isCustomBoard && boardThemeId === theme.id" class="board-tile__mark">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7" /></svg>
+                </span>
+              </button>
+            </div>
+          </div>
 
           <div class="card">
             <div class="row">
@@ -1355,6 +1443,12 @@ function openIssues() {
 
 .skin-card__preview--pieces {
   gap: 4px;
+  padding: 4px;
+}
+
+.skin-card__preview--pieces :deep(.piece-theme-thumb) {
+  width: 100%;
+  height: 100%;
 }
 
 .skin-card__preview img {
@@ -1453,6 +1547,151 @@ function openIssues() {
 .card.block {
   gap: 10px;
   padding: 16px 18px;
+}
+
+/* 棋盘主题画廊 */
+.board-gallery {
+  gap: 12px;
+}
+
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+  gap: 10px;
+}
+
+.board-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--bg-sunken);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.board-tile:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.board-tile.on {
+  border-color: var(--link-fg);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.board-tile__art {
+  display: block;
+  width: 100%;
+  aspect-ratio: 672 / 744;
+  border-radius: 7px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.board-tile__name {
+  font-size: 11.5px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-tile.on .board-tile__name {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.board-tile__mark {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+/* 棋子材质画廊：每格并排显示红帥与黑將，一眼看出材质与字色 */
+.piece-gallery {
+  gap: 12px;
+}
+
+.piece-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+  gap: 10px;
+}
+
+.piece-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--bg-sunken);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.piece-tile:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.piece-tile.on {
+  border-color: var(--link-fg);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.piece-tile__art {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2.1 / 1;
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.piece-tile__name {
+  font-size: 11.5px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.piece-tile.on .piece-tile__name {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.board-tile__mark svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .block-head {

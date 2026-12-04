@@ -17,13 +17,16 @@ export const DEFAULT_BOARD_PREFS: BoardPrefs = {
 
 /**
  * 皮肤偏好：
- * - 空字符串表示使用内置默认皮肤（resources/images 下的棋子与棋盘）；
- * - 非空为用户在本机选择的图片绝对路径（Tauri）或 data URL（浏览器调试）。
+ * - 棋盘：空字符串或 "builtin:<id>" 表示内置主题（见 services/boardTheme），
+ *   其余为用户在本机选择的图片路径（Tauri）或 data URL（浏览器调试）。
+ * - 棋子：空字符串或 "builtin:assets" 表示默认木质贴图，
+ *   "builtin:<id>" 表示内置材质（见 services/pieceTheme），
+ *   其余为用户上传的一张材质图（会圆形裁切到棋子圆面并自动配字色）。
  */
 export interface SkinPrefs {
-  /** 棋子皮肤：可选一整张棋子图集，或留空使用默认棋子图 */
+  /** 棋子皮肤：默认贴图 / 内置材质 / 自定义材质图 */
   piece: string;
-  /** 棋盘皮肤：可选一张棋盘底图，留空使用程序化绘制的木纹棋盘 */
+  /** 棋盘皮肤：内置主题（builtin:<id>）或一张自定义棋盘底图 */
   board: string;
 }
 
