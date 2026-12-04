@@ -128,6 +128,8 @@ body {
   color: var(--fg);
   font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
   user-select: none;
+  /* 内容不得横向撑出窗口，避免工具栏换行后整页出现横向滚动条 */
+  overflow-x: hidden;
 }
 
 .app-shell {
@@ -144,6 +146,8 @@ body {
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  /* 子级（工具栏/正文）允许收缩到窗口实际宽度，避免内部内容把整层横向撑出 */
+  min-width: 0;
   padding: 8px 10px 10px;
   /* 去掉工具栏与正文之间的纵向间距：棋盘/评估条顶部直接贴住工具栏底边 */
   gap: 0;

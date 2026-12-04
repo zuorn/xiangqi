@@ -407,14 +407,24 @@ function checkUpdate() {
   void updates.checkUpdate(false);
 }
 
-async function openGithub() {
-  const url = "https://github.com/zuorn/xiangqi";
+const REPO_URL = "https://github.com/zuorn/xiangqi";
+const ISSUES_URL = "https://github.com/zuorn/xiangqi/issues";
+
+async function openExternal(url: string) {
   try {
     if (inTauri()) await invoke("open_external", { url });
     else window.open(url, "_blank", "noopener");
   } catch {
     /* 打不开浏览器不影响使用 */
   }
+}
+
+function openGithub() {
+  void openExternal(REPO_URL);
+}
+
+function openIssues() {
+  void openExternal(ISSUES_URL);
 }
 </script>
 
@@ -512,7 +522,7 @@ async function openGithub() {
 
               <div class="skin-card">
                 <div class="skin-card__preview board-preview">
-                  <BoardPreviewCanvas :board-skin="prefs.skin.board" :show-pieces="false" />
+                  <BoardPreviewCanvas :board-skin="prefs.skin.board" :show-pieces="false" fit="contain" />
                 </div>
                 <div class="skin-card__info">
                   <span class="skin-card__label">棋盘</span>
@@ -1036,12 +1046,27 @@ async function openGithub() {
                 {{ updates.checking ? "检查中…" : "检查更新" }}
               </button>
             </div>
+            <div class="row">
+              <div class="row-text">
+                <span class="row-label">问题反馈</span>
+                <span class="row-hint">遇到 Bug、建议新功能或提交棋谱问题，欢迎到 Issues 反馈</span>
+              </div>
+              <button class="btn btn--link primary-soft" type="button" @click="openIssues">
+                <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48l-.01-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85l-.01 2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
+                </svg>
+                提交 Issues
+              </button>
+            </div>
             <div class="row last">
               <div class="row-text">
                 <span class="row-label">GitHub</span>
                 <span class="row-hint">源码、Issue 与 Releases 都在这个仓库</span>
               </div>
-              <button class="btn" type="button" @click="openGithub">
+              <button class="btn btn--link" type="button" @click="openGithub">
+                <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48l-.01-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85l-.01 2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
+                </svg>
                 github.com/zuorn/xiangqi
               </button>
             </div>
@@ -1354,11 +1379,11 @@ async function openGithub() {
   object-fit: cover;
 }
 
-/* 棋盘预览：底图 cover 居中取中部局部 */
+/* 棋盘预览：与左侧大预览同一条带裁剪，仅去掉棋子；比例保持 5:3 避免二次裁切 */
 .board-preview {
   position: relative;
   padding: 0;
-  width: 112px;
+  width: 120px;
   height: 72px;
 }
 
@@ -1809,6 +1834,19 @@ async function openGithub() {
 .btn.danger:hover:not(:disabled) {
   border-color: var(--danger);
   background: rgba(227, 66, 52, 0.12);
+}
+
+.btn--link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.btn-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: currentColor;
 }
 
 .panel-foot {

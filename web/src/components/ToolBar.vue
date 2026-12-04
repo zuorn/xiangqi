@@ -501,6 +501,11 @@ async function playNow() {
 <style scoped>
 .tool-buttons-container {
   width: 100%;
+  /* 作为纵向 flex 项目，默认 min-width: auto 会被按钮撑成单行宽度，
+     导致换行后第二行以被撑宽的容器为基准居中、跑出工具栏边框。
+     这里允许收缩到父容器实际宽度，换行严格限制在工具栏内部。 */
+  min-width: 0;
+  max-width: 100%;
   min-height: 46px;
   display: flex;
   /* 窗口拖窄时按钮按行折返，避免工具栏把窗口撑住、出现横向裁切 */
@@ -519,6 +524,9 @@ async function playNow() {
   position: relative;
   display: inline-flex;
   flex: none;
+  /* 允许在极窄空间内收缩，内容不向外溢出 */
+  min-width: 0;
+  max-width: 100%;
   flex-direction: row;
   align-items: center;
   justify-content: center;
@@ -526,6 +534,7 @@ async function playNow() {
   height: 36px;
   padding: 0 7px;
   white-space: nowrap;
+  overflow: hidden;
   border: 1px solid transparent;
   border-radius: 6px;
   background: none;

@@ -122,7 +122,7 @@ function install() {
 .modal-mask {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 1400;
   display: flex;
   align-items: center;
   justify-content: center;

@@ -10,7 +10,9 @@ import { resolveResource } from "@tauri-apps/api/path";
  */
 const props = defineProps({
   boardSkin: { type: String, default: "" },
-  showPieces: { type: Boolean, default: true }
+  showPieces: { type: Boolean, default: true },
+  /** cover=填满容器居中裁切（左侧大预览）；contain=整张条带完整放入（右侧小预览） */
+  fit: { type: String, default: "cover" }
 });
 
 const PIECE = 72;
@@ -266,7 +268,10 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cw, chh);
 
-  const scale = Math.max(cw / W, chh / CROP_H);
+  const contain = props.fit === "contain";
+  const scale = contain
+    ? Math.min(cw / W, chh / CROP_H)
+    : Math.max(cw / W, chh / CROP_H);
   const offX = (cw - W * scale) / 2;
   const offY = (chh - CROP_H * scale) / 2;
   ctx.save();
@@ -301,10 +306,13 @@ function fit() {
   if (!parent) return;
   const availW = parent.clientWidth;
   const availH = parent.clientHeight || availW;
-  // 画布填满容器，按 cover 等比缩放并居中裁切，保证左右两侧同高。
+  // 画布填满容器，按等比缩放并居中；cover 超出部分裁掉，contain 完整放入。
   el.style.width = `${availW}px`;
   el.style.height = `${availH}px`;
-  viewScale = Math.max(availW / W, availH / CROP_H);
+  viewScale =
+    props.fit === "contain"
+      ? Math.min(availW / W, availH / CROP_H)
+      : Math.max(availW / W, availH / CROP_H);
   const dpr = window.devicePixelRatio || 1;
   el.width = Math.round(availW * dpr);
   el.height = Math.round(availH * dpr);
