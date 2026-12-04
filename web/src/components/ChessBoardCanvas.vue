@@ -18,11 +18,11 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: "cell-click", x: number, y: number): void;
+  (e: "cellClick", x: number, y: number): void;
+  (e: "contextMenu", x: number, y: number): void;
 }>();
 
-const PIECE = 72;
-const PADDING = PIECE / 6;
+const PIECE = 72;const PADDING = PIECE / 6;
 const POS = PADDING + PIECE / 2;
 const W = 2 * PADDING + PIECE * 9;
 const H = 2 * PADDING + PIECE * 10;
@@ -1090,12 +1090,18 @@ function onClick(e: MouseEvent) {
   const col = Math.floor((x - PADDING) / PIECE);
   const row = Math.floor((y - PADDING) / PIECE);
   if (col < 0 || col > 8 || row < 0 || row > 9) return;
-  emit("cell-click", viewX(col), viewY(row));
+  emit("cellClick", viewX(col), viewY(row));
+}
+
+function onContextMenu(e: MouseEvent) {
+  e.preventDefault();
+  emit("contextMenu", e.clientX, e.clientY);
 }
 
 onMounted(() => {
   const el = canvas.value;
   if (!el) return;
+  el.addEventListener("contextmenu", onContextMenu);
   ctx = el.getContext("2d");
   prevRows = props.rows.map((r) => r);
   draw();
@@ -1115,6 +1121,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  canvas.value?.removeEventListener("contextmenu", onContextMenu);
   ro?.disconnect();
   ro = null;
   stopAnim();
@@ -1150,8 +1157,11 @@ watch(
 </script>
 
 <template>
-  <canvas ref="canvas" class="board-canvas" @click="onClick" />
-</template>
+  <canvas
+    ref="canvas"
+    class="board-canvas"
+    @click="onClick"
+  /></template>
 
 <style scoped>
 .board-canvas {

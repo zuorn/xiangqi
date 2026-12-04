@@ -5,6 +5,7 @@ import ChessBoardCanvas from "./components/ChessBoardCanvas.vue";
 import EnginePanel from "./components/EnginePanel.vue";
 import EvalBar from "./components/EvalBar.vue";
 import ImportDialog from "./components/ImportDialog.vue";
+import BoardContextMenu from "./components/BoardContextMenu.vue";
 import ManualPanel from "./components/ManualPanel.vue";
 import NavBar from "./components/NavBar.vue";
 import ScoreChart from "./components/ScoreChart.vue";
@@ -38,6 +39,8 @@ const saveAnchor = ref<DOMRect | undefined>(undefined);
 const importOpen = ref(false);
 /** 导入按钮的屏幕位置，弹窗锚定在其下方 */
 const importAnchor = ref<DOMRect | undefined>(undefined);
+/** 棋盘右键菜单位置 */
+const ctxPos = ref<{ x: number; y: number } | undefined>(undefined);
 
 function openSavePanel(anchor?: DOMRect) {
   saveAnchor.value = anchor;
@@ -57,6 +60,14 @@ function openImport(anchor?: DOMRect) {
 function closeImport() {
   importOpen.value = false;
   importAnchor.value = undefined;
+}
+
+function openContextMenu(x: number, y: number) {
+  ctxPos.value = { x, y };
+}
+
+function closeContextMenu() {
+  ctxPos.value = undefined;
 }
 /** 打开设置页时落在哪个分组：工具栏进来默认棋盘，面板浮层进来直接引擎 */
 const settingsTab = ref<"board" | "engine" | "link" | "about">("board");
@@ -329,8 +340,8 @@ onBeforeUnmount(() => {
               :tips="boardTips"
               :animate="prefs.board.animate"
               :board-skin="prefs.skin.board"
-              @cell-click="game.clickCell"
-            />
+              @cellClick="game.clickCell"
+              @contextMenu="openContextMenu"            />
             <NavBar />
           </div>
         </div>
@@ -371,6 +382,15 @@ onBeforeUnmount(() => {
     <UpdateDialog v-if="updates.open" @close="updates.close()" />
     <SaveShareDialog v-if="saveOpen" :anchor="saveAnchor" @close="closeSavePanel" />
     <ImportDialog v-if="importOpen" :anchor="importAnchor" @close="closeImport" />
+    <BoardContextMenu
+      v-if="ctxPos"
+      :x="ctxPos.x"
+      :y="ctxPos.y"
+      @close="closeContextMenu"
+      @save="openSavePanel"
+      @import="openImport"
+      @export="openSavePanel"
+    />
     <SettingsPage v-if="settingsOpen" :initial-tab="settingsTab" @close="settingsOpen = false" />
   </main>
 </template>
