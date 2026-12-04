@@ -8,7 +8,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
-use xq_core::{fen_to_board, step_for_board, translate_pv, Grid};
+use xq_core::{
+    fen_to_board, step_for_board, step_for_engine, tactic_list, translate_pv, try_move, Grid,
+};
 use xq_engine::{parse_bestmove, parse_info, probe, EngineSession};
 
 use crate::books::{load_settings as load_book_settings, rule_of as book_rule_of, BookManager};
@@ -157,6 +159,39 @@ fn go_command(model: Option<&str>, value: Option<u64>, max_depth: Option<u32>) -
         (Some("nodes"), Some(v)) => format!("go nodes {}", v.clamp(100, 100_000_000)),
         _ => "go infinite".to_string(),
     }
+}
+
+/// 依次执行 `moves`，返回走完这些着法后的棋盘与行棋方；用于「换着」时枚举根节点着法。
+///
+/// 与引擎解析 `position fen … moves …` 的口径保持一致：走不动（非法）的着法直接跳过，
+/// 引擎侧同样会忽略它。前端传的是「当前局面 + 历史着法」，历史着法大多已不合法，
+/// 跳过之后正好落在当前局面上。
+fn position_after(fen: &str, moves: &[String]) -> Option<(Grid, bool)> {
+    let mut grid = fen_to_board(fen)?;
+    let mut red_go = !matches!(fen.split_whitespace().nth(1), Some("b"));
+    for mv in moves {
+        let Some(step) = step_for_board(mv) else {
+            continue;
+        };
+        if let Ok((next, _)) = try_move(&grid, step.start, step.end) {
+            grid = next;
+            red_go = !red_go;
+        }
+    }
+    Some((grid, red_go))
+}
+
+/// 换着：枚举当前局面里除被排除着法外的全部合法着法，交给 `go searchmoves` 限定根节点，
+/// 引擎就会从剩下的着法里重新挑一步。连续换着只需把排掉的着法不断加进列表。
+fn search_moves_except(grid: &Grid, red_go: bool, exclude: &[String]) -> Vec<String> {
+    tactic_list(grid, red_go)
+        .into_iter()
+        // tactic_list 不过滤送将，这里用 try_move 走一遍，把会导致自己被将的着法剔除，
+        // 避免把非法着法塞进 searchmoves。
+        .filter(|&step| try_move(grid, step.start, step.end).is_ok())
+        .map(step_for_engine)
+        .filter(|mv| !exclude.iter().any(|x| x == mv))
+        .collect()
 }
 
 fn start_engine(
@@ -399,12 +434,35 @@ pub fn engine_analyze(
     model: Option<String>,
     value: Option<u64>,
     max_depth: Option<u32>,
+    exclude: Option<Vec<String>>,
 ) -> Result<(), String> {
     let grid = fen_to_board(&fen).ok_or_else(|| "bad_fen".to_string())?;
     *manager.grid.lock().unwrap() = Some(grid);
     let generation = manager.search_gen.fetch_add(1, Ordering::SeqCst) + 1;
 
-    if matches!(model.as_deref(), Some(m) if m != "infinite") {
+    // 「换着」要排除的着法：空列表表示普通分析/出着，不受开局库限制。
+    let exclude = exclude.unwrap_or_default();
+    let search_moves = if exclude.is_empty() {
+        None
+    } else {
+        let (pos, red_go) = position_after(&fen, &moves).ok_or_else(|| "bad_fen".to_string())?;
+        let list = search_moves_except(&pos, red_go, &exclude);
+        if list.is_empty() {
+            // 除了被排掉的着法已经没有别的选择：顺手收掉在跑的分析，
+            // 交给前端提示，不再空跑一次搜索。
+            if manager.searching.swap(false, Ordering::SeqCst) {
+                manager.suppress_bestmove.store(true, Ordering::SeqCst);
+                if let Some(r) = manager.running.lock().unwrap().as_mut() {
+                    let _ = r.session.send("stop");
+                }
+            }
+            return Err("no_swap".into());
+        }
+        Some(list)
+    };
+
+    // 换着时跳过开局库：库着法固定，选了它就没法“换一着”。
+    if exclude.is_empty() && matches!(model.as_deref(), Some(m) if m != "infinite") {
         let bsettings = load_book_settings(&app);
         if bsettings.enabled {
             let red_go = !matches!(fen.split_whitespace().nth(1), Some("b"));
@@ -502,9 +560,17 @@ pub fn engine_analyze(
     }
     let _ = running.session.send(&pos);
     manager.searching.store(true, Ordering::SeqCst);
-    let _ = running
-        .session
-        .send(&go_command(model.as_deref(), value, max_depth));
+    // 皮卡鱼/Stockfish 解析 go 时，searchmoves 会把它后面的 token 全部当成着法，
+    // 所以 searchmoves 必须放在最后，movetime/depth 等限制要写在它前面。
+    let mut go = go_command(model.as_deref(), value, max_depth);
+    if let Some(list) = &search_moves {
+        go.push_str(" searchmoves");
+        for mv in list {
+            go.push(' ');
+            go.push_str(mv);
+        }
+    }
+    let _ = running.session.send(&go);
     Ok(())
 }
 
@@ -528,7 +594,8 @@ pub fn engine_shutdown(manager: State<EngineManager>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{book_delay, go_command};
+    use super::{book_delay, go_command, position_after, search_moves_except};
+    use xq_core::{fen_to_board, INIT_FEN};
 
     #[test]
     fn go_command_modes() {
@@ -579,5 +646,47 @@ mod tests {
             let d = book_delay(200, 700);
             assert!((200..700).contains(&d));
         }
+    }
+
+    #[test]
+    fn search_moves_except_drops_the_banned_move() {
+        let grid = fen_to_board(INIT_FEN).unwrap();
+        let all = search_moves_except(&grid, true, &[]);
+        // 初始局面 44 步伪合法着法都不会送将
+        assert_eq!(all.len(), 44);
+        assert!(all.iter().any(|m| m == "h2e2"));
+
+        let left = search_moves_except(&grid, true, &["h2e2".to_string()]);
+        assert_eq!(left.len(), 43);
+        assert!(!left.iter().any(|m| m == "h2e2"));
+    }
+
+    #[test]
+    fn search_moves_except_can_run_out() {
+        let grid = fen_to_board(INIT_FEN).unwrap();
+        let all = search_moves_except(&grid, true, &[]);
+        let none = search_moves_except(&grid, true, &all);
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn position_after_replays_moves() {
+        let (grid, red_go) = position_after(INIT_FEN, &["h2e2".to_string()]).unwrap();
+        assert!(!red_go);
+        assert_eq!(grid[7][7], ' ');
+        assert_eq!(grid[7][4], 'C');
+        // 解析不了 / 不合法的着法照引擎的做法跳过，不影响后续
+        let (grid2, _) = position_after(INIT_FEN, &["h2e2".into(), "z9z8".into()]).unwrap();
+        assert_eq!(grid2, grid);
+    }
+
+    #[test]
+    fn position_after_matches_engine_on_current_fen_with_history() {
+        // 前端传的是「当前局面 + 全部历史着法」：历史着法从当前局面已经走不动，
+        // 跳过之后必须仍然是当前局面，才能和引擎算的是同一个根节点。
+        let after = "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C4/9/RNBAKABNR b - - 0 1";
+        let (grid, red_go) = position_after(after, &["h2e2".to_string()]).unwrap();
+        assert!(!red_go);
+        assert_eq!(grid, fen_to_board(after).unwrap());
     }
 }

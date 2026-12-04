@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import BookPanel from "./components/BookPanel.vue";
 import ChessBoardCanvas from "./components/ChessBoardCanvas.vue";
 import EnginePanel from "./components/EnginePanel.vue";
@@ -20,6 +20,7 @@ import { useManualStore } from "./stores/manual";
 import { useSettingsStore } from "./stores/settings";
 import { useThemeStore } from "./stores/theme";
 import { useUpdateStore } from "./stores/update";
+import { useViewStore } from "./stores/view";
 
 const game = useGameStore();
 const engine = useEngineStore();
@@ -28,6 +29,7 @@ const manual = useManualStore();
 const prefs = useSettingsStore();
 const theme = useThemeStore();
 const updates = useUpdateStore();
+const view = useViewStore();
 
 /** 设置页占满整个窗口，打开时棋局保持原状 */
 const settingsOpen = ref(false);
@@ -79,6 +81,24 @@ function openSettings(tab: "board" | "engine" | "link" | "about" = "board") {
 
 /** 棋盘上的引擎提示箭头按设置页开关过滤 */
 const boardTips = computed(() => (prefs.board.tips ? engine.tips : []));
+
+/** 威胁提示：按设置页开关拉取当前局面被攻击到的己方棋子坐标 */
+const threatened = computed(() => {
+  if (!prefs.board.showThreat) return [];
+  return Object.keys(game.threatMap).map((k) => {
+    const [x, y] = k.split(",").map(Number);
+    return { x, y };
+  });
+});
+
+watch(
+  () => [game.fen, game.rows, prefs.board.showThreat] as const,
+  () => {
+    if (prefs.board.showThreat) void game.refreshThreats();
+    else game.threatMap = {};
+  },
+  { immediate: true, deep: true }
+);
 
 const SIDE_MIN = 264;
 /** 棋盘列与侧栏之间那条 8px 分隔条的实际宽度 */
@@ -165,11 +185,12 @@ function fitSideToBoard() {
   if (!body) return;
   // 棋盘能用的最大宽度（相当于面板收到最窄时），作为自动模式下的宽度上限：
   // 不能直接用当前棋盘列宽度，否则棋盘一旦占满列宽，窗口变高时棋盘就再也长不大了。
+  // 纯净模式没有侧栏，可用宽度就是整行宽度。
   body.style.setProperty(
     "--board-avail-w",
-    `${body.clientWidth - SIDE_MIN - SIDE_SPLITTER}px`
+    `${view.pure ? body.clientWidth : body.clientWidth - SIDE_MIN - SIDE_SPLITTER}px`
   );
-  if (!sideAuto.value) return;
+  if (view.pure || !sideAuto.value) return;
   const block = document.querySelector<HTMLElement>(".board-block");
   const bodyW = body.clientWidth;
   const blockW = block?.offsetWidth ?? 0;
@@ -211,6 +232,12 @@ function measured(selector: string): number {
 // 这里只修正内存中的显示值，不写回 localStorage：用户拖拽时保存的偏好值应保留，
 // 这样窗口之后再放大时面板仍能回到用户设定的尺寸。
 function clampAllPanels() {
+  if (view.pure) {
+    // 纯净模式下侧栏不可见，量到的面板高度是 0：只刷新棋盘可用宽度，
+    // 面板尺寸留到退出纯净模式后再夹，避免把用户调好的高度压扁。
+    fitSideToBoard();
+    return;
+  }
   if (sideAuto.value) {
     fitSideToBoard();
   } else {
@@ -288,6 +315,23 @@ const manualStyle = computed(() =>
 let layoutObserver: ResizeObserver | null = null;
 let boardObserver: ResizeObserver | null = null;
 
+// 切换纯净模式会改变棋盘可用空间（侧栏收起/恢复）：
+// --board-avail-w 只用容器宽度推算，先写好，棋盘下一次自适应就能拿到新上限；
+// 侧栏宽度与面板高度要等布局生效后再量，放到下一帧。
+watch(
+  () => view.pure,
+  (pure) => {
+    const body = document.querySelector<HTMLElement>(".game-body");
+    if (body) {
+      body.style.setProperty(
+        "--board-avail-w",
+        `${pure ? body.clientWidth : body.clientWidth - SIDE_MIN - SIDE_SPLITTER}px`
+      );
+    }
+    requestAnimationFrame(clampAllPanels);
+  }
+);
+
 onMounted(() => {
   theme.init();
   void game.load();
@@ -317,7 +361,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="game-shell">
+  <main class="game-shell" :class="{ pure: view.pure }">
     <ToolBar
       @open-settings="openSettings('board')"
       @open-save="openSavePanel"
@@ -339,6 +383,12 @@ onBeforeUnmount(() => {
               :flipped="game.flipped"
               :tips="boardTips"
               :animate="prefs.board.animate"
+              :animate-speed="prefs.board.animateSpeed"
+              :last-move-mark="prefs.board.lastMoveMark"
+              :selection-style="prefs.board.selectionStyle"
+              :show-threat="prefs.board.showThreat"
+              :threatened="threatened"
+              :ring-speed="prefs.board.ringSpeed"
               :board-skin="prefs.skin.board"
               :piece-skin="prefs.skin.piece"
               @cellClick="game.clickCell"

@@ -131,14 +131,15 @@ pub fn capture(x: i32, y: i32, w: i32, h: i32) -> Option<RgbImage> {
 }
 
 /// 依次点击两点（对应 `mouseClickByFront`），结束后恢复原鼠标位置。
-pub fn click(p1: (i32, i32), p2: (i32, i32), click_delay: u64, move_delay: u64) {
+/// `click_delay` 是按下到抬起之间的停顿，`inter_gap` 是两次点击之间的固定停顿。
+pub fn click(p1: (i32, i32), p2: (i32, i32), click_delay: u64, inter_gap: u64) {
     let mut origin = POINT::default();
     unsafe {
         let _ = GetCursorPos(&mut origin);
     }
     click_at(p1, click_delay);
-    if move_delay > 0 {
-        thread::sleep(Duration::from_millis(move_delay));
+    if inter_gap > 0 {
+        thread::sleep(Duration::from_millis(inter_gap));
     }
     click_at(p2, click_delay);
     unsafe {

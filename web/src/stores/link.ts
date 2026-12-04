@@ -260,12 +260,17 @@ export const useLinkStore = defineStore("link", {
       const game = useGameStore();
       const engine = useEngineStore();
       if (!game.fen) return;
+      // 绝杀着一落子，game.play() 会把 engineRed/engineBlack 清空（停掉自动对弈），
+      // 但连线仍要按本局的引擎方判读盘面对比：若这时把 robotBlack 传成 false，
+      // 引擎这手绝杀会被后端当成“对方已走棋”（flag 1），永远点不到目标平台。
+      // 对局结束后改用连线初始化时的 reverse 还原本局引擎方。
+      const robotBlack = game.gameOver ? this.reverse : game.engineBlack;
       try {
         await linkIpc.update(
           game.fen,
           engine.awaitingMove,
           this.mode === "watch",
-          game.engineBlack
+          robotBlack
         );
       } catch {
         // 局面暂不可解析时忽略，下一次变更会重试

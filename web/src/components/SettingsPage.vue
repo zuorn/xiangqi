@@ -22,6 +22,12 @@ import {
   pieceValue,
   DEFAULT_PIECE_THEME_ID
 } from "../services/pieceTheme";
+import type {
+  AnimateSpeed,
+  LastMoveMark,
+  RingSpeed,
+  SelectionStyle
+} from "../stores/settings";
 import BoardThemeThumb from "./BoardThemeThumb.vue";
 import PieceThemeThumb from "./PieceThemeThumb.vue";
 import BoardPreviewCanvas from "./BoardPreviewCanvas.vue";
@@ -42,7 +48,7 @@ type TabId = "board" | "engine" | "link" | "about";
 
 const tabs: { id: TabId; label: string; hint: string; color: string; icon: string }[] = [
   { id: "board", label: "棋盘与棋子", hint: "棋盘、棋子主题", color: "#d9813f", icon: "board" },
-  { id: "engine", label: "引擎设置", hint: "引擎、思考时间、深度", color: "#2f7de1", icon: "chart" },
+  { id: "engine", label: "引擎设置", hint: "引擎、思考时间、深度", color: "#2f7de1", icon: "chip" },
   { id: "link", label: "连线设置", hint: "扫描与点击节奏", color: "#2c8a79", icon: "cursor" },
   { id: "about", label: "关于", hint: "版本与更新", color: "#7c5cdb", icon: "info" }
 ];
@@ -71,7 +77,15 @@ function close() {
 
 /* ---------------- 棋盘与棋子 ---------------- */
 
-function setBoard(patch: { animate?: boolean; tips?: boolean }) {
+function setBoard(patch: {
+  animate?: boolean;
+  tips?: boolean;
+  animateSpeed?: AnimateSpeed;
+  lastMoveMark?: LastMoveMark;
+  selectionStyle?: SelectionStyle;
+  showThreat?: boolean;
+  ringSpeed?: RingSpeed;
+}) {
   prefs.setBoard(patch);
 }
 
@@ -82,6 +96,33 @@ function resetBoard() {
 function flipBoard() {
   game.toggleFlip();
 }
+
+/* 动画速度分段选项 */
+const ANIMATE_SPEEDS: { id: AnimateSpeed; label: string }[] = [
+  { id: "off", label: "关" },
+  { id: "fast", label: "快" },
+  { id: "normal", label: "标准" },
+  { id: "slow", label: "慢" }
+];
+
+/* 走棋标记二选一 */
+const LAST_MARK_OPTIONS: { id: LastMoveMark; label: string }[] = [
+  { id: "ring", label: "旋转光圈" },
+  { id: "box", label: "方框" }
+];
+
+/* 选子样式二选一 */
+const SELECT_STYLE_OPTIONS: { id: SelectionStyle; label: string }[] = [
+  { id: "lift", label: "抬起" },
+  { id: "box", label: "选择框" }
+];
+
+/* 光圈旋转速度分段选项 */
+const RING_SPEEDS: { id: RingSpeed; label: string }[] = [
+  { id: "slow", label: "慢" },
+  { id: "normal", label: "标准" },
+  { id: "fast", label: "快" }
+];
 
 /* 皮肤：棋子材质 / 棋盘主题。两者都是「内置多套 + 可自定义图片」。 */
 const skinBusy = ref(false);
@@ -478,6 +519,12 @@ function openIssues() {
               <rect x="3.5" y="3.5" width="17" height="17" rx="2" />
               <path d="M3.5 12h17M12 3.5v17M7.5 3.5v17M16.5 3.5v17" />
             </svg>
+            <svg v-else-if="tab.icon === 'chip'" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="6.5" y="6.5" width="11" height="11" rx="2" />
+              <rect x="10" y="10" width="4" height="4" rx="1" />
+              <path d="M9.5 6.5v-3M14.5 6.5v-3M9.5 17.5v3M14.5 17.5v3" />
+              <path d="M6.5 9.5h-3M6.5 14.5h-3M17.5 9.5h3M17.5 14.5h3" />
+            </svg>
             <svg v-else-if="tab.icon === 'chart'" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 19V5M4 19h16" />
               <path d="m7.5 15 3.5-4 3 2.5L19 8" />
@@ -641,6 +688,126 @@ function openIssues() {
             </div>
           </div>
 
+          <div class="card block">
+            <div class="block-head">
+              <span class="block-title">动画速度</span>
+            </div>
+            <div class="preview-strip">
+              <BoardPreviewCanvas
+                :board-skin="prefs.skin.board"
+                :piece-skin="prefs.skin.piece"
+                :band="{ top: 5.35, bottom: 6.65 }"
+                :preview-pieces="[['C', 4, 6]]"
+                :animate-speed="prefs.board.animateSpeed"
+                fit="cover"
+              />
+            </div>
+            <div class="seg-track seg-track--4">
+              <button
+                v-for="opt in ANIMATE_SPEEDS"
+                :key="opt.id"
+                class="seg"
+                :class="{ on: prefs.board.animateSpeed === opt.id }"
+                type="button"
+                @click="setBoard({ animateSpeed: opt.id })"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="card block">
+            <div class="two-col">
+              <div class="two-col__text">
+                <span class="block-title">走棋标记</span>
+                <span class="block-note">最后一步落在哪里</span>
+              </div>
+              <div class="option-grid option-grid--2">
+                <button
+                  v-for="opt in LAST_MARK_OPTIONS"
+                  :key="opt.id"
+                  class="option-card"
+                  :class="{ on: prefs.board.lastMoveMark === opt.id }"
+                  type="button"
+                  @click="setBoard({ lastMoveMark: opt.id })"
+                >
+                  <span class="option-card__art">
+                    <PieceThemeThumb :value="prefs.skin.piece" />
+                  </span>
+                  <span class="option-card__name">{{ opt.label }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card block">
+            <div class="two-col">
+              <div class="two-col__text">
+                <span class="block-title">选子样式</span>
+                <span class="block-note">点选棋子时的表现</span>
+              </div>
+              <div class="option-grid option-grid--2">
+                <button
+                  v-for="opt in SELECT_STYLE_OPTIONS"
+                  :key="opt.id"
+                  class="option-card"
+                  :class="{ on: prefs.board.selectionStyle === opt.id }"
+                  type="button"
+                  @click="setBoard({ selectionStyle: opt.id })"
+                >
+                  <span class="option-card__art">
+                    <PieceThemeThumb :value="prefs.skin.piece" />
+                  </span>
+                  <span class="option-card__name">{{ opt.label }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row last">
+              <div class="row-text">
+                <span class="row-label">威胁提示</span>
+                <span class="row-hint">受威胁且无保护的己方棋子标红晕</span>
+              </div>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  :checked="prefs.board.showThreat"
+                  @change="setBoard({ showThreat: ($event.target as HTMLInputElement).checked })"
+                />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="card block">
+            <div class="block-head">
+              <span class="block-title">光圈旋转速度</span>
+            </div>
+            <div class="preview-strip">
+              <BoardPreviewCanvas
+                :board-skin="prefs.skin.board"
+                :piece-skin="prefs.skin.piece"
+                :band="{ top: 5.35, bottom: 6.65 }"
+                :preview-pieces="[['C', 4, 6]]"
+                fit="cover"
+              />
+            </div>
+            <div class="seg-track seg-track--3">
+              <button
+                v-for="opt in RING_SPEEDS"
+                :key="opt.id"
+                class="seg"
+                :class="{ on: prefs.board.ringSpeed === opt.id }"
+                type="button"
+                @click="setBoard({ ringSpeed: opt.id })"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+
           <div class="card">
             <div class="row">
               <div class="row-text">
@@ -683,7 +850,7 @@ function openIssues() {
 
           <footer class="panel-foot">
             <button class="btn ghost" type="button" @click="resetBoard">恢复默认</button>
-            <span class="panel-tip">默认：开启动画与引擎提示箭头</span>
+            <span class="panel-tip">默认：标准动画、旋转光圈、抬起选子、威胁提示开启</span>
           </footer>
         </div>
 
@@ -1091,7 +1258,7 @@ function openIssues() {
             <div class="row last">
               <div class="row-text">
                 <span class="row-label">混合识别</span>
-                <span class="row-hint">模板匹配与像素比对同时参与，识别更稳但更占 CPU</span>
+                <span class="row-hint">当前版本只用 YOLO 识别，模板匹配待接入（此开关暂不生效）</span>
               </div>
               <label class="switch">
                 <input type="checkbox" v-model="linkDraft.mixed" @change="saveLink" />
@@ -1738,6 +1905,100 @@ function openIssues() {
   padding: 3px;
   border-radius: 10px;
   background: var(--bg-sunken);
+}
+
+.seg-track--4 {
+  max-width: 420px;
+}
+
+.seg-track--3 {
+  max-width: 320px;
+}
+
+/* 预览条带：动画速度 / 光圈转速卡片顶部的横向棋盘小样 */
+.preview-strip {
+  height: 96px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.preview-strip :deep(.board-preview-canvas) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 二选一选项卡片：左文右图，对应截图里走棋标记 / 选子样式 */
+.two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 16px;
+  align-items: center;
+}
+
+.two-col__text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.option-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.option-grid--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.option-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-sunken);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.option-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.option-card.on {
+  border-color: var(--link-fg);
+  background: var(--bg-active);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.option-card__art {
+  display: block;
+  width: 100%;
+  height: 44px;
+}
+
+.option-card__name {
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.option-card.on .option-card__name {
+  color: var(--link-fg);
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .two-col {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
 }
 
 .seg {

@@ -46,8 +46,9 @@ export const engineIpc = {
     moves: string[],
     model: string | null = null,
     value: number | null = null,
-    maxDepth: number | null = null
-  ) => invoke<void>("engine_analyze", { fen, moves, model, value, maxDepth }),
+    maxDepth: number | null = null,
+    exclude: string[] = []
+  ) => invoke<void>("engine_analyze", { fen, moves, model, value, maxDepth, exclude }),
   stop: () => invoke<void>("engine_stop"),
   shutdown: () => invoke<void>("engine_shutdown"),
   onInfo: (cb: (info: EngineInfo) => void) =>

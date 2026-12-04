@@ -148,7 +148,8 @@ body {
   align-items: stretch;
   /* 子级（工具栏/正文）允许收缩到窗口实际宽度，避免内部内容把整层横向撑出 */
   min-width: 0;
-  padding: 8px 10px 10px;
+  /* 顶部不留内边距：工具栏直接贴住窗口标题栏，中下左右保持原样 */
+  padding: 0 10px 10px;
   /* 去掉工具栏与正文之间的纵向间距：棋盘/评估条顶部直接贴住工具栏底边 */
   gap: 0;
 }
@@ -258,7 +259,8 @@ body {
 .row-splitter {
   flex: none;
   align-self: stretch;
-  height: 6px;
+  /* 与 .side-splitter 同为 8px：上下面板间隙与左右间隙一致 */
+  height: 8px;
   position: relative;
   cursor: row-resize;
 }
@@ -272,7 +274,8 @@ body {
   content: "";
   position: absolute;
   left: 50%;
-  top: 2px;
+  /* 8px 热区内垂直居中，拖拽提示线不会偏上 */
+  top: 3px;
   width: 36px;
   height: 2px;
   transform: translateX(-50%);
@@ -307,13 +310,30 @@ body.resizing-row * {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  /* 上下间距由 row-splitter 自己提供（8px），与左右 side-splitter 等宽；
+     再叠 flex gap 会变成 8+8+6=22px，比左右宽出一大截。 */
+  gap: 0;
   /* 侧栏整体不允许纵向滚动：高度由各面板 + 面板内列表自行消化，
      避免外层滚动条与内层列表滚动条叠在一起、互相挤压造成抖动和误拖。 */
   overflow-y: hidden;
   padding-right: 2px;
   /* 棋盘仍紧贴工具栏，侧栏面板留一点呼吸感，不和工具栏边框粘在一起 */
   margin-top: 8px;
+}
+
+/* 纯净模式：只保留工具栏和棋盘。侧栏、拖拽分隔条、局势图，
+   以及棋盘下方的导航条一起收起，棋盘按整个窗口的剩余空间放大。 */
+.game-shell.pure .side-splitter,
+.game-shell.pure .side-area,
+.game-shell.pure .score-chart,
+.game-shell.pure .nav-bar {
+  display: none;
+}
+
+/* 面板收起后棋盘列变宽：棋盘在剩余空间里居中，不贴左上角留一大片空白 */
+.game-shell.pure .board-col,
+.game-shell.pure .board-area {
+  justify-content: center;
 }
 
 .title {

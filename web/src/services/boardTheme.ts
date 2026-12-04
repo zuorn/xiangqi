@@ -724,9 +724,29 @@ function drawRiverText(c: Ctx, text: string, color: string, alpha: number) {
     c.fillText(text[2], POS + PIECE * 5, cy);
     c.fillText(text[3], POS + PIECE * 6, cy);
   } else {
-    const size = PIECE * 0.58;
-    c.font = `bold ${size}px ${FACE_FONT}`;
-    c.fillText(text, W / 2, cy);
+    // 非四字（拉丁字母，如 RCHESS）：用衬线体逐字加宽字距铺开，横贯河界中间，
+    // 避免 6 个字母挤成一团、也不至于用楷体的西文字形显得别扭。
+    const size = PIECE * 0.6;
+    // actualBoundingBox 是相对 textBaseline 量的，必须先切到 alphabetic 再测量，
+    // 否则拿到的是「middle 中线到墨迹上下缘」的距离，反推出的基线会整行偏上。
+    c.textBaseline = "alphabetic";
+    c.font = `600 ${size}px "Optima", "Palatino Linotype", "Book Antiqua", Georgia, "Times New Roman", serif`;
+    const chars = Array.from(text);
+    const widths = chars.map((ch) => c.measureText(ch).width);
+    const track = size * 0.18;
+    const total =
+      widths.reduce((sum, w) => sum + w, 0) + track * Math.max(0, chars.length - 1);
+    // 按字形墨迹上下缘（而不是 em 框中线）垂直居中：全大写没有下伸部，
+    // 直接以 middle 落笔会让字母整体偏上，这里按 ascent/descent 反推基线。
+    const metrics = c.measureText(text);
+    const ascent = metrics.actualBoundingBoxAscent || size * 0.7;
+    const descent = metrics.actualBoundingBoxDescent || 0;
+    const baseline = cy + (ascent - descent) / 2;
+    let x = W / 2 - total / 2;
+    chars.forEach((ch, i) => {
+      c.fillText(ch, x + widths[i] / 2, baseline);
+      x += widths[i] + track;
+    });
   }
   c.restore();
 }

@@ -58,7 +58,7 @@ function apply() {
         </div>
         <div class="setting-row">
           <label class="setting">
-            走子间隔(ms)
+            走法间隔(ms)
             <input
               type="number"
               min="0"

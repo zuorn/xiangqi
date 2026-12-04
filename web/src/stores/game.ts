@@ -21,6 +21,10 @@ export interface StepPair {
   to: CellPoint;
 }
 
+export interface ThreatMap {
+  [key: string]: boolean;
+}
+
 export type Side = "red" | "black";
 
 export interface SessionSnapshot {
@@ -38,6 +42,8 @@ export interface SessionSnapshot {
   savedMoves: number;
   engineRed: boolean;
   engineBlack: boolean;
+  /** 最后一步由引擎走出（换着要收回的就是它）；空表示最后一步不是引擎走的 */
+  lastEngineMove: string | null;
 }
 
 function moveString(from: CellPoint, to: CellPoint): string {
@@ -57,6 +63,21 @@ function toggleFenSide(fen: string): string | null {
   return `${parts[0]} ${side} - - 0 1`;
 }
 
+export interface SwapSnapshot {
+  fen: string;
+  rows: string[];
+  redGo: boolean;
+  history: string[];
+  scores: (number | null)[];
+  lastStep: StepPair | null;
+  message: string;
+  gameOver: boolean;
+  lastEngineMove: string | null;
+}
+
+/** 三次重复自动换着时，同一局面最多连续排掉的着法数；排到上限仍重复就照常走 */
+const REPEAT_SWAP_LIMIT = 6;
+
 export const useGameStore = defineStore("game", {
   state: () => ({
     fen: "",
@@ -71,6 +92,7 @@ export const useGameStore = defineStore("game", {
     ready: false,
     engineRed: false,
     engineBlack: false,
+    lastEngineMove: null as string | null,
     oneShotSide: null as Side | null,
     flipped: false,
     replayMode: false,
@@ -78,7 +100,9 @@ export const useGameStore = defineStore("game", {
     savedPath: null as string | null,
     savedMoves: 0,
     historyVersion: 0,
-    error: ""
+    error: "",
+    /** 受威胁棋子坐标表（"x,y" → true），由威胁提示开关触发后台刷新 */
+    threatMap: {} as ThreatMap
   }),
   getters: {
     turn(state): Side {
@@ -113,6 +137,7 @@ export const useGameStore = defineStore("game", {
         this.replayMode = false;
         this.startFen = state.fen;
         this.oneShotSide = null;
+        this.lastEngineMove = null;
         this.savedPath = null;
         this.savedMoves = 0;
         this.historyVersion++;
@@ -124,6 +149,7 @@ export const useGameStore = defineStore("game", {
         const engine = useEngineStore();
         engine.clearLines();
         engine.clearEvaluation();
+        engine.clearBans();
         if (this.autoPlaying) {
           this.maybeTriggerEngineMove();
         } else if (engine.analyzing) {
@@ -149,6 +175,7 @@ export const useGameStore = defineStore("game", {
         this.engineRed = false;
         this.engineBlack = false;
         this.oneShotSide = null;
+        this.lastEngineMove = null;
         this.replayMode = true;
         this.fen = state.fen;
         this.rows = state.rows;
@@ -172,6 +199,7 @@ export const useGameStore = defineStore("game", {
         } else {
           engine.clearLines();
         }
+        engine.clearBans();
       } catch (e) {
         this.error = `回放失败：${String(e)}`;
       }
@@ -218,7 +246,8 @@ export const useGameStore = defineStore("game", {
         savedPath: this.savedPath,
         savedMoves: this.savedMoves,
         engineRed: this.engineRed,
-        engineBlack: this.engineBlack
+        engineBlack: this.engineBlack,
+        lastEngineMove: this.lastEngineMove
       };
     },
     restoreSession(snap: SessionSnapshot) {
@@ -237,6 +266,7 @@ export const useGameStore = defineStore("game", {
       this.savedMoves = snap.savedMoves;
         this.engineRed = snap.engineRed;
         this.engineBlack = snap.engineBlack;
+        this.lastEngineMove = snap.lastEngineMove ?? null;
         this.oneShotSide = null;
         this.error = "";
       this.historyVersion++;
@@ -286,6 +316,8 @@ export const useGameStore = defineStore("game", {
     },
     async play(from: CellPoint, to: CellPoint): Promise<boolean> {
       if (this.replayMode) return false;
+      // 任何一步落子都会让「上一步由引擎走出」的状态失效，引擎自己走棋后再单独标记。
+      this.lastEngineMove = null;
       try {
         const mv = moveString(from, to);
         const capture = this.pieceAt(to.x, to.y) !== " ";
@@ -401,6 +433,133 @@ export const useGameStore = defineStore("game", {
         }
       });
     },
+    /**
+     * 换着：「出着」让引擎先走一步，之后想改这一手就用换着。
+     * - 引擎还在思考时：把眼下的首选着法排掉，重新算一步；
+     * - 引擎刚走完一步时：收回这一步，换个着法重走。
+     * 同一局面连续换着会把排掉的着法累加，直到没有别的选择为止。
+     */
+    async swapMove(): Promise<void> {
+      if (!this.ready || this.replayMode || this.gameOver) return;
+      const engine = useEngineStore();
+      if (!engine.selected) {
+        this.message = "请先添加引擎";
+        return;
+      }
+
+      const last = this.lastEngineMove;
+      const lastMatches =
+        !!last &&
+        this.history.length > 0 &&
+        this.history[this.history.length - 1] === last;
+      // 出着正在思考时（一次性走子），换着只换这一步的候选；
+      // 其余情况只要引擎刚走完一步，就先把这步收回来再换。
+      const pendingOneShot = this.oneShotSide === this.turn;
+
+      if (lastMatches && !pendingOneShot) {
+        const snap = this.captureState();
+        await engine.stop(false);
+        if (!(await this.undoLastPly())) {
+          this.restoreState(snap);
+          this.message = "换着失败：无法回退这一步";
+          return;
+        }
+        engine.addBan(this.fen, last);
+        this.oneShotSide = this.turn;
+        this.message = "换着：另选一步…";
+        const started = await engine.move(
+          this.fen,
+          this.history,
+          { ply: this.history.length, redToMove: this.redGo },
+          engine.bansFor(this.fen)
+        );
+        if (!started) {
+          // 没有可换的着法：整步棋退回去，棋盘保持原样
+          this.restoreState(snap);
+          this.oneShotSide = null;
+          engine.clearBans();
+          this.message = engine.error || "这个局面没有其他可换的着法";
+        }
+        return;
+      }
+
+      if (engine.awaitingMove) {
+        const cand = engine.currentCandidate;
+        if (!cand) {
+          this.message = "引擎还没算出候选着法，稍后再点换着";
+          return;
+        }
+        engine.addBan(this.fen, cand);
+        this.message = "换着：另选一步…";
+        const started = await engine.move(
+          this.fen,
+          this.history,
+          { ply: this.history.length, redToMove: this.redGo },
+          engine.bansFor(this.fen)
+        );
+        if (!started) {
+          engine.clearBans();
+          this.message = engine.error || "这个局面没有其他可换的着法";
+        }
+        return;
+      }
+
+      this.message = "当前没有可更换的引擎着法";
+    },
+    /** 回退最后一着（只改局面，不启动引擎），换着收回引擎刚走的一步时用 */
+    async undoLastPly(): Promise<boolean> {
+      if (!this.history.length) return false;
+      const moves = this.history.slice(0, -1);
+      try {
+        const state = await manualIpc.position(this.startFen, moves);
+        this.history = moves;
+        this.scores = this.scores.slice(0, moves.length + 1);
+        this.fen = state.fen;
+        this.rows = state.rows;
+        this.redGo = state.redGo;
+        this.selected = null;
+        this.lastStep = moves.length
+          ? parseEngineMove(moves[moves.length - 1])
+          : null;
+        this.gameOver = false;
+        this.lastEngineMove = null;
+        this.historyVersion++;
+        this.message = state.redGo ? "红方走棋" : "黑方走棋";
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    /** 换着失败要退回原样时，先留一份棋盘快照 */
+    captureState(): SwapSnapshot {
+      return {
+        fen: this.fen,
+        rows: [...this.rows],
+        redGo: this.redGo,
+        history: [...this.history],
+        scores: [...this.scores],
+        lastStep: this.lastStep
+          ? { from: { ...this.lastStep.from }, to: { ...this.lastStep.to } }
+          : null,
+        message: this.message,
+        gameOver: this.gameOver,
+        lastEngineMove: this.lastEngineMove
+      };
+    },
+    restoreState(snap: SwapSnapshot) {
+      this.fen = snap.fen;
+      this.rows = snap.rows;
+      this.redGo = snap.redGo;
+      this.history = snap.history;
+      this.scores = snap.scores;
+      this.lastStep = snap.lastStep;
+      this.message = snap.message;
+      this.gameOver = snap.gameOver;
+      this.selected = null;
+      this.lastEngineMove = snap.lastEngineMove;
+      this.historyVersion++;
+      useEngineStore().clearLines();
+    },
     async stopAutoPlay() {
       if (!this.autoPlaying) return;
       this.oneShotSide = null;
@@ -438,26 +597,111 @@ export const useGameStore = defineStore("game", {
         this.scores[ply] = score;
       }
     },
+    /** 后台刷新受威胁棋子表：拉取当前局面下被敌方攻击到的己方棋子。 */
+    async refreshThreats() {
+      if (!inTauri() || !this.ready || this.gameOver) {
+        this.threatMap = {};
+        return;
+      }
+      try {
+        const result = await ipc.threats(this.fen);
+        const map: ThreatMap = {};
+        for (const p of result.threatened ?? []) map[`${p.x},${p.y}`] = true;
+        this.threatMap = map;
+      } catch {
+        this.threatMap = {};
+      }
+    },
     async playEngineMove(mv: string): Promise<boolean> {
       if (!this.ready || this.gameOver) return false;
       const parsed = parseEngineMove(mv);
       if (!parsed) return false;
       return await this.play(parsed.from, parsed.to);
     },
+    /** 走完 mv 后，同一局面（棋盘 + 行棋方）在这一局里出现过几次；失败按 0 处理。 */
+    async countRepetition(mv: string): Promise<number> {
+      if (!inTauri() || !this.startFen) return 0;
+      try {
+        return await manualIpc.repetition(this.startFen, [...this.history, mv]);
+      } catch {
+        return 0;
+      }
+    },
     async onEngineBestMove(mv: string | null) {
       if (!mv || this.gameOver) return;
       const oneShot = this.oneShotSide === this.turn;
       // 一次性出着不依赖执红/执黑开关，单独放行
       if (!oneShot && (!this.autoPlaying || !this.enginePlays(this.turn))) return;
-      const parsed = parseEngineMove(mv);
-      if (!parsed) return;
-      if (oneShot) this.oneShotSide = null;
       // 等棋盘上一步动画播完再落子：思考时间极短时引擎可能连着出着，
       // 不排队会让后一着截断前一着的动画，看起来像"没有动画"。
       await waitBoardIdle();
       // 等待期间局面可能已结束或重置，重新确认再落子。
-      if (this.gameOver || !this.ready) return;
-      await this.play(parsed.from, parsed.to);
-    }
+      if (this.gameOver || !this.ready) {
+        this.oneShotSide = null;
+        return;
+      }
+      const engine = useEngineStore();
+      // 新一轮搜索已经开始（例如用户在此期间点了出着/换着），这条着法作废
+      if (engine.awaitingMove) return;
+      const banned = engine.bansFor(this.fen);
+      let chosen = mv;
+      if (banned.includes(chosen)) {
+        // 少数引擎不认 searchmoves，返回的仍是被排掉的着法；
+        // 这时退而用多路分析里的下一条着法顶上。
+        const alt =
+          engine.lines
+            .map((l) => l.pv[0])
+            .find((m) => m && !banned.includes(m)) ?? null;
+        if (!alt) {
+          this.message = "这个局面没有其他可换的着法";
+          engine.clearBans();
+          this.oneShotSide = null;
+          return;
+        }
+        chosen = alt;
+      }
+      const parsed = parseEngineMove(chosen);
+      if (!parsed) {
+        this.oneShotSide = null;
+        return;
+      }
+
+      // 三次重复自动换着：这一步落地会让同一局面第三次出现时，不落子，
+      // 直接把这一步排掉重算（连续排到上限仍重复才照常走，避免卡死）。
+      const fenBefore = this.fen;
+      const repeats =
+        banned.length < REPEAT_SWAP_LIMIT
+          ? await this.countRepetition(chosen)
+          : 0;
+      if (this.gameOver || !this.ready || this.fen !== fenBefore || engine.awaitingMove) {
+        return;
+      }
+      if (repeats >= 3) {
+        engine.addBan(fenBefore, chosen);
+        this.oneShotSide = oneShot ? this.turn : null;
+        this.message = "换着：避开三次重复…";
+        const started = await engine.move(
+          fenBefore,
+          this.history,
+          { ply: this.history.length, redToMove: this.redGo },
+          engine.bansFor(fenBefore)
+        );
+        if (!started) {
+          // 没有别的着法可换（或引擎不可用）：退回原来这一步，别把对局卡住
+          engine.clearBans();
+          this.oneShotSide = oneShot ? this.turn : null;
+          if (await this.play(parsed.from, parsed.to)) {
+            this.lastEngineMove = chosen;
+          }
+          this.oneShotSide = null;
+        }
+        return;
+      }
+
+      if (oneShot) this.oneShotSide = null;
+      if (await this.play(parsed.from, parsed.to)) {
+        this.lastEngineMove = chosen;
+      }
+    },
   }
 });

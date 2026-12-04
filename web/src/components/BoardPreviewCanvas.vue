@@ -10,6 +10,7 @@ import {
   type BoardStyle
 } from "../services/boardTheme";
 import { drawPieceDisc, pieceStyleOf, resolvePieceImage } from "../services/pieceTheme";
+import { ANIMATE_MS, type AnimateSpeed } from "../stores/settings";
 
 /**
  * 设置页「棋盘与棋子」顶部的迷你棋盘预览：
@@ -21,15 +22,34 @@ const props = defineProps({
   pieceSkin: { type: String, default: "" },
   showPieces: { type: Boolean, default: true },
   /** cover=填满容器居中裁切（左侧大预览）；contain=整张条带完整放入（右侧小预览） */
-  fit: { type: String, default: "cover" }
+  fit: { type: String, default: "cover" },
+  /** 自定义裁剪条带（按行号计）；默认取黑卒行—红兵行这一整段 */
+  band: { type: Object as () => { top: number; bottom: number } | undefined, default: undefined },
+  /** 自定义演示棋子：[棋子字符, 列, 行]；默认使用内置排布 */
+  previewPieces: {
+    type: Array as () => Array<[string, number, number]>,
+    default: undefined
+  },
+  /** 传入后开启往返移动演示，节奏跟随该动画速度档位 */
+  animateSpeed: { type: String as () => AnimateSpeed, default: undefined }
 });
 
 const { PIECE, POS, W, H } = BOARD;
 
 // 预览裁剪窗口：只显示中部这段（覆盖黑卒行、河界、红兵行）。
-const CROP_TOP = PIECE * 2.2;
-const CROP_BOTTOM = PIECE * 7.8;
-const CROP_H = CROP_BOTTOM - CROP_TOP;
+const DEFAULT_CROP_TOP = PIECE * 2.2;
+const DEFAULT_CROP_BOTTOM = PIECE * 7.8;
+
+/** 当前条带上下界（棋盘坐标 y）。 */
+function cropTop(): number {
+  return props.band ? POS + PIECE * props.band.top : DEFAULT_CROP_TOP;
+}
+function cropBottom(): number {
+  return props.band ? POS + PIECE * props.band.bottom : DEFAULT_CROP_BOTTOM;
+}
+function cropH(): number {
+  return cropBottom() - cropTop();
+}
 
 const PIECE_TYPES: Record<string, string> = {
   r: "chariot", n: "horse", b: "elephant", a: "advisor", k: "king", c: "cannon", p: "pawn"
@@ -44,6 +64,84 @@ const PREVIEW_PIECES: Array<[string, number, number]> = [
   ["p", 0, 3], ["p", 2, 3], ["p", 4, 3], ["p", 6, 3], ["n", 7, 3], ["p", 8, 3],
   ["P", 0, 6], ["C", 1, 6], ["P", 2, 6], ["P", 4, 6], ["P", 6, 6], ["P", 8, 6]
 ];
+
+function previewList(): Array<[string, number, number]> {
+  return props.previewPieces ?? PREVIEW_PIECES;
+}
+
+// —— 往返移动演示（动画速度预览） ——
+/** 演示往返的两个端点列号与行号。 */
+const DEMO_ROUTE = { fromCol: 2, toCol: 6, row: 6 };
+/** 每端停留时长（毫秒）。 */
+const DEMO_PAUSE = 600;
+
+/** 当前档位的走子时长；"off" 返回 0。 */
+function demoDuration(): number {
+  const s = props.animateSpeed ?? "normal";
+  if (s === "off") return 0;
+  return ANIMATE_MS[s];
+}
+
+function easeInOutCubic(k: number): number {
+  return k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+}
+
+let rafId = 0;
+let cycleStart = 0;
+
+/** 计算演示棋子当前位置（棋盘逻辑坐标，已减去条带上界）；无演示模式返回 null。 */
+function demoPiece(): { ch: string; x: number; y: number } | null {
+  if (!props.animateSpeed) return null;
+  const [ch, , row] = previewList()[0] ?? ["C", DEMO_ROUTE.fromCol, DEMO_ROUTE.row];
+  const top = cropTop();
+  const y = POS + PIECE * row - top;
+  const dur = demoDuration();
+  const { fromCol, toCol } = DEMO_ROUTE;
+
+  if (dur === 0) {
+    // 关闭动画：棋子静止在中点。
+    const x = POS + PIECE * ((fromCol + toCol) / 2);
+    return { ch, x, y };
+  }
+
+  const cycle = dur * 2 + DEMO_PAUSE * 2;
+  const t = (performance.now() - cycleStart) % cycle;
+  let k: number;
+  let col: number;
+  if (t < dur) {
+    k = easeInOutCubic(t / dur);
+    col = fromCol + (toCol - fromCol) * k;
+  } else if (t < dur + DEMO_PAUSE) {
+    col = toCol;
+  } else if (t < dur + DEMO_PAUSE + dur) {
+    k = easeInOutCubic((t - dur - DEMO_PAUSE) / dur);
+    col = toCol - (toCol - fromCol) * k;
+  } else {
+    col = fromCol;
+  }
+  return { ch, x: POS + PIECE * col, y };
+}
+
+function stopLoop() {
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = 0;
+}
+
+function frame() {
+  rafId = 0;
+  draw();
+  if (props.animateSpeed) rafId = requestAnimationFrame(frame);
+}
+
+function startLoop() {
+  stopLoop();
+  cycleStart = performance.now();
+  if (!props.animateSpeed) {
+    draw();
+    return;
+  }
+  rafId = requestAnimationFrame(frame);
+}
 
 const pieceImgs = new Map<string, HTMLImageElement>();
 
@@ -171,12 +269,14 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cw, chh);
 
+  const top = cropTop();
+  const h = cropH();
   const contain = props.fit === "contain";
   const scale = contain
-    ? Math.min(cw / W, chh / CROP_H)
-    : Math.max(cw / W, chh / CROP_H);
+    ? Math.min(cw / W, chh / h)
+    : Math.max(cw / W, chh / h);
   const offX = (cw - W * scale) / 2;
-  const offY = (chh - CROP_H * scale) / 2;
+  const offY = (chh - h * scale) / 2;
   ctx.save();
   ctx.translate(offX, offY);
   ctx.scale(scale, scale);
@@ -186,7 +286,8 @@ function draw() {
   if (bg) {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(bg, 0, CROP_TOP, W, CROP_H, 0, 0, W, CROP_H);
+    // 离屏画布按 dpr 放大，源裁剪矩形需同步乘 dpr，避免背景与棋子错位。
+    ctx.drawImage(bg, 0, top * dpr, W * dpr, h * dpr, 0, 0, W, h);
   } else {
     paintBoard(ctx, {
       themeId: boardStyle.themeId,
@@ -195,10 +296,13 @@ function draw() {
     });
   }
 
-  if (props.showPieces) {
-    for (const [ch, col, row] of PREVIEW_PIECES) {
+  const demo = demoPiece();
+  if (demo) {
+    drawPiece(ctx, demo.x, demo.y, demo.ch);
+  } else if (props.showPieces) {
+    for (const [ch, col, row] of previewList()) {
       const x = POS + PIECE * col;
-      const y = POS + PIECE * row - CROP_TOP;
+      const y = POS + PIECE * row - top;
       drawPiece(ctx, x, y, ch);
     }
   }
@@ -229,6 +333,7 @@ onMounted(async () => {
   ro = new ResizeObserver(fit);
   ro.observe(el.parentElement ?? el);
   fit();
+  startLoop();
   const keys = [...new Set(Object.values(PIECE_TYPES).flatMap((type) => [`red_${type}`, `black_${type}`]))];
   await Promise.all(keys.map((k) => loadImage(k)));
   draw();
@@ -239,7 +344,19 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   ro?.disconnect();
   ro = null;
+  stopLoop();
 });
+
+watch(
+  () => [props.band, props.previewPieces],
+  () => draw(),
+  { deep: true }
+);
+
+watch(
+  () => props.animateSpeed,
+  () => startLoop()
+);
 
 watch(
   () => props.boardSkin,

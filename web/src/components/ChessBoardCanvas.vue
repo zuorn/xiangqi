@@ -17,6 +17,14 @@ import {
   type PieceStyle
 } from "../services/pieceTheme";
 import type { CellPoint, StepPair } from "../stores/game";
+import {
+  ANIMATE_MS,
+  RING_PERIOD,
+  type AnimateSpeed,
+  type LastMoveMark,
+  type RingSpeed,
+  type SelectionStyle
+} from "../stores/settings";
 
 const props = defineProps<{
   rows: string[];
@@ -26,6 +34,18 @@ const props = defineProps<{
   tips?: { rank: number; from: CellPoint; to: CellPoint }[];
   /** 走子动画开关（设置页「棋盘与棋子」里控制），关闭时直接跳到目标格 */
   animate?: boolean;
+  /** 走子动画速度：关 / 快 / 标准 / 慢 */
+  animateSpeed?: AnimateSpeed;
+  /** 最后一步落子处的标记样式：旋转光圈 / 方框 */
+  lastMoveMark?: LastMoveMark;
+  /** 点选棋子时的表现：抬起 / 选择框 */
+  selectionStyle?: SelectionStyle;
+  /** 受威胁且无保护的己方棋子标红晕 */
+  showThreat?: boolean;
+  /** 光圈（光晕流光）旋转速度 */
+  ringSpeed?: RingSpeed;
+  /** 受威胁棋子坐标集合（由上层按当前行棋方计算） */
+  threatened?: CellPoint[];
   /** 自定义棋盘皮肤底图（绝对路径 / data URL）；空串用程序化木纹棋盘 */
   boardSkin?: string;
   /** 棋子皮肤：空串=默认贴图，"builtin:<id>"=内置材质，其余=自定义材质图 */
@@ -102,9 +122,20 @@ let ro: ResizeObserver | null = null;
 let viewScale = 1;
 
 // —— 走棋动画 ——
-// 手感对准参考视频：固定约 0.2s，位移走“慢—快—慢”，只做平移不做抬起/缩放，
-// 走子棋子带自身投影、始终压在最上层，被吃棋子留到落子瞬间才消失。
-const MOVE_MS = 210;
+// 走子动画：位移走“慢—快—慢”，只做平移不做抬起/缩放，
+// 走子棋子带自身投影、始终压在最上层，被吃棋子留到落子瞬间才消失；时长随档位变化。
+
+/** 当前走子动画时长：随「动画速度」档位变化。 */
+function moveDuration(): number {
+  const speed = props.animateSpeed ?? "normal";
+  if (speed === "off") return 0;
+  return ANIMATE_MS[speed];
+}
+
+/** 光圈流光周期：随「光圈旋转速度」档位变化。 */
+function ringPeriod(): number {
+  return RING_PERIOD[props.ringSpeed ?? "normal"];
+}
 
 interface MoveAnimation {
   from: CellPoint;
@@ -192,16 +223,17 @@ function startMoveAnim(move: { from: CellPoint; to: CellPoint; ch: string; captu
     cancelAnimationFrame(rafId);
     rafId = 0;
   }
+  const duration = moveDuration();
   anim = {
     from: { ...move.from },
     to: { ...move.to },
     ch: move.ch,
     captured: move.captured,
     start: performance.now(),
-    duration: MOVE_MS
+    duration
   };
   // 让引擎着法排队等待本次动画播完，避免快速连续出着把画面截断。
-  noteBoardBusy(MOVE_MS);
+  noteBoardBusy(duration);
   captureFx = null;
   pendingCapture =
     move.captured !== " " && WORDS[move.captured] ? { x: move.to.x, y: move.to.y } : null;
@@ -261,7 +293,7 @@ function syncBoard() {
   const diff = diffBoard();
   prevRows = props.rows.map((r) => r);
   if (diff.kind === "move") {
-    if (prefersReducedMotion() || props.animate === false) {
+    if (prefersReducedMotion() || props.animate === false || props.animateSpeed === "off") {
       stopAnim();
       markerEpoch = props.lastStep ? performance.now() : 0;
       draw();
@@ -316,7 +348,12 @@ function fit() {
     : area.clientWidth - padX;
   const availW = capW - (evalBar?.offsetWidth ?? 0);
   const colGap = parseFloat(getComputedStyle(col).rowGap) || 0;
-  const chartMin = (chart && parseFloat(getComputedStyle(chart).minHeight)) || 110;
+  // 纯净模式会收起局势图（display: none）：这时不再预留它的最小高度，
+  // 否则棋盘会白白矮一截、没法真正最大化。
+  const chartMin =
+    chart && getComputedStyle(chart).display !== "none"
+      ? parseFloat(getComputedStyle(chart).minHeight) || 110
+      : 0;
   const budgetH = col.clientHeight - (nav?.offsetHeight ?? 34) - colGap - chartMin - padY;
   // 窗口矮到连局势图最小高度都放不下时，退回“只扣导航条”的口径，
   // 让棋盘继续按剩余空间缩小，而不是停在旧尺寸把下面顶出可视区。
@@ -350,6 +387,8 @@ function fit() {
 // 选中则是弹簧放大 + 轻抬 + 冷色光晕。
 const HALO_WHITE = "255, 251, 240";
 const HALO_BLUE_LIGHT = "168, 208, 255";
+/* 受威胁红晕用的红色：与危险色同色系，强度与选中光效一致 */
+const THREAT_RED = "233, 69, 53";
 const SEL_SCALE = 1.06;
 const SEL_KEYS: Array<[number, number]> = [
   [0, 1],
@@ -382,6 +421,65 @@ function selectionVisual(now: number, reduce: boolean) {
   const lift = Math.max(0, Math.min(1, (scale - 1) / (SEL_SCALE - 1))) * PIECE * 0.06;
   const pulse = 0.82 + 0.18 * Math.sin((now / 1000) * ((Math.PI * 2) / 2.6));
   return { scale, lift, pulse };
+}
+
+/** 选择框：在棋子四角画短直角括线，对应「选择框」样式。 */
+function drawSelectionBox(
+  c: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scale: number
+) {
+  const half = PIECE * 0.5 * scale;
+  const len = PIECE * 0.16;
+  const gap = PIECE * 0.03;
+  c.save();
+  c.strokeStyle = "rgba(120, 170, 255, 0.95)";
+  c.lineWidth = PIECE / 34;
+  c.lineCap = "round";
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const x0 = cx + sx * (half - gap);
+      const y0 = cy + sy * (half - gap);
+      c.beginPath();
+      c.moveTo(x0 - sx * len, y0);
+      c.lineTo(x0, y0);
+      c.lineTo(x0, y0 - sy * len);
+      c.stroke();
+    }
+  }
+  c.restore();
+}
+
+/** 落点方框：棋子外沿一圈浅色矩形描边，对应「方框」标记样式。 */
+function drawLastMoveBox(c: CanvasRenderingContext2D, cx: number, cy: number) {
+  const half = PIECE * 0.47;
+  const r = PIECE * 0.1;
+  c.save();
+  c.strokeStyle = "rgba(255, 251, 240, 0.9)";
+  c.lineWidth = PIECE / 30;
+  c.beginPath();
+  c.moveTo(cx - half + r, cy - half);
+  c.lineTo(cx + half - r, cy - half);
+  c.arcTo(cx + half, cy - half, cx + half, cy - half + r, r);
+  c.lineTo(cx + half, cy + half - r);
+  c.arcTo(cx + half, cy + half, cx + half - r, cy + half, r);
+  c.lineTo(cx - half + r, cy + half);
+  c.arcTo(cx - half, cy + half, cx - half, cy + half - r, r);
+  c.lineTo(cx - half, cy - half + r);
+  c.arcTo(cx - half, cy - half, cx - half + r, cy - half, r);
+  c.closePath();
+  c.stroke();
+  c.restore();
+}
+
+/**
+ * 受威胁红晕：沿用选中棋子的那层柔光（drawSoftHalo）和同样的强度，
+ * 只把冷色换成红色——所以两者观感一致，红晕不会压过选中的光效。
+ */
+function drawThreatGlow(c: CanvasRenderingContext2D, x: number, y: number) {
+  // 数值比选中光效（0.52）略收一点：同样强度下红色压在暖木底上看着更重。
+  drawSoftHalo(c, x, y, THREAT_RED, 0.46);
 }
 
 // 柔光光环：内缘藏在棋子下，外缘自然淡出，形成截图里那种“绒边”光晕。
@@ -445,26 +543,26 @@ function drawOriginSpark(c: CanvasRenderingContext2D, p: CellPoint, now: number,
   c.strokeStyle = `rgba(${HALO_WHITE}, 0.45)`;
   c.lineWidth = PIECE / 52;
   c.beginPath();
-  c.arc(cx, cy, PIECE * 0.42, 0, Math.PI * 2);
+  c.arc(cx, cy, PIECE * 0.34, 0, Math.PI * 2);
   c.stroke();
 
   c.save();
   c.translate(cx, cy);
   c.scale(twinkle, twinkle);
 
-  const dot = c.createRadialGradient(0, 0, 0, 0, 0, PIECE * 0.075);
+  const dot = c.createRadialGradient(0, 0, 0, 0, 0, PIECE * 0.11);
   dot.addColorStop(0, `rgba(${HALO_WHITE}, 0.9)`);
   dot.addColorStop(0.45, `rgba(${HALO_WHITE}, 0.28)`);
   dot.addColorStop(1, `rgba(${HALO_WHITE}, 0)`);
   c.fillStyle = dot;
   c.beginPath();
-  c.arc(0, 0, PIECE * 0.075, 0, Math.PI * 2);
+  c.arc(0, 0, PIECE * 0.11, 0, Math.PI * 2);
   c.fill();
 
-  const s = PIECE * 0.088;
+  const s = PIECE * 0.13;
   const w = s * 0.22;
   c.shadowColor = `rgba(${HALO_WHITE}, 0.7)`;
-  c.shadowBlur = PIECE * 0.06;
+  c.shadowBlur = PIECE * 0.07;
   c.fillStyle = `rgba(${HALO_WHITE}, 1)`;
   c.beginPath();
   c.moveTo(0, -s);
@@ -487,6 +585,13 @@ function drawLastMoveMarker(c: CanvasRenderingContext2D, now: number, reduce: bo
   const cx = POS + PIECE * viewX(step.to.x);
   const cy = POS + PIECE * viewY(step.to.y);
 
+  // 方框样式：只画一圈矩形描边，不画柔白光晕与流光。
+  if (props.lastMoveMark === "box") {
+    drawLastMoveBox(c, cx, cy);
+    drawOriginSpark(c, step.from, now, reduce);
+    return;
+  }
+
   let settle = 1;
   let boost = 1;
   if (!reduce && markerEpoch) {
@@ -501,7 +606,7 @@ function drawLastMoveMarker(c: CanvasRenderingContext2D, now: number, reduce: bo
 
   const pulse = reduce ? 1 : 0.9 + 0.1 * Math.sin((now / 1000) * ((Math.PI * 2) / 2.4));
   drawSoftHalo(c, cx, cy, HALO_WHITE, Math.min(1, 0.9 * pulse * boost), settle);
-  if (!reduce) drawHaloSheen(c, now, cx, cy, HALO_WHITE, Math.min(1, 0.8 * boost), 4200, settle);
+  if (!reduce) drawHaloSheen(c, now, cx, cy, HALO_WHITE, Math.min(1, 0.8 * boost), ringPeriod(), settle);
 
   drawOriginSpark(c, step.from, now, reduce);
 }
@@ -517,8 +622,15 @@ function drawSelectionHalo(
   if (!selected) return;
   const cx = POS + PIECE * viewX(selected.x);
   const cy = POS + PIECE * viewY(selected.y) - vis.lift;
+
+  // 选择框样式：四角括线，不画柔光与流光。
+  if (props.selectionStyle === "box") {
+    drawSelectionBox(c, cx, cy, vis.scale);
+    return;
+  }
+
   drawSoftHalo(c, cx, cy, HALO_BLUE_LIGHT, 0.52 * vis.pulse, vis.scale);
-  if (!reduce) drawHaloSheen(c, now, cx, cy, HALO_BLUE_LIGHT, 0.45, 5600, vis.scale);
+  if (!reduce) drawHaloSheen(c, now, cx, cy, HALO_BLUE_LIGHT, 0.45, ringPeriod(), vis.scale);
 }
 // 棋盘底纹（主题纹理 / 自定义底图、格线、河界字）缓存到离屏画布，动画帧只需贴图，
 // 避免每帧重绘上百条纹理曲线。
@@ -581,7 +693,7 @@ function ensureBackground(): HTMLCanvasElement | null {
   if (!bctx) return null;
   bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   bctx.clearRect(0, 0, W, H);
-  paintBoard(bctx, { themeId: boardStyle.themeId, customImg: boardCustomImg });
+  paintBoard(bctx, { themeId: boardStyle.themeId, customImg: boardCustomImg, riverText: "RCHESS" });
   bgStamp = stamp;
   return bgCanvas;
 }
@@ -719,6 +831,10 @@ function drawPieces(
   sel: { scale: number; lift: number } | null
 ) {
   let selectedCh = "";
+  const threatSet = new Set(
+    (props.threatened ?? []).map((p) => `${p.x},${p.y}`)
+  );
+  const showThreat = props.showThreat !== false;
   for (let row = 0; row < 10; row++) {
     const line = props.rows[row] ?? "";
     for (let col = 0; col < 9; col++) {
@@ -732,7 +848,10 @@ function drawPieces(
         selectedCh = ch;
         continue;
       }
-      drawPiece(c, POS + PIECE * viewX(col), POS + PIECE * viewY(row), ch >= "A" && ch <= "Z", word, pieceKey(ch));
+      const x = POS + PIECE * viewX(col);
+      const y = POS + PIECE * viewY(row);
+      if (showThreat && threatSet.has(`${col},${row}`)) drawThreatGlow(c, x, y);
+      drawPiece(c, x, y, ch >= "A" && ch <= "Z", word, pieceKey(ch));
     }
   }
 
@@ -763,8 +882,10 @@ function drawPieces(
   if (sel && selectedCh && props.selected) {
     const cx = POS + PIECE * viewX(props.selected.x);
     const cy = POS + PIECE * viewY(props.selected.y) - sel.lift;
+    // 选择框样式不做抬起阴影；抬起样式保留原位接触阴影。
+    const liftStyle = props.selectionStyle !== "box";
     // 抬起时原位留一圈接触阴影，抬升才有重量。
-    if (sel.lift > 0.5) {
+    if (liftStyle && sel.lift > 0.5) {
       const k = Math.min(1, sel.lift / (PIECE * 0.06));
       const sy = POS + PIECE * viewY(props.selected.y) + PIECE * 0.03;
       const r = PIECE * (0.33 + 0.07 * k);
@@ -854,7 +975,7 @@ function draw() {
     ctx.drawImage(bg, 0, 0, W, H);
     ctx.restore();
   } else {
-    paintBoard(ctx, { themeId: boardStyle.themeId, customImg: boardCustomImg });
+    paintBoard(ctx, { themeId: boardStyle.themeId, customImg: boardCustomImg, riverText: "RCHESS" });
   }
 
   // 走子动画期间先不显示上一着标记，等棋子落下后再亮起。
@@ -939,7 +1060,7 @@ watch(
   { deep: true }
 );
 watch(
-  () => [props.flipped, props.tips],
+  () => [props.flipped, props.tips, props.lastMoveMark, props.selectionStyle, props.showThreat, props.threatened, props.ringSpeed],
   () => draw(),
   { deep: true }
 );

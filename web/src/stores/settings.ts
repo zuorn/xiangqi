@@ -3,16 +3,54 @@ import { defineStore } from "pinia";
 const BOARD_KEY = "ui.boardPrefs";
 const SKIN_KEY = "ui.skinPrefs";
 
+/** 走子动画速度：关 / 快 / 标准 / 慢。"off" 等价于关闭动画。 */
+export type AnimateSpeed = "off" | "fast" | "normal" | "slow";
+/** 走棋标记：旋转光圈（柔白光晕 + 流光）或方框。 */
+export type LastMoveMark = "ring" | "box";
+/** 选子样式：抬起（弹簧放大 + 上浮 + 光晕）或选择框。 */
+export type SelectionStyle = "lift" | "box";
+/** 光圈旋转速度：慢 / 标准 / 快。 */
+export type RingSpeed = "slow" | "normal" | "fast";
+
+/** 各档走子动画时长（毫秒）。 */
+export const ANIMATE_MS: Record<Exclude<AnimateSpeed, "off">, number> = {
+  fast: 200,
+  normal: 350,
+  slow: 500
+};
+
+/** 各档光圈流光一圈的周期（毫秒），越大转得越慢。 */
+export const RING_PERIOD: Record<RingSpeed, number> = {
+  slow: 7200,
+  normal: 4200,
+  fast: 2200
+};
+
 export interface BoardPrefs {
   /** 走子动画（抬子—移动—落子），关闭后棋子直接跳到目标格 */
   animate: boolean;
   /** 引擎提示箭头（最佳着法与其它着法） */
   tips: boolean;
+  /** 走子动画速度；"off" 时棋子直接跳到目标格 */
+  animateSpeed: AnimateSpeed;
+  /** 最后一步落子处的标记样式 */
+  lastMoveMark: LastMoveMark;
+  /** 点选棋子时的表现 */
+  selectionStyle: SelectionStyle;
+  /** 受威胁且无保护的己方棋子标红晕 */
+  showThreat: boolean;
+  /** 光圈（选中光晕 / 落子流光）旋转速度 */
+  ringSpeed: RingSpeed;
 }
 
 export const DEFAULT_BOARD_PREFS: BoardPrefs = {
   animate: true,
-  tips: true
+  tips: true,
+  animateSpeed: "normal",
+  lastMoveMark: "ring",
+  selectionStyle: "lift",
+  showThreat: true,
+  ringSpeed: "normal"
 };
 
 /**
@@ -40,9 +78,26 @@ function loadBoard(): BoardPrefs {
     const raw = localStorage.getItem(BOARD_KEY);
     if (!raw) return { ...DEFAULT_BOARD_PREFS };
     const saved = JSON.parse(raw) as Partial<BoardPrefs>;
+    const speeds: AnimateSpeed[] = ["off", "fast", "normal", "slow"];
+    const marks: LastMoveMark[] = ["ring", "box"];
+    const styles: SelectionStyle[] = ["lift", "box"];
+    const rings: RingSpeed[] = ["slow", "normal", "fast"];
     return {
       animate: saved.animate !== false,
-      tips: saved.tips !== false
+      tips: saved.tips !== false,
+      animateSpeed: speeds.includes(saved.animateSpeed as AnimateSpeed)
+        ? (saved.animateSpeed as AnimateSpeed)
+        : "normal",
+      lastMoveMark: marks.includes(saved.lastMoveMark as LastMoveMark)
+        ? (saved.lastMoveMark as LastMoveMark)
+        : "ring",
+      selectionStyle: styles.includes(saved.selectionStyle as SelectionStyle)
+        ? (saved.selectionStyle as SelectionStyle)
+        : "lift",
+      showThreat: saved.showThreat !== false,
+      ringSpeed: rings.includes(saved.ringSpeed as RingSpeed)
+        ? (saved.ringSpeed as RingSpeed)
+        : "normal"
     };
   } catch {
     return { ...DEFAULT_BOARD_PREFS };

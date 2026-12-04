@@ -57,9 +57,10 @@ function draw() {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, w, h);
 
-  // 圆面直径取高度 86% 与宽度 40% 的较小值；两枚间距取 0.53 个直径，正好留一线呼吸。
-  const size = Math.min(h * 0.86, w * 0.4);
-  const gap = size * 0.53;
+  // 圆面直径取高度 86% 与宽度 40% 的较小值；size 是一格尺寸（圆面 = 0.89×size）。
+  const diameter = Math.min(h * 0.86, w * 0.4);
+  const size = diameter / 0.89;
+  const gap = size * 0.48;
   const cy = h * 0.5;
 
   drawPieceDisc(c, {

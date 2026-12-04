@@ -108,6 +108,8 @@ function friendlyError(e: unknown): string {
       return "引擎启动失败";
     case "bad_fen":
       return "局面无效";
+    case "no_swap":
+      return "这个局面没有其他可换的着法";
     default:
       return String(e);
   }
@@ -129,10 +131,18 @@ export const useEngineStore = defineStore("engine", {
     background: thinkPrefs.background,
     searchPly: 0,
     searchRedToMove: true,
+    /** 换着排除的着法，按局面 FEN 记录：同一局面可连续排掉多步 */
+    banned: [] as string[],
+    banFen: "",
     error: "",
     bound: false
   }),
   getters: {
+    /** 当前搜索的首选着法（换着时作为要排除的候选） */
+    currentCandidate(state): string | null {
+      const line = state.lines.find((l) => l.rank === 1);
+      return line?.pv?.[0] ?? null;
+    },
     selectedConfig(state): EngineConfig | null {
       return state.engines.find((e) => e.name === state.selected) ?? null;
     },
@@ -226,6 +236,22 @@ export const useEngineStore = defineStore("engine", {
       this.background = DEFAULT_THINK.background;
       this.saveThink();
     },
+    /** 换着：记下某个局面里要排除的着法（同一局面可累加，换个局面自动重来） */
+    addBan(fen: string, mv: string | null | undefined) {
+      if (this.banFen !== fen) {
+        this.banFen = fen;
+        this.banned = [];
+      }
+      if (!mv) return;
+      if (!this.banned.includes(mv)) this.banned = [...this.banned, mv];
+    },
+    bansFor(fen: string): string[] {
+      return this.banFen === fen ? [...this.banned] : [];
+    },
+    clearBans() {
+      this.banFen = "";
+      this.banned = [];
+    },
     /** 改引擎选项（线程数 / 内存 等），后端会把引擎关掉，下次分析按新值启动 */
     async setOption(name: string, value: string) {
       if (!this.selected) return;
@@ -258,11 +284,16 @@ export const useEngineStore = defineStore("engine", {
         this.error = friendlyError(e);
       }
     },
-    async move(fen: string, moves: string[], ctx?: SearchContext) {
-      if (!inTauri()) return;
+    async move(
+      fen: string,
+      moves: string[],
+      ctx?: SearchContext,
+      exclude: string[] = []
+    ): Promise<boolean> {
+      if (!inTauri()) return false;
       if (!this.selected) {
         this.error = "请先添加引擎";
-        return;
+        return false;
       }
       const value = Number.isFinite(this.playValue)
         ? Math.max(1, Math.floor(this.playValue))
@@ -276,12 +307,18 @@ export const useEngineStore = defineStore("engine", {
       this.lines = [];
       this.tips = [];
       this.lastScore = null;
+      if (exclude.length) {
+        this.banFen = fen;
+        this.banned = [...exclude];
+      }
       try {
-        await engineIpc.analyze(fen, moves, this.playModel, value, maxDepth);
+        await engineIpc.analyze(fen, moves, this.playModel, value, maxDepth, exclude);
+        return true;
       } catch (e) {
         this.analyzing = false;
         this.awaitingMove = false;
         this.error = friendlyError(e);
+        return false;
       }
     },
     async moveNow() {

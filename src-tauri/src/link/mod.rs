@@ -38,7 +38,7 @@ mod win {
     pub fn capture(_x: i32, _y: i32, _w: i32, _h: i32) -> Option<RgbImage> {
         None
     }
-    pub fn click(_p1: (i32, i32), _p2: (i32, i32), _click_delay: u64, _move_delay: u64) {}
+    pub fn click(_p1: (i32, i32), _p2: (i32, i32), _click_delay: u64, _inter_gap: u64) {}
 }
 
 /// `ChessRecognizer.PADDING`
@@ -47,37 +47,53 @@ const PADDING: f64 = 0.8;
 const SCAN_TIMER_MS: u64 = 2000;
 const INVALID_TIMER_MS: u64 = 3000;
 const NEW_GAME_TIMER_MS: u64 = 5000;
-const CLICK_INTERVAL_MS: u128 = 1000;
+/// 同一手棋重复点击的保护窗口：平台还没吃掉上一手时，不要反复点同一对坐标。
+/// 与用户可调的「走法间隔」配合：间隔到了，但盘面还没更新就先不重点。
+const REPEAT_CLICK_GUARD_MS: u128 = 1500;
+/// 一手棋内“点起点 → 点落点”之间的固定停顿。太短会被平台判成拖拽，
+/// 所以不开放配置，走法间隔只负责「两次走子之间」的节奏。
+const INTER_CLICK_GAP_MS: u64 = 50;
+/// 动画确认时两次取图的间隔下限：确认间隔填 0 也不要把扫描线程打成忙等。
+const CONFIRM_MIN_GAP_MS: u64 = 30;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkConfig {
+    /// 扫描间隔：每轮截屏识别之间的等待
     #[serde(default = "default_scan_time")]
     pub scan_time: u64,
+    /// 点击延迟：鼠标按下与抬起之间的停顿
     #[serde(default = "default_click_delay")]
     pub click_delay: u64,
-    #[serde(default)]
+    /// 走法间隔：两次走子（两对点击）之间的最小间隔
+    #[serde(default = "default_move_delay")]
     pub move_delay: u64,
+    /// 动画确认：检测到落子动画时等动画结束再确认局面
     #[serde(default = "default_animation")]
     pub animation: bool,
+    /// 确认间隔：动画确认时两次取图之间的等待
     #[serde(default = "default_animation_delay")]
     pub animation_delay: u64,
-    /// 混合识别（模板）确认间隔；M5b 仅 YOLO，保留字段供 M5c 使用。
+    /// 混合识别（模板）开关；当前版本仅 YOLO，保留字段供后续接入
+    #[allow(dead_code)]
     #[serde(default)]
     pub mixed: bool,
 }
 
 fn default_scan_time() -> u64 {
-    100
+    200
 }
 fn default_click_delay() -> u64 {
-    2
+    200
+}
+fn default_move_delay() -> u64 {
+    200
 }
 fn default_animation() -> bool {
     true
 }
 fn default_animation_delay() -> u64 {
-    50
+    200
 }
 
 impl Default for LinkConfig {
@@ -85,7 +101,7 @@ impl Default for LinkConfig {
         Self {
             scan_time: default_scan_time(),
             click_delay: default_click_delay(),
-            move_delay: 0,
+            move_delay: 200,
             animation: default_animation(),
             animation_delay: default_animation_delay(),
             mixed: false,
@@ -106,6 +122,8 @@ struct LinkState {
     hwnd: Option<isize>,
     board: Option<BoardRect>,
     last_click: Option<Instant>,
+    /// 上一次点出去的那手棋（棋盘坐标，未做翻转），用于挡住同一手的重复点击
+    last_click_move: Option<(i32, i32, i32, i32)>,
 }
 
 impl LinkState {
@@ -123,6 +141,7 @@ impl LinkState {
             hwnd: None,
             board: None,
             last_click: None,
+            last_click_move: None,
         }
     }
 }
@@ -225,6 +244,7 @@ pub fn link_start(
     inner.board = None;
     inner.hwnd = None;
     inner.last_click = None;
+    inner.last_click_move = None;
     let session = inner.session;
     let shared = state.inner.clone();
     drop(inner);
@@ -271,6 +291,28 @@ fn screen_point(board: BoardRect, origin: (i32, i32), x: i32, y: i32) -> (i32, i
 fn sleep_stop(stop: &AtomicBool, millis: u64) -> bool {
     thread::sleep(Duration::from_millis(millis));
     !stop.load(Ordering::SeqCst)
+}
+
+/// 是否允许点出这一手：
+/// - 距上次点击不足「走法间隔」时不点（两次走子之间的最小间隔，用户可调）；
+/// - 同一手棋在平台还没吃掉上一手时（保护窗口内）不重复点，避免平台把两下点击判成拖拽/连点。
+fn click_ready(
+    last_click: Option<Instant>,
+    last_move: Option<(i32, i32, i32, i32)>,
+    mv: (i32, i32, i32, i32),
+    move_gap_ms: u64,
+) -> bool {
+    let Some(at) = last_click else {
+        return true;
+    };
+    let elapsed = at.elapsed().as_millis();
+    if elapsed < move_gap_ms as u128 {
+        return false;
+    }
+    if last_move == Some(mv) && elapsed < REPEAT_CLICK_GUARD_MS {
+        return false;
+    }
+    true
 }
 
 fn run(app: AppHandle, shared: Arc<Mutex<LinkState>>, stop: Arc<AtomicBool>, session: u64) {
@@ -399,10 +441,11 @@ fn run(app: AppHandle, shared: Arc<Mutex<LinkState>>, stop: Arc<AtomicBool>, ses
                     if need_confirm(&board2, &engine_board, pending) {
                         let mut failed = false;
                         loop {
-                            if config.mixed && config.animation_delay > 0 {
-                                if !sleep_stop(&stop, config.animation_delay) {
-                                    return;
-                                }
+                            // 确认间隔现在独立生效（不再要求“混合识别”），
+                            // 但仍留一个下限，避免填 0 时把扫描线程打成忙等。
+                            let wait = config.animation_delay.max(CONFIRM_MIN_GAP_MS);
+                            if !sleep_stop(&stop, wait) {
+                                return;
                             }
                             if stop.load(Ordering::SeqCst) {
                                 return;
@@ -464,18 +507,24 @@ fn run(app: AppHandle, shared: Arc<Mutex<LinkState>>, stop: Arc<AtomicBool>, ses
                     emit_move(&app, &action);
                 }
                 2 => {
-                    let can_click = {
+                    // 走法间隔（用户可调）之内不点下一手；同一手在平台还没吃掉之前也不重点。
+                    let mv = (action.x1, action.y1, action.x2, action.y2);
+                    let ready = {
                         let inner = lock(&shared);
-                        inner.session == session
-                            && inner
-                                .last_click
-                                .is_none_or(|t| t.elapsed().as_millis() > CLICK_INTERVAL_MS)
+                        if inner.session != session {
+                            return;
+                        }
+                        click_ready(
+                            inner.last_click,
+                            inner.last_click_move,
+                            mv,
+                            config.move_delay,
+                        )
                     };
-                    if !can_click {
+                    if !ready {
                         continue;
                     }
-                    let (mut x1, mut y1, mut x2, mut y2) =
-                        (action.x1, action.y1, action.x2, action.y2);
+                    let (mut x1, mut y1, mut x2, mut y2) = mv;
                     if is_reverse {
                         y1 = 9 - y1;
                         y2 = 9 - y2;
@@ -487,8 +536,11 @@ fn run(app: AppHandle, shared: Arc<Mutex<LinkState>>, stop: Arc<AtomicBool>, ses
                     };
                     let p1 = screen_point(rect, (wx, wy), x1, y1);
                     let p2 = screen_point(rect, (wx, wy), x2, y2);
-                    win::click(p1, p2, config.click_delay, config.move_delay);
-                    if !update_session(&shared, session, |s| s.last_click = Some(Instant::now())) {
+                    win::click(p1, p2, config.click_delay, INTER_CLICK_GAP_MS);
+                    if !update_session(&shared, session, |s| {
+                        s.last_click = Some(Instant::now());
+                        s.last_click_move = Some(mv);
+                    }) {
                         return;
                     }
                 }
@@ -1137,6 +1189,56 @@ mod tests {
         assert!(!timer.trigger(2));
         thread::sleep(Duration::from_millis(5));
         assert!(timer.trigger(3));
+    }
+
+    #[test]
+    fn detects_engine_mate_move_for_black_robot() {
+        // 引擎执黑：绝杀着法（黑车 列8行9 -> 列7行9）必须按 flag 2 上报，
+        // 由后端点出到目标平台；传错 robot_black 会被误判成对方走子（flag 1）而点不出去。
+        let link: Grid = fen_to_board("4k4/5r3/9/9/9/9/9/9/9/5K2r b - - 0 1").unwrap();
+        let engine = after(&link, (8, 9), (7, 9));
+        let mut timer = Timer::new(SCAN_TIMER_MS);
+        let action = compare_board(&link, &engine, true, false, &mut timer, 1)
+            .expect("engine mate move detected");
+        assert_eq!(action.flag, 2);
+        assert_eq!((action.x1, action.y1, action.x2, action.y2), (8, 9, 7, 9));
+    }
+
+    #[test]
+    fn detects_engine_mate_move_for_red_robot() {
+        // 引擎执红：红车 列0行0 -> 列1行0 绝杀。
+        let link: Grid = fen_to_board("R2k5/9/9/9/9/9/9/9/3R5/4K4 w - - 0 1").unwrap();
+        let engine = after(&link, (0, 0), (1, 0));
+        let mut timer = Timer::new(SCAN_TIMER_MS);
+        let action = compare_board(&link, &engine, false, false, &mut timer, 1)
+            .expect("engine mate move detected");
+        assert_eq!(action.flag, 2);
+        assert_eq!((action.x1, action.y1, action.x2, action.y2), (0, 0, 1, 0));
+    }
+
+    #[test]
+    fn click_ready_honours_move_gap_and_repeat_guard() {
+        let mv = (0, 0, 0, 2);
+        let other = (0, 3, 0, 4);
+        // 距上次点击还没到走法间隔：任何一手都不点
+        assert!(!click_ready(Some(Instant::now()), Some(other), other, 300));
+        let past_gap = Some(Instant::now().checked_sub(Duration::from_millis(350)).unwrap());
+        // 间隔已到、换一手：可以点
+        assert!(click_ready(past_gap, None, mv, 300));
+        // 间隔已到但仍是同一手、还在保护窗口内：不重复点
+        assert!(!click_ready(past_gap, Some(mv), mv, 300));
+        // 间隔和保护窗口都过了：允许重试
+        let settled = Some(Instant::now().checked_sub(Duration::from_millis(2000)).unwrap());
+        assert!(click_ready(settled, Some(mv), mv, 300));
+    }
+
+    #[test]
+    fn default_link_config_is_200ms() {
+        let c = LinkConfig::default();
+        assert_eq!(c.scan_time, 200);
+        assert_eq!(c.click_delay, 200);
+        assert_eq!(c.move_delay, 200);
+        assert_eq!(c.animation_delay, 200);
     }
 
     #[test]

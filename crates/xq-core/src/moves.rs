@@ -575,6 +575,94 @@ pub fn try_move(grid: &Grid, from: Point, to: Point) -> Result<(Grid, MoveOutcom
     }
 }
 
+/// 枚举出某一方所有被敌方攻击到的棋子坐标（威胁提示用）。
+///
+/// 语义：把棋盘临时视为“轮到行棋方的对手走子”，遍历敌方每一枚棋子的伪合法着法，
+/// 所有落点上的己方棋子即被威胁。将帅照面这类隔空将军也由 `can_go` 覆盖不到的
+/// 情况在调用方按需补充；这里只做普通子力攻击判定。
+pub fn threatened_pieces(grid: &Grid, red_go: bool) -> Vec<Point> {
+    let mut list = Vec::new();
+    // 轮到 red_go 一方时，敌方棋子负责攻击。
+    let enemy_red = !red_go;
+    let mut seen = [[false; 9]; 10];
+    for i in 0..10 {
+        for j in 0..9 {
+            let c = grid[i][j];
+            if c == EMPTY || is_red(c) != enemy_red {
+                continue;
+            }
+            let from = Point::new(j as i32, i as i32);
+            for i2 in 0..10 {
+                for j2 in 0..9 {
+                    let to = Point::new(j2 as i32, i2 as i32);
+                    if (i != i2 || j != j2) && can_go(grid, from, to) {
+                        let target = grid[i2][j2];
+                        if target != EMPTY && is_red(target) != enemy_red && !seen[i2][j2] {
+                            seen[i2][j2] = true;
+                            list.push(to);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    list
+}
+
+/// 目标格是否被 `from` 上的棋子攻击：把目标格换成异色靶子，
+/// 让 `can_go` 走“吃子”的判定路径（车炮要通路/炮架，马要别腿，象士将受区域限制）。
+fn attacks_square(grid: &Grid, from: Point, to: Point) -> bool {
+    let attacker = grid[from.y as usize][from.x as usize];
+    if attacker == EMPTY {
+        return false;
+    }
+    let mut probe = *grid;
+    probe[to.y as usize][to.x as usize] = if is_red(attacker) { 'k' } else { 'K' };
+    can_go(&probe, from, to)
+}
+
+/// 受威胁且无保护的己方棋子：正被敌方攻击，但己方没有任何棋子能攻击回该格。
+/// 有子保护的受攻棋子不算——吃过去会被吃回来，不构成实际损失。
+pub fn hanging_pieces(grid: &Grid, red_go: bool) -> Vec<Point> {
+    let mut attacked = [[false; 9]; 10];
+    let mut defended = [[false; 9]; 10];
+    for i in 0..10 {
+        for j in 0..9 {
+            let c = grid[i][j];
+            if c == EMPTY {
+                continue;
+            }
+            let from = Point::new(j as i32, i as i32);
+            let own = is_red(c) == red_go;
+            for i2 in 0..10 {
+                for j2 in 0..9 {
+                    if i == i2 && j == j2 {
+                        continue;
+                    }
+                    if !attacks_square(grid, from, Point::new(j2 as i32, i2 as i32)) {
+                        continue;
+                    }
+                    if own {
+                        defended[i2][j2] = true;
+                    } else {
+                        attacked[i2][j2] = true;
+                    }
+                }
+            }
+        }
+    }
+    let mut list = Vec::new();
+    for i in 0..10 {
+        for j in 0..9 {
+            let c = grid[i][j];
+            if c != EMPTY && is_red(c) == red_go && attacked[i][j] && !defended[i][j] {
+                list.push(Point::new(j as i32, i as i32));
+            }
+        }
+    }
+    list
+}
+
 /// 枚举一方所有符合走法规则的着法（不筛除送将），对应 `ChessBoard.getTacticList`。
 pub fn tactic_list(grid: &Grid, red_go: bool) -> Vec<Step> {
     let mut list = Vec::new();
@@ -748,6 +836,17 @@ mod tests {
         assert!(is_jiang(&g, false));
         assert!(is_sha(&g, false));
         assert!(!is_sha(&g, true));
+    }
+
+    #[test]
+    fn hanging_pieces_excludes_defended_ones() {
+        // 黑车在黑方底线，正对红车：红车被攻击且无人保护 → 悬子
+        let hanging = board("4k4/9/3r5/9/9/3R5/9/9/9/4K4 w - - 0 1");
+        assert_eq!(hanging_pieces(&hanging, true), vec![p(3, 5)]);
+
+        // 红马（d4 一格的拐腿）能保护 d5 的红车 → 不再算悬子
+        let defended = board("4k4/9/3r5/9/1N7/3R5/9/9/9/4K4 w - - 0 1");
+        assert!(hanging_pieces(&defended, true).is_empty());
     }
 
     #[test]

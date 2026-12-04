@@ -8,6 +8,7 @@ import { useGameStore } from "../stores/game";
 import { useLinkStore } from "../stores/link";
 import { useManualStore } from "../stores/manual";
 import { useThemeStore } from "../stores/theme";
+import { useViewStore } from "../stores/view";
 
 /** 源码仓库地址，顶部栏 GitHub 按钮打开这里 */
 const GITHUB_URL = "https://github.com/zuorn/xiangqi";
@@ -23,6 +24,7 @@ const engine = useEngineStore();
 const link = useLinkStore();
 const manual = useManualStore();
 const theme = useThemeStore();
+const view = useViewStore();
 const soundOn = ref(isSoundEnabled());
 const toolbarRef = ref<HTMLElement | null>(null);
 const saveBtnRef = ref<HTMLButtonElement | null>(null);
@@ -146,6 +148,32 @@ async function playNow() {
   // 启动引擎只走一步；思考中再次点击则立即取当前最佳着法
   await game.playOneMove();
 }
+
+/** 换着：引擎思考中可换候选；引擎刚走完一步可收回重走 */
+const canSwap = computed(() => {
+  if (
+    !game.ready ||
+    game.gameOver ||
+    game.replayMode ||
+    manual.open ||
+    link.running ||
+    !engine.selected
+  ) {
+    return false;
+  }
+  const last = game.lastEngineMove;
+  const lastMatches =
+    !!last &&
+    game.history.length > 0 &&
+    game.history[game.history.length - 1] === last;
+  const pendingOneShot = game.oneShotSide === game.turn;
+  return engine.awaitingMove || (lastMatches && !pendingOneShot);
+});
+
+function swapMove() {
+  if (!canSwap.value) return;
+  void game.swapMove();
+}
 </script>
 
 <template>
@@ -265,14 +293,15 @@ async function playNow() {
     </button>
 
     <button
-      class="tool-btn-outer tool-btn-placeholder"
+      class="tool-btn-outer"
       type="button"
-      title="换着（暂未实现）"
-      aria-disabled="true"
+      title="换着（思考中排掉当前候选着法；刚走完则收回这一步换一着）"
+      :disabled="!canSwap"
+      @click="swapMove"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="8" />
-        <path d="M6.5 6.5l11 11" />
+        <path d="M4 8.5h13M17 8.5l-3-3M17 8.5l-3 3" />
+        <path d="M20 15.5H7M7 15.5l3-3M7 15.5l3 3" />
       </svg>
       <span class="tool-btn-label">换着</span>
     </button>
@@ -326,6 +355,26 @@ async function playNow() {
     </button>
 
     <span class="tool-btn-divider" aria-hidden="true">|</span>
+
+    <button
+      class="tool-btn-outer tool-icon-btn"
+      type="button"
+      :class="{ active: view.pure }"
+      :title="
+        view.pure
+          ? '退出纯净模式（恢复侧栏面板与局势图）'
+          : '纯净模式：只显示工具栏和棋盘，棋盘最大化'
+      "
+      aria-label="纯净模式"
+      @click="view.togglePure()"
+    >
+      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 3H3v6" />
+        <path d="M15 3h6v6" />
+        <path d="M21 15v6h-6" />
+        <path d="M3 15v6h6" />
+      </svg>
+    </button>
 
     <button
       class="tool-btn-outer tool-icon-btn"
@@ -414,15 +463,15 @@ async function playNow() {
      这里允许收缩到父容器实际宽度，换行严格限制在工具栏内部。 */
   min-width: 0;
   max-width: 100%;
-  min-height: 46px;
+  min-height: 42px;
   display: flex;
   /* 窗口拖窄时按钮按行折返，避免工具栏把窗口撑住、出现横向裁切 */
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  column-gap: 8px;
-  row-gap: 4px;
-  padding: 4px 8px;
+  column-gap: 7px;
+  row-gap: 3px;
+  padding: 3px 7px;
   border-radius: 8px;
   background: var(--bg-panel);
   border: 1px solid var(--border);
@@ -438,9 +487,9 @@ async function playNow() {
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  height: 36px;
-  padding: 0 7px;
+  gap: 6px;
+  height: 32px;
+  padding: 0 6px;
   white-space: nowrap;
   overflow: hidden;
   border: 1px solid transparent;
@@ -526,7 +575,7 @@ async function playNow() {
   position: absolute;
   bottom: 3px;
   left: 50%;
-  width: 14px;
+  width: 12px;
   height: 2px;
   border-radius: 2px;
   background: var(--state-fg);
@@ -534,27 +583,21 @@ async function playNow() {
   transform: translateX(-50%);
 }
 
-.tool-btn-placeholder {
-  cursor: default;
-}.tool-btn-placeholder:hover {
-  background: none;
-}
-
 .tool-btn-divider {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 34px;
+  width: 12px;
+  height: 30px;
   color: var(--scrollbar-thumb);
-  font-size: 14px;
+  font-size: 13px;
   user-select: none;
 }
 
 .tool-btn-icon {
-  width: 19px;
-  height: 19px;
+  width: 17px;
+  height: 17px;
   flex: none;
   fill: none;
   stroke: currentColor;
@@ -564,22 +607,22 @@ async function playNow() {
 }
 
 .tool-btn-icon--import {
-  width: 21px;
-  height: 21px;
+  width: 19px;
+  height: 19px;
   stroke-width: 1.85;
 }
 
 /* 品牌图标（GitHub）：官方标志本身是实心轮廓，改成填充并略收尺寸，
    避免实心块在 19px 的描边图标旁显得过重 */
 .tool-btn-icon--brand {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   fill: currentColor;
   stroke: none;
 }
 
 .tool-btn-label {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--fg-dim);
   white-space: nowrap;
 }
@@ -607,16 +650,16 @@ async function playNow() {
 
 /* 纯图标小按钮（主题 / 音效 / GitHub），避免占满一整格宽度 */
 .tool-icon-btn {
-  width: 30px;
-  min-width: 30px;
+  width: 27px;
+  min-width: 27px;
   padding: 0;
   gap: 0;
 }
 
 /* 宽度不足：只保留图标，仍用 title 显示名称 */
 .tool-buttons-container.compact .tool-btn-outer {
-  width: 36px;
-  min-width: 36px;
+  width: 32px;
+  min-width: 32px;
   padding: 0;
   gap: 0;
 }
@@ -626,15 +669,15 @@ async function playNow() {
 }
 
 .tool-buttons-container.compact .tool-btn-divider {
-  width: 10px;
+  width: 9px;
 }
 
 /* 测量时临时按完整文字布局，判断是否需要切换紧凑模式 */
 .tool-buttons-container.measuring .tool-btn-outer {
   width: auto !important;
   min-width: 0 !important;
-  padding: 0 7px !important;
-  gap: 7px !important;
+  padding: 0 6px !important;
+  gap: 6px !important;
 }
 
 .tool-buttons-container.measuring .tool-btn-label {
@@ -642,6 +685,6 @@ async function playNow() {
 }
 
 .tool-buttons-container.measuring .tool-btn-divider {
-  width: 14px !important;
+  width: 12px !important;
 }
 </style>

@@ -1,6 +1,7 @@
 use serde::Serialize;
 use xq_core::{
-    board_to_fen, fen_to_board, is_red, step_for_board, try_move, Grid, MoveError, INIT_FEN,
+    board_to_fen, fen_to_board, hanging_pieces, is_red, step_for_board, try_move, Grid,
+    MoveError, INIT_FEN,
 };
 
 #[derive(Debug, Serialize)]
@@ -78,6 +79,30 @@ pub fn play_move(fen: String, mv: String) -> Result<MoveResult, String> {
         check: outcome.check,
         mate: outcome.mate,
     })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreatPoint {
+    x: i32,
+    y: i32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreatResult {
+    threatened: Vec<ThreatPoint>,
+}
+
+#[tauri::command]
+pub fn threats(fen: String) -> Result<ThreatResult, String> {
+    let (grid, red_go) = parse_fen(&fen)?;
+    // 只返回“受威胁且无保护”的棋子：有子保护的受攻棋子吃回去不亏，不打红晕。
+    let threatened = hanging_pieces(&grid, red_go)
+        .into_iter()
+        .map(|p| ThreatPoint { x: p.x, y: p.y })
+        .collect();
+    Ok(ThreatResult { threatened })
 }
 
 #[cfg(test)]

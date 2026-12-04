@@ -88,6 +88,34 @@ pub fn manual_position(fen: String, moves: Vec<String>) -> Result<GameState, Str
     Ok(GameState::from_grid(&grid, red_go))
 }
 
+/// 统计「最终局面」（棋盘布局 + 行棋方）在这一局里出现过几次（含最后一次）。
+/// 前端用它判断引擎着法会不会让同一局面第三次出现（三次重复），从而自动换着。
+#[tauri::command]
+pub fn manual_repetition(fen: String, moves: Vec<String>) -> Result<u32, String> {
+    let mut grid = fen_to_board(&fen).ok_or("bad_fen")?;
+    let mut red_go = match fen.split_whitespace().nth(1) {
+        Some("b") => false,
+        _ => true,
+    };
+    let mut counts: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    let key = |g: &xq_core::Grid, red: bool| board_to_fen(g, Some(red));
+    *counts.entry(key(&grid, red_go)).or_insert(0) += 1;
+    for mv in &moves {
+        let step = step_for_board(mv).ok_or("bad_move")?;
+        let (next, _) = try_move(&grid, step.start, step.end).map_err(|e| match e {
+            MoveError::Illegal => "illegal",
+            MoveError::SelfCheck => "self_check",
+        })?;
+        grid = next;
+        red_go = !red_go;
+        *counts.entry(key(&grid, red_go)).or_insert(0) += 1;
+    }
+    Ok(counts
+        .get(&key(&grid, red_go))
+        .copied()
+        .unwrap_or(1))
+}
+
 #[tauri::command]
 pub fn manual_save(fen: String, moves: Vec<String>, path: String) -> Result<usize, String> {
     let cm = build_linear(&fen, &moves)?;
@@ -302,6 +330,37 @@ mod tests {
         assert_eq!(
             manual_position(fen.into(), vec!["e4d4".into()]).unwrap_err(),
             "self_check"
+        );
+    }
+
+    #[test]
+    fn repetition_counts_same_position() {
+        let cycle = ["h2e2", "h9g7", "e2h2", "g7h9"];
+        let one: Vec<String> = cycle.iter().map(|s| s.to_string()).collect();
+        let two: Vec<String> = cycle
+            .iter()
+            .chain(cycle.iter())
+            .map(|s| s.to_string())
+            .collect();
+        // 起始局面算一次；走完一个循环回到原局面是第二次；两个循环第三次。
+        assert_eq!(manual_repetition(INIT_FEN.into(), vec![]).unwrap(), 1);
+        assert_eq!(
+            manual_repetition(INIT_FEN.into(), one.clone()).unwrap(),
+            2
+        );
+        assert_eq!(manual_repetition(INIT_FEN.into(), two).unwrap(), 3);
+        // 普通着法不重复
+        assert_eq!(
+            manual_repetition(INIT_FEN.into(), vec!["h2e2".into()]).unwrap(),
+            1
+        );
+    }
+
+    #[test]
+    fn repetition_rejects_illegal_move() {
+        assert_eq!(
+            manual_repetition(INIT_FEN.into(), vec!["b0b1".into()]).unwrap_err(),
+            "illegal"
         );
     }
 

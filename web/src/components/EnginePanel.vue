@@ -201,7 +201,8 @@ function pvSegments(line: EngineLine): { text: string; red: boolean }[] {
   flex: 1 1 auto;
   min-height: 120px;
   max-height: 100%;
-  padding: 12px;
+  /* 与棋谱面板一致：上下 10px、左右 12px，标题的落位才对得上 */
+  padding: 10px 12px;
   border-radius: 8px;
   background: var(--bg-panel);
   border: 1px solid var(--border);
@@ -217,8 +218,9 @@ function pvSegments(line: EngineLine): { text: string; red: boolean }[] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  /* 收小到 20px：这一行的高度就由标题行决定，标题不会被齿轮按钮顶下去 */
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: 0;
   border-radius: 6px;

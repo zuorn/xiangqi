@@ -38,6 +38,9 @@ export const manualIpc = {
   open: (path: string) => invoke<ManualView>("manual_open", { path }),
   position: (fen: string, moves: string[]) =>
     invoke<GameState>("manual_position", { fen, moves }),
+  /** 走完这些着法后，最终局面（棋盘 + 行棋方）在本局出现过几次 */
+  repetition: (fen: string, moves: string[]) =>
+    invoke<number>("manual_repetition", { fen, moves }),
   save: (fen: string, moves: string[], path: string) =>
     invoke<number>("manual_save", { fen, moves, path }),
   saveAs: (fen: string, moves: string[], path: string) =>
