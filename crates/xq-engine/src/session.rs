@@ -80,6 +80,15 @@ impl EngineSession {
         writeln!(self.stdin, "{cmd}")?;
         self.stdin.flush()
     }
+
+    /// 引擎子进程是否仍在运行（已退出或无法探测到都视为不可用）。
+    pub fn is_alive(&mut self) -> bool {
+        match self.child.try_wait() {
+            Ok(Some(_)) => false,
+            Ok(None) => true,
+            Err(_) => false,
+        }
+    }
 }
 
 impl Drop for EngineSession {

@@ -516,10 +516,10 @@ pub fn engine_analyze(
         .ok_or_else(|| "no_engine".to_string())?;
 
     let mut guard = manager.running.lock().unwrap();
-    let need_start = guard
-        .as_ref()
-        .map(|r| r.name != cfg.name)
-        .unwrap_or(true);
+    let need_start = match guard.as_mut() {
+        Some(r) => r.name != cfg.name || !r.session.is_alive(),
+        None => true,
+    };
     if need_start {
         let old = guard.take();
         drop(guard);
@@ -558,7 +558,9 @@ pub fn engine_analyze(
             pos.push_str(m);
         }
     }
-    let _ = running.session.send(&pos);
+    if let Err(_e) = running.session.send(&pos) {
+        return Err("engine_dead".to_string());
+    }
     manager.searching.store(true, Ordering::SeqCst);
     // 皮卡鱼/Stockfish 解析 go 时，searchmoves 会把它后面的 token 全部当成着法，
     // 所以 searchmoves 必须放在最后，movetime/depth 等限制要写在它前面。
@@ -570,7 +572,9 @@ pub fn engine_analyze(
             go.push_str(mv);
         }
     }
-    let _ = running.session.send(&go);
+    if let Err(_e) = running.session.send(&go) {
+        return Err("engine_dead".to_string());
+    }
     Ok(())
 }
 

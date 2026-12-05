@@ -75,6 +75,16 @@ export interface SearchContext {
 let moveHandler: ((mv: string | null) => void) | null = null;
 let scoreHandler: ((ply: number, score: number) => void) | null = null;
 
+/** bestmove 看门狗：引擎超时未回 bestmove 时复位挂起状态，避免永久卡死。 */
+let watchdogTimer: number | null = null;
+
+function clearWatchdog() {
+  if (watchdogTimer != null) {
+    window.clearTimeout(watchdogTimer);
+    watchdogTimer = null;
+  }
+}
+
 export function setEngineMoveHandler(fn: ((mv: string | null) => void) | null) {
   moveHandler = fn;
 }
@@ -110,8 +120,10 @@ function friendlyError(e: unknown): string {
       return "局面无效";
     case "no_swap":
       return "这个局面没有其他可换的着法";
+    case "engine_dead":
+      return "引擎进程已退出，请重新选择引擎";
     default:
-      return String(e);
+      return String(e).replace(/^Error: /, "");
   }
 }
 
@@ -131,6 +143,8 @@ export const useEngineStore = defineStore("engine", {
     background: thinkPrefs.background,
     searchPly: 0,
     searchRedToMove: true,
+    /** 本次搜索对应的局面 FEN；bestmove 回来后据此判断是否过期。 */
+    searchFen: "",
     /** 换着排除的着法，按局面 FEN 记录：同一局面可连续排掉多步 */
     banned: [] as string[],
     banFen: "",
@@ -160,10 +174,12 @@ export const useEngineStore = defineStore("engine", {
       this.bound = true;
       await engineIpc.onInfo((info) => this.applyInfo(info));
       await engineIpc.onBestMove((bm) => {
-        const awaiting = this.awaitingMove;
+        clearWatchdog();
         this.awaitingMove = false;
         this.analyzing = false;
-        if (awaiting) moveHandler?.(bm.mv);
+        // 不在这里按 awaiting 硬门控：自动对弈中挂起状态若被提前复位，
+        // 过期/错位着法交给 game 侧按局面与行棋方校验、必要时自愈重触发。
+        void moveHandler?.(bm.mv);
       });
     },
     async refresh() {
@@ -270,10 +286,12 @@ export const useEngineStore = defineStore("engine", {
         return;
       }
       this.error = "";
+      clearWatchdog();
       this.analyzing = true;
       this.awaitingMove = false;
       this.searchPly = ctx?.ply ?? 0;
       this.searchRedToMove = ctx?.redToMove ?? true;
+      this.searchFen = fen;
       this.lines = [];
       this.tips = [];
       this.lastScore = null;
@@ -304,6 +322,7 @@ export const useEngineStore = defineStore("engine", {
       this.awaitingMove = true;
       this.searchPly = ctx?.ply ?? 0;
       this.searchRedToMove = ctx?.redToMove ?? true;
+      this.searchFen = fen;
       this.lines = [];
       this.tips = [];
       this.lastScore = null;
@@ -311,10 +330,14 @@ export const useEngineStore = defineStore("engine", {
         this.banFen = fen;
         this.banned = [...exclude];
       }
+      // 看门狗在下发请求前就挂上：即使 analyze 命令在后端卡住不返回，
+      // 超时后也能复位挂起状态，避免棋盘被永久锁死。
+      this.armWatchdog(value);
       try {
         await engineIpc.analyze(fen, moves, this.playModel, value, maxDepth, exclude);
         return true;
       } catch (e) {
+        clearWatchdog();
         this.analyzing = false;
         this.awaitingMove = false;
         this.error = friendlyError(e);
@@ -340,6 +363,7 @@ export const useEngineStore = defineStore("engine", {
       }
     },
     stopLocal(preserveOutput = false) {
+      clearWatchdog();
       this.analyzing = false;
       this.awaitingMove = false;
       if (!preserveOutput) {
@@ -347,6 +371,19 @@ export const useEngineStore = defineStore("engine", {
         this.tips = [];
         this.lastScore = null;
       }
+    },
+    /** 启动 bestmove 看门狗：超时仍未收到着法就复位挂起状态，避免棋盘被锁死。 */
+    armWatchdog(value: number) {
+      clearWatchdog();
+      const ms = Math.max(2 * Math.max(1, value), 5000);
+      watchdogTimer = window.setTimeout(() => {
+        this.awaitingMove = false;
+        this.analyzing = false;
+        this.lines = [];
+        this.tips = [];
+        this.lastScore = null;
+        this.error = "引擎超时未响应，请检查引擎配置后重试";
+      }, ms);
     },
     clearLines() {
       this.lines = [];

@@ -23,10 +23,7 @@ import {
   DEFAULT_PIECE_THEME_ID
 } from "../services/pieceTheme";
 import type {
-  AnimateSpeed,
-  LastMoveMark,
-  RingSpeed,
-  SelectionStyle
+  AnimateSpeed
 } from "../stores/settings";
 import BoardThemeThumb from "./BoardThemeThumb.vue";
 import PieceThemeThumb from "./PieceThemeThumb.vue";
@@ -81,10 +78,7 @@ function setBoard(patch: {
   animate?: boolean;
   tips?: boolean;
   animateSpeed?: AnimateSpeed;
-  lastMoveMark?: LastMoveMark;
-  selectionStyle?: SelectionStyle;
   showThreat?: boolean;
-  ringSpeed?: RingSpeed;
 }) {
   prefs.setBoard(patch);
 }
@@ -93,35 +87,12 @@ function resetBoard() {
   prefs.resetBoard();
 }
 
-function flipBoard() {
-  game.toggleFlip();
-}
-
 /* 动画速度分段选项 */
 const ANIMATE_SPEEDS: { id: AnimateSpeed; label: string }[] = [
   { id: "off", label: "关" },
   { id: "fast", label: "快" },
   { id: "normal", label: "标准" },
   { id: "slow", label: "慢" }
-];
-
-/* 走棋标记二选一 */
-const LAST_MARK_OPTIONS: { id: LastMoveMark; label: string }[] = [
-  { id: "ring", label: "旋转光圈" },
-  { id: "box", label: "方框" }
-];
-
-/* 选子样式二选一 */
-const SELECT_STYLE_OPTIONS: { id: SelectionStyle; label: string }[] = [
-  { id: "lift", label: "抬起" },
-  { id: "box", label: "选择框" }
-];
-
-/* 光圈旋转速度分段选项 */
-const RING_SPEEDS: { id: RingSpeed; label: string }[] = [
-  { id: "slow", label: "慢" },
-  { id: "normal", label: "标准" },
-  { id: "fast", label: "快" }
 ];
 
 /* 皮肤：棋子材质 / 棋盘主题。两者都是「内置多套 + 可自定义图片」。 */
@@ -494,13 +465,33 @@ function openIssues() {
 <template>
   <div class="settings-page">
     <header class="settings-head">
-      <button class="back" type="button" title="返回棋局（Esc）" @click="close">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M14.5 5 8 12l6.5 7" />
-        </svg>
-      </button>
-      <h1 class="settings-title">设置</h1>
-      <span class="settings-ver">v{{ version }}</span>
+      <div
+        class="head-back"
+        role="button"
+        tabindex="0"
+        title="返回棋局（Esc）"
+        @click="close"
+        @keydown.enter="close"
+        @keydown.space.prevent="close"
+      >
+        <span class="back">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14.5 5 8 12l6.5 7" />
+          </svg>
+        </span>
+        <h1 class="settings-title">设置</h1>
+        <span class="settings-ver">v{{ version }}</span>
+      </div>
+      <span class="head-actions">
+        <span class="esc-hint">Esc 返回棋盘</span>
+        <button class="github" type="button" title="GitHub 仓库" @click="openGithub">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.35.77 1.05.77 2.12 0 1.53-.01 2.76-.01 3.14 0 .3.2.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"
+            />
+          </svg>
+        </button>
+      </span>
     </header>
 
     <div class="settings-body">
@@ -716,54 +707,6 @@ function openIssues() {
             </div>
           </div>
 
-          <div class="card block">
-            <div class="two-col">
-              <div class="two-col__text">
-                <span class="block-title">走棋标记</span>
-                <span class="block-note">最后一步落在哪里</span>
-              </div>
-              <div class="option-grid option-grid--2">
-                <button
-                  v-for="opt in LAST_MARK_OPTIONS"
-                  :key="opt.id"
-                  class="option-card"
-                  :class="{ on: prefs.board.lastMoveMark === opt.id }"
-                  type="button"
-                  @click="setBoard({ lastMoveMark: opt.id })"
-                >
-                  <span class="option-card__art">
-                    <PieceThemeThumb :value="prefs.skin.piece" />
-                  </span>
-                  <span class="option-card__name">{{ opt.label }}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="card block">
-            <div class="two-col">
-              <div class="two-col__text">
-                <span class="block-title">选子样式</span>
-                <span class="block-note">点选棋子时的表现</span>
-              </div>
-              <div class="option-grid option-grid--2">
-                <button
-                  v-for="opt in SELECT_STYLE_OPTIONS"
-                  :key="opt.id"
-                  class="option-card"
-                  :class="{ on: prefs.board.selectionStyle === opt.id }"
-                  type="button"
-                  @click="setBoard({ selectionStyle: opt.id })"
-                >
-                  <span class="option-card__art">
-                    <PieceThemeThumb :value="prefs.skin.piece" />
-                  </span>
-                  <span class="option-card__name">{{ opt.label }}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
           <div class="card">
             <div class="row last">
               <div class="row-text">
@@ -781,76 +724,9 @@ function openIssues() {
             </div>
           </div>
 
-          <div class="card block">
-            <div class="block-head">
-              <span class="block-title">光圈旋转速度</span>
-            </div>
-            <div class="preview-strip">
-              <BoardPreviewCanvas
-                :board-skin="prefs.skin.board"
-                :piece-skin="prefs.skin.piece"
-                :band="{ top: 5.35, bottom: 6.65 }"
-                :preview-pieces="[['C', 4, 6]]"
-                fit="cover"
-              />
-            </div>
-            <div class="seg-track seg-track--3">
-              <button
-                v-for="opt in RING_SPEEDS"
-                :key="opt.id"
-                class="seg"
-                :class="{ on: prefs.board.ringSpeed === opt.id }"
-                type="button"
-                @click="setBoard({ ringSpeed: opt.id })"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="row">
-              <div class="row-text">
-                <span class="row-label">走子动画</span>
-                <span class="row-hint">棋子抬脚—移动—落子的过渡；关闭后直接跳到目标格</span>
-              </div>
-              <label class="switch">
-                <input
-                  type="checkbox"
-                  :checked="prefs.board.animate"
-                  @change="setBoard({ animate: ($event.target as HTMLInputElement).checked })"
-                />
-                <span class="switch-track"><span class="switch-thumb"></span></span>
-              </label>
-            </div>
-            <div class="row">
-              <div class="row-text">
-                <span class="row-label">引擎提示箭头</span>
-                <span class="row-hint">分析时在棋盘上画出最佳着法，第一名紫色、其余绿色</span>
-              </div>
-              <label class="switch">
-                <input
-                  type="checkbox"
-                  :checked="prefs.board.tips"
-                  @change="setBoard({ tips: ($event.target as HTMLInputElement).checked })"
-                />
-                <span class="switch-track"><span class="switch-thumb"></span></span>
-              </label>
-            </div>
-            <div class="row last">
-              <div class="row-text">
-                <span class="row-label">棋盘方向</span>
-                <span class="row-hint">等价于工具栏的「翻转」，红黑互换视角</span>
-              </div>
-              <button class="btn" type="button" @click="flipBoard">
-                {{ game.flipped ? "黑方在下（点击翻转）" : "红方在下（点击翻转）" }}
-              </button>
-            </div>
-          </div>
-
           <footer class="panel-foot">
             <button class="btn ghost" type="button" @click="resetBoard">恢复默认</button>
-            <span class="panel-tip">默认：标准动画、旋转光圈、抬起选子、威胁提示开启</span>
+            <span class="panel-tip">默认：标准动画、威胁提示开启</span>
           </footer>
         </div>
 
@@ -1357,6 +1233,24 @@ function openIssues() {
   background: var(--bg-panel);
 }
 
+.head-back {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 10px 6px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.head-back:hover .settings-title {
+  color: var(--fg);
+}
+
 .back {
   display: inline-flex;
   align-items: center;
@@ -1368,7 +1262,6 @@ function openIssues() {
   border-radius: 9px;
   background: var(--bg-elevated);
   color: var(--fg-dim);
-  cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
@@ -1394,10 +1287,47 @@ function openIssues() {
 }
 
 .settings-ver {
-  margin-left: auto;
   font-size: 12px;
   color: var(--fg-dim);
   font-variant-numeric: tabular-nums;
+}
+
+.head-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.esc-hint {
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.github {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  color: var(--fg-dim);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.github:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.github svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
 }
 
 .settings-body {

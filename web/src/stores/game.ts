@@ -150,6 +150,7 @@ export const useGameStore = defineStore("game", {
         engine.clearLines();
         engine.clearEvaluation();
         engine.clearBans();
+        engine.searchFen = "";
         if (this.autoPlaying) {
           this.maybeTriggerEngineMove();
         } else if (engine.analyzing) {
@@ -294,7 +295,9 @@ export const useGameStore = defineStore("game", {
     },
     clickCell(x: number, y: number) {
       if (!this.ready || this.gameOver || this.replayMode) return;
-      if (this.enginePlays(this.turn)) return;
+      // 引擎方行棋、且引擎正在思考时锁定棋盘；引擎空闲（含卡死未响应）时允许人接管。
+      const engine = useEngineStore();
+      if (this.enginePlays(this.turn) && (engine.awaitingMove || engine.analyzing)) return;
       const ch = this.pieceAt(x, y);
       const sel = this.selected;
       if (sel) {
@@ -573,8 +576,11 @@ export const useGameStore = defineStore("game", {
     maybeTriggerEngineMove() {
       if (!this.ready || this.gameOver || !this.autoPlaying) return;
       if (!this.enginePlays(this.turn)) return;
+      const engine = useEngineStore();
+      // 已经在思考或等待着法，不重复下发搜索。
+      if (engine.awaitingMove || engine.analyzing) return;
       this.message = "引擎思考中…";
-      void useEngineStore().move(this.fen, this.history, {
+      void engine.move(this.fen, this.history, {
         ply: this.history.length,
         redToMove: this.redGo
       });
@@ -628,21 +634,52 @@ export const useGameStore = defineStore("game", {
       }
     },
     async onEngineBestMove(mv: string | null) {
-      if (!mv || this.gameOver) return;
+      const engine = useEngineStore();
+      const wasOneShot = this.oneShotSide === this.turn;
+      const releaseOneShot = () => {
+        if (wasOneShot) this.oneShotSide = null;
+      };
+      // 自动对弈断链自愈：当前引擎方空闲时重新触发一次搜索，避免停在半路。
+      const selfHeal = () => {
+        if (
+          this.autoPlaying &&
+          this.enginePlays(this.turn) &&
+          !engine.awaitingMove &&
+          !engine.analyzing
+        ) {
+          this.maybeTriggerEngineMove();
+        }
+      };
+      if (!mv || this.gameOver) {
+        releaseOneShot();
+        return;
+      }
       const oneShot = this.oneShotSide === this.turn;
       // 一次性出着不依赖执红/执黑开关，单独放行
-      if (!oneShot && (!this.autoPlaying || !this.enginePlays(this.turn))) return;
+      if (!oneShot && (!this.autoPlaying || !this.enginePlays(this.turn))) {
+        releaseOneShot();
+        return;
+      }
+      // 局面代际校验：这条着法属于更早的搜索局面，已经过期，丢弃。
+      if (engine.searchFen && engine.searchFen !== this.fen) {
+        releaseOneShot();
+        selfHeal();
+        return;
+      }
       // 等棋盘上一步动画播完再落子：思考时间极短时引擎可能连着出着，
       // 不排队会让后一着截断前一着的动画，看起来像"没有动画"。
       await waitBoardIdle();
       // 等待期间局面可能已结束或重置，重新确认再落子。
       if (this.gameOver || !this.ready) {
-        this.oneShotSide = null;
+        releaseOneShot();
+        selfHeal();
         return;
       }
-      const engine = useEngineStore();
       // 新一轮搜索已经开始（例如用户在此期间点了出着/换着），这条着法作废
-      if (engine.awaitingMove) return;
+      if (engine.awaitingMove) {
+        releaseOneShot();
+        return;
+      }
       const banned = engine.bansFor(this.fen);
       let chosen = mv;
       if (banned.includes(chosen)) {
@@ -655,14 +692,23 @@ export const useGameStore = defineStore("game", {
         if (!alt) {
           this.message = "这个局面没有其他可换的着法";
           engine.clearBans();
-          this.oneShotSide = null;
+          releaseOneShot();
+          selfHeal();
           return;
         }
         chosen = alt;
       }
       const parsed = parseEngineMove(chosen);
       if (!parsed) {
-        this.oneShotSide = null;
+        releaseOneShot();
+        selfHeal();
+        return;
+      }
+      // 着法归属预检：起点棋子必须属于当前行棋方，否则是过期/错位着法。
+      const origin = this.pieceAt(parsed.from.x, parsed.from.y);
+      if (origin === " " || isRedChar(origin) !== this.redGo) {
+        releaseOneShot();
+        selfHeal();
         return;
       }
 
@@ -674,6 +720,7 @@ export const useGameStore = defineStore("game", {
           ? await this.countRepetition(chosen)
           : 0;
       if (this.gameOver || !this.ready || this.fen !== fenBefore || engine.awaitingMove) {
+        releaseOneShot();
         return;
       }
       if (repeats >= 3) {
@@ -690,8 +737,11 @@ export const useGameStore = defineStore("game", {
           // 没有别的着法可换（或引擎不可用）：退回原来这一步，别把对局卡住
           engine.clearBans();
           this.oneShotSide = oneShot ? this.turn : null;
-          if (await this.play(parsed.from, parsed.to)) {
+          const ok = await this.play(parsed.from, parsed.to);
+          if (ok) {
             this.lastEngineMove = chosen;
+          } else {
+            selfHeal();
           }
           this.oneShotSide = null;
         }
@@ -699,8 +749,11 @@ export const useGameStore = defineStore("game", {
       }
 
       if (oneShot) this.oneShotSide = null;
-      if (await this.play(parsed.from, parsed.to)) {
+      const ok = await this.play(parsed.from, parsed.to);
+      if (ok) {
         this.lastEngineMove = chosen;
+      } else {
+        selfHeal();
       }
     },
   }
