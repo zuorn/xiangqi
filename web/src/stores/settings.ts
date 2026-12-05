@@ -66,11 +66,14 @@ export interface SkinPrefs {
   piece: string;
   /** 棋盘皮肤：内置主题（builtin:<id>）或一张自定义棋盘底图 */
   board: string;
+  /** 深色模式用夜间棋盘：开启后未选具体棋盘时，深色用黑檀木、浅色用胡桃木 */
+  darkBoard: boolean;
 }
 
 export const DEFAULT_SKIN_PREFS: SkinPrefs = {
   piece: "",
-  board: ""
+  board: "",
+  darkBoard: true
 };
 
 function loadBoard(): BoardPrefs {
@@ -111,7 +114,8 @@ function loadSkin(): SkinPrefs {
     const saved = JSON.parse(raw) as Partial<SkinPrefs>;
     return {
       piece: typeof saved.piece === "string" ? saved.piece : "",
-      board: typeof saved.board === "string" ? saved.board : ""
+      board: typeof saved.board === "string" ? saved.board : "",
+      darkBoard: saved.darkBoard !== false
     };
   } catch {
     return { ...DEFAULT_SKIN_PREFS };

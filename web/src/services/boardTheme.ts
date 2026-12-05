@@ -9,6 +9,8 @@
  */
 
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { useSettingsStore } from "../stores/settings";
+import { useThemeStore } from "../stores/theme";
 import {
   boardSkinById,
   loadBoardSkinImage,
@@ -577,8 +579,23 @@ export const BOARD_THEMES: BoardTheme[] = [
 
 const THEME_BY_ID = new Map(BOARD_THEMES.map((t) => [t.id, t]));
 
-/** 默认棋盘：内置胡桃木。 */
+/** 默认棋盘（浅色）：内置胡桃木。 */
 export const DEFAULT_BOARD_THEME_ID = "walnut";
+/** 深色模式下的默认棋盘：内置黑檀木。 */
+export const DARK_BOARD_THEME_ID = "ebony";
+
+/**
+ * 未选择具体棋盘时的默认主题：
+ * 开启「深色模式用夜间棋盘」且当前是深色 → 黑檀木；否则 → 胡桃木。
+ * 读取的是响应式 store，放进 computed 里可自动跟随主题切换。
+ */
+export function defaultBoardThemeId(): string {
+  const prefs = useSettingsStore();
+  const theme = useThemeStore();
+  return prefs.skin.darkBoard && theme.resolved === "dark"
+    ? DARK_BOARD_THEME_ID
+    : DEFAULT_BOARD_THEME_ID;
+}
 
 /** 自定义底图的兜底主题：明暗决定文字颜色。 */
 const CUSTOM_LIGHT: Pick<BoardTheme, "line" | "river" | "lineAlpha"> = {
@@ -611,7 +628,7 @@ export interface BoardStyle {
 export function boardStyleOf(stored: string | undefined | null): BoardStyle {
   const value = (stored ?? "").trim();
   if (!value) {
-    return { themeId: DEFAULT_BOARD_THEME_ID, customSrc: "", skinId: "" };
+    return { themeId: defaultBoardThemeId(), customSrc: "", skinId: "" };
   }
   if (value.startsWith("skin:")) {
     const id = value.slice("skin:".length);
@@ -952,7 +969,7 @@ export async function loadBoardVisual(stored: string | undefined | null): Promis
       const img = await loadBoardSkinImage(def);
       if (img) return { themeId: "skin", customImg: null, skin: { img, grid: def.grid } };
     }
-    return { themeId: DEFAULT_BOARD_THEME_ID, customImg: null, skin: null };
+    return { themeId: defaultBoardThemeId(), customImg: null, skin: null };
   }
 
   if (style.customSrc) {

@@ -12,7 +12,8 @@ import {
   pieceSpriteKey,
   type PieceVisual
 } from "../services/pieceTheme";
-import { ANIMATE_MS, type AnimateSpeed } from "../stores/settings";
+import { ANIMATE_MS, useSettingsStore, type AnimateSpeed } from "../stores/settings";
+import { useThemeStore } from "../stores/theme";
 
 /**
  * 设置页「棋盘与棋子」顶部的迷你棋盘预览：
@@ -324,6 +325,14 @@ watch(
 watch(
   () => props.boardSkin,
   (cur) => void applyBoardSkin(cur ?? "")
+);
+
+// 深色模式开关 / 明暗切换会改变「默认棋盘」的解析结果，需要重算底纹。
+const skinPrefs = useSettingsStore();
+const themeStore = useThemeStore();
+watch(
+  () => [themeStore.resolved, skinPrefs.skin.darkBoard],
+  () => void applyBoardSkin(props.boardSkin ?? "")
 );
 
 watch(

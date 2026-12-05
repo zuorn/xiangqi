@@ -522,6 +522,25 @@ function openIssues() {
             </div>
           </div>
 
+          <div class="card">
+            <div class="row last">
+              <div class="row-text">
+                <span class="row-label">深色模式用夜间棋盘</span>
+                <span class="row-hint">
+                  未选具体棋盘时生效：深色用黑檀木，浅色用胡桃木
+                </span>
+              </div>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  :checked="prefs.skin.darkBoard"
+                  @change="prefs.setSkin({ darkBoard: ($event.target as HTMLInputElement).checked })"
+                />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+
           <div class="card block">
             <div class="block-head">
               <span class="block-title">动画速度</span>

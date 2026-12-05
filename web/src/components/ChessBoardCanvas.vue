@@ -17,11 +17,13 @@ import type { CellPoint, StepPair } from "../stores/game";
 import {
   ANIMATE_MS,
   RING_PERIOD,
+  useSettingsStore,
   type AnimateSpeed,
   type LastMoveMark,
   type RingSpeed,
   type SelectionStyle
 } from "../stores/settings";
+import { useThemeStore } from "../stores/theme";
 
 const props = defineProps<{
   rows: string[];
@@ -1029,6 +1031,14 @@ watch(
 watch(
   () => props.boardSkin,
   (cur) => void applyBoardSkin(cur ?? "")
+);
+
+// 明暗切换或「深色模式用夜间棋盘」开关变化：默认棋盘的解析结果会变，需重算底纹。
+const skinPrefs = useSettingsStore();
+const themeStore = useThemeStore();
+watch(
+  () => [themeStore.resolved, skinPrefs.skin.darkBoard],
+  () => void applyBoardSkin(props.boardSkin ?? "")
 );
 
 // 棋子皮肤更换（内置材质或自定义材质图）。
