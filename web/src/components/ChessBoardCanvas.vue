@@ -343,14 +343,18 @@ const HALO_WHITE = "255, 251, 240";
 const HALO_BLUE_LIGHT = "168, 208, 255";
 /* 受威胁红晕用的红色：与危险色同色系，强度与选中光效一致 */
 const THREAT_RED = "233, 69, 53";
-const SEL_SCALE = 1.06;
+// 选中抬起：放大一档（参考示意图里被拿起的棋子明显更大）+ 上浮 + 右下定向投影。
+const SEL_SCALE = 1.22;
 const SEL_KEYS: Array<[number, number]> = [
   [0, 1],
-  [70, 1.075],
-  [140, 0.996],
-  [220, 1.066],
+  [70, 1.25],
+  [150, 1.205],
+  [230, 1.235],
   [300, SEL_SCALE]
 ];
+// 抬起高度（约一格的十分之一）与抬升时长。
+const SEL_LIFT = PIECE * 0.1;
+const SEL_LIFT_MS = 190;
 
 // 选中后 300ms 的弹簧曲线：放大—回压—微过冲—稳定。
 function springScale(age: number): number {
@@ -368,11 +372,30 @@ function springScale(age: number): number {
   return last[1];
 }
 
+/** 抬起曲线：快速上浮并轻微过冲，落定时停在抬升高度。 */
+function springLift(age: number): number {
+  const k = Math.min(1, Math.max(0, age / SEL_LIFT_MS));
+  const e = 1 - Math.pow(1 - k, 3);
+  const over = k > 0.55 ? 0.12 * Math.sin((Math.PI * (k - 0.55)) / 0.45) : 0;
+  return Math.max(0, e + over);
+}
+
 function selectionVisual(now: number, reduce: boolean) {
-  if (reduce) return { scale: 1, lift: 0, pulse: 1 };
   const age = selEpoch ? now - selEpoch : 100000;
-  const scale = springScale(age);
-  const lift = Math.max(0, Math.min(1, (scale - 1) / (SEL_SCALE - 1))) * PIECE * 0.06;
+  // 棋子实际墨迹尺寸（皮肤自带 alpha 包围盒），用来算边缘可放大/可上浮的余量。
+  const half = PIECE * 0.5 * Math.max(1, pieceVisual.box || 1.25);
+  const cx = POS + PIECE * (props.selected ? viewX(props.selected.x) : 0);
+  const cy = POS + PIECE * (props.selected ? viewY(props.selected.y) : 0);
+  const room = Math.min(cx, cy, W - cx, H - cy) - 2;
+  // 贴边的格子上限收紧，避免放大后的棋子在棋盘边缘被切掉一块。
+  const capScale = Math.max(1, room / half);
+  const settled = Math.min(SEL_SCALE, capScale);
+  const settleLift = Math.max(0, Math.min(SEL_LIFT, cy - half * settled - 2));
+  // 系统关闭动态效果时不做弹簧动画，但保留「被拿起」的静态姿态（放大 + 抬起 + 投影）。
+  if (reduce) return { scale: settled, lift: settleLift, pulse: 1 };
+  const scale = Math.min(springScale(age), capScale, SEL_SCALE + 0.03);
+  const want = springLift(age) * SEL_LIFT;
+  const lift = Math.max(0, Math.min(want, cy - half * scale - 2));
   const pulse = 0.82 + 0.18 * Math.sin((now / 1000) * ((Math.PI * 2) / 2.6));
   return { scale, lift, pulse };
 }
@@ -784,6 +807,47 @@ function drawPiece(c: CanvasRenderingContext2D, x: number, y: number, isRed: boo
   });
 }
 
+/** 选中棋子的贴图绘制：先画到离屏画布，再带“右下投影”贴回主画布。 */
+let raisedCanvas: HTMLCanvasElement | null = null;
+
+function drawRaisedPiece(
+  c: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  ch: string,
+  scale: number,
+  shadowK: number
+) {
+  const isRed = ch >= "A" && ch <= "Z";
+  const box = PIECE * Math.max(1.3, pieceVisual.box || 1.25);
+  if (!raisedCanvas) raisedCanvas = document.createElement("canvas");
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const px = Math.round(box * dpr);
+  if (raisedCanvas.width !== px || raisedCanvas.height !== px) {
+    raisedCanvas.width = px;
+    raisedCanvas.height = px;
+  }
+  const o = raisedCanvas.getContext("2d");
+  const s = px / box;
+  if (o) {
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.clearRect(0, 0, px, px);
+    o.setTransform(s, 0, 0, s, px / 2, px / 2);
+    drawPiece(o, 0, 0, isRed, WORDS[ch], ch);
+  }
+
+  c.save();
+  c.translate(cx, cy);
+  c.scale(scale, scale);
+  // 光从左上打过来，影子落向右下；影子越重，抬得越高。
+  c.shadowColor = `rgba(26, 13, 2, ${0.5 * shadowK})`;
+  c.shadowBlur = PIECE * 0.13;
+  c.shadowOffsetX = PIECE * 0.04;
+  c.shadowOffsetY = PIECE * 0.1;
+  c.drawImage(raisedCanvas, -box / 2, -box / 2, box, box);
+  c.restore();
+}
+
 function drawPieces(
   c: CanvasRenderingContext2D,
   now: number,
@@ -837,31 +901,39 @@ function drawPieces(
     drawPiece(c, px, py, anim.ch >= "A" && anim.ch <= "Z", WORDS[anim.ch], anim.ch);
   }
 
-  // 选中棋子：弹簧放大 + 轻微抬起，绘制在最上层。
+  // 选中棋子：放大 + 抬起 + 右下投影，绘制在最上层。
   if (sel && selectedCh && props.selected) {
     const cx = POS + PIECE * viewX(props.selected.x);
     const cy = POS + PIECE * viewY(props.selected.y) - sel.lift;
     // 选择框样式不做抬起阴影；抬起样式保留原位接触阴影。
     const liftStyle = props.selectionStyle !== "box";
-    // 抬起时原位留一圈接触阴影，抬升才有重量。
-    if (liftStyle && sel.lift > 0.5) {
-      const k = Math.min(1, sel.lift / (PIECE * 0.06));
-      const sy = POS + PIECE * viewY(props.selected.y) + PIECE * 0.03;
-      const r = PIECE * (0.33 + 0.07 * k);
-      const g = c.createRadialGradient(cx, sy, PIECE * 0.08, cx, sy, r);
-      g.addColorStop(0, `rgba(26, 14, 4, ${0.24 * k})`);
-      g.addColorStop(0.68, `rgba(26, 14, 4, ${0.1 * k})`);
-      g.addColorStop(1, "rgba(26, 14, 4, 0)");
+    const k = Math.max(0, Math.min(1, sel.lift / SEL_LIFT));
+    if (liftStyle && k > 0.02) {
+      // 原位留一小片压暗：棋子被拿起后，棋盘上仍有落点重心。
+      const restY = POS + PIECE * viewY(props.selected.y) + PIECE * 0.03;
+      c.save();
+      c.translate(cx, restY);
+      c.scale(1, 0.38);
+      const r = PIECE * 0.42;
+      const g = c.createRadialGradient(0, 0, PIECE * 0.04, 0, 0, r);
+      g.addColorStop(0, `rgba(20, 10, 2, ${0.2 * k})`);
+      g.addColorStop(0.6, `rgba(20, 10, 2, ${0.09 * k})`);
+      g.addColorStop(1, "rgba(20, 10, 2, 0)");
       c.fillStyle = g;
       c.beginPath();
-      c.arc(cx, sy, r, 0, Math.PI * 2);
+      c.arc(0, 0, r, 0, Math.PI * 2);
       c.fill();
+      c.restore();
     }
-    c.save();
-    c.translate(cx, cy);
-    c.scale(sel.scale, sel.scale);
-    drawPiece(c, 0, 0, selectedCh >= "A" && selectedCh <= "Z", WORDS[selectedCh], selectedCh);
-    c.restore();
+    if (liftStyle) {
+      drawRaisedPiece(c, cx, cy, selectedCh, sel.scale, k);
+    } else {
+      c.save();
+      c.translate(cx, cy);
+      c.scale(sel.scale, sel.scale);
+      drawPiece(c, 0, 0, selectedCh >= "A" && selectedCh <= "Z", WORDS[selectedCh], selectedCh);
+      c.restore();
+    }
   }
 }
 
