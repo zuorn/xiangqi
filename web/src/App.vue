@@ -11,12 +11,14 @@ import NavBar from "./components/NavBar.vue";
 import ScoreChart from "./components/ScoreChart.vue";
 import SaveShareDialog from "./components/SaveShareDialog.vue";
 import SettingsPage from "./components/SettingsPage.vue";
+import SideNav from "./components/SideNav.vue";
 import ToolBar from "./components/ToolBar.vue";
 import UpdateDialog from "./components/UpdateDialog.vue";
 import { useGameStore } from "./stores/game";
 import { useEngineStore } from "./stores/engine";
 import { useLinkStore } from "./stores/link";
 import { useManualStore } from "./stores/manual";
+import { usePageStore, PAGE_TITLES, type PageId } from "./stores/page";
 import { useSettingsStore } from "./stores/settings";
 import { useThemeStore } from "./stores/theme";
 import { useUpdateStore } from "./stores/update";
@@ -30,6 +32,10 @@ const prefs = useSettingsStore();
 const theme = useThemeStore();
 const updates = useUpdateStore();
 const view = useViewStore();
+const page = usePageStore();
+
+/** 占位页标题：对弈 / 棋盘库还没做，只把入口先摆出来 */
+const pageTitle = computed(() => PAGE_TITLES[page.current]);
 
 /** 设置页占满整个窗口，打开时棋局保持原状 */
 const settingsOpen = ref(false);
@@ -79,6 +85,21 @@ function openSettings(tab: "board" | "engine" | "link" | "about" = "board") {
   settingsOpen.value = true;
 }
 
+/** 左侧栏点页面入口：从设置页点也直接切到目标页 */
+function goPage(id: PageId) {
+  settingsOpen.value = false;
+  page.select(id);
+}
+
+/** 左侧栏底部的设置入口：设置现在也是一个页面，再点一次退回原页面 */
+function toggleSettings() {
+  if (settingsOpen.value) {
+    settingsOpen.value = false;
+    return;
+  }
+  openSettings("board");
+}
+
 /** 棋盘上的引擎提示箭头按设置页开关过滤 */
 const boardTips = computed(() => (prefs.board.tips ? engine.tips : []));
 
@@ -105,10 +126,6 @@ const SIDE_MIN = 264;
 const SIDE_SPLITTER = 8;
 /** 拖动侧栏时给棋盘列留的最小宽度（棋盘 + 评估条），避免把棋盘压成细条 */
 const BOARD_MIN = 340;
-const SIDE_DEFAULT = 320;
-const SIDE_KEY = "ui.sideWidth";
-/** 记录侧栏宽度是“自动贴合棋盘”还是用户拖动后固定下来的 */
-const SIDE_MODE_KEY = "ui.sideMode";
 
 const ENGINE_MIN = 200;
 const MANUAL_MIN = 120;
@@ -129,11 +146,6 @@ function sideBounds(): { min: number; max: number } {
   return { min: Math.min(SIDE_MIN, max), max };
 }
 
-function clampSide(width: number): number {
-  const { min, max } = sideBounds();
-  return clamp(width, min, max);
-}
-
 function loadNumber(key: string): number | null {
   const stored = Number(localStorage.getItem(key));
   return Number.isFinite(stored) && stored > 0 ? stored : null;
@@ -147,13 +159,9 @@ function saveNumber(key: string, value: number | null) {
   }
 }
 
-const storedSide = loadNumber(SIDE_KEY);
-/** 侧栏宽度：自动贴合棋盘（棋盘右缘与面板之间只留 8px）是默认；
-    用户拖动后变成固定值并记住，双击分隔条回到自动模式。 */
-const sideAuto = ref(
-  localStorage.getItem(SIDE_MODE_KEY) !== "fixed" || storedSide == null
-);
-const sideWidth = ref(clampSide(storedSide ?? SIDE_DEFAULT));
+/** 侧栏宽度：始终由布局算出——「整行宽度 − 棋盘块宽度 − 8px 分隔条」，
+    面板左缘永远贴住棋盘右缘，用户拖动也无法把它们分开。 */
+const sideWidth = ref(SIDE_MIN);
 const engineHeight = ref<number | null>(
   loadNumber(ENGINE_KEY) != null ? Math.max(ENGINE_MIN, loadNumber(ENGINE_KEY)!) : null
 );
@@ -161,28 +169,19 @@ const manualHeight = ref<number | null>(
   loadNumber(MANUAL_KEY) != null ? Math.max(MANUAL_MIN, loadNumber(MANUAL_KEY)!) : null
 );
 
-const resizing = ref(false);
 const rowTarget = ref<"engine" | "manual" | null>(null);
-let startX = 0;
 let startY = 0;
 let startSize = 0;
 
-function startResize(e: MouseEvent) {
-  resizing.value = true;
-  startX = e.clientX;
-  sideAuto.value = false;
-  startSize = sideWidth.value;
-  document.body.classList.add("resizing");
-  window.addEventListener("mousemove", onResizeMove);
-  window.addEventListener("mouseup", endResize);
-  e.preventDefault();
-}
-
-/** 自动模式：把侧栏宽度算成“容器宽度 − 棋盘块宽 − 8px 分隔条”，
-    这样棋盘右缘正好贴住面板，评估条左缘贴住窗口左侧留白。 */
+/** 把侧栏宽度算成“容器宽度 − 棋盘块宽 − 8px 分隔条”，
+    这样棋盘右缘正好贴住面板，评估条左缘贴住窗口左侧留白。
+    窗口变宽：多出来的宽度全部给右侧面板（棋盘已经按高度长到最大，不再变宽）；
+    窗口变窄：先压缩右侧面板，面板压到下限后棋盘才开始缩小（--board-avail-w 控制）。
+    面板与棋盘之间永远只隔 8px，无法被拖开。 */
 function fitSideToBoard() {
   const body = document.querySelector<HTMLElement>(".game-body");
-  if (!body) return;
+  // 停在占位页时棋盘区被收起，宽高都是 0：量下去只会把宽度写成 0px
+  if (!body || !body.clientWidth) return;
   // 棋盘能用的最大宽度（相当于面板收到最窄时），作为自动模式下的宽度上限：
   // 不能直接用当前棋盘列宽度，否则棋盘一旦占满列宽，窗口变高时棋盘就再也长不大了。
   // 纯净模式没有侧栏，可用宽度就是整行宽度。
@@ -190,38 +189,19 @@ function fitSideToBoard() {
     "--board-avail-w",
     `${view.pure ? body.clientWidth : body.clientWidth - SIDE_MIN - SIDE_SPLITTER}px`
   );
-  if (view.pure || !sideAuto.value) return;
+  if (view.pure) return;
   const block = document.querySelector<HTMLElement>(".board-block");
   const bodyW = body.clientWidth;
   const blockW = block?.offsetWidth ?? 0;
   // 棋盘还没渲染出来时不动侧栏，免得先撑到最大再缩回来
   if (!bodyW || blockW < 240) return;
   const { min, max } = sideBounds();
-  const next = clamp(bodyW - blockW - SIDE_SPLITTER, min, max);
+  // 面板宽度恒等于「整行宽度 − 棋盘块宽度 − 8px 分隔条」：
+  // 窗口拉宽时多出来的宽度全部给面板，窄下去时先收面板，不会把两者分开。
+  const free = Math.max(min, bodyW - blockW - SIDE_SPLITTER);
+  const next = Math.min(max, free);
   // 变化小于 2px 就不重设，避免 ResizeObserver 反复触发时抖动
   if (Math.abs(next - sideWidth.value) >= 2) sideWidth.value = next;
-}
-
-function onResizeMove(e: MouseEvent) {
-  sideWidth.value = clampSide(startSize - (e.clientX - startX));
-}
-
-function endResize() {
-  if (!resizing.value) return;
-  resizing.value = false;
-  document.body.classList.remove("resizing");
-  window.removeEventListener("mousemove", onResizeMove);
-  window.removeEventListener("mouseup", endResize);
-  saveNumber(SIDE_KEY, sideWidth.value);
-  localStorage.setItem(SIDE_MODE_KEY, "fixed");
-}
-
-/** 双击分隔条：侧栏回到自动贴合棋盘的宽度 */
-function resetSideWidth() {
-  sideAuto.value = true;
-  saveNumber(SIDE_KEY, null);
-  localStorage.removeItem(SIDE_MODE_KEY);
-  fitSideToBoard();
 }
 
 function measured(selector: string): number {
@@ -232,17 +212,17 @@ function measured(selector: string): number {
 // 这里只修正内存中的显示值，不写回 localStorage：用户拖拽时保存的偏好值应保留，
 // 这样窗口之后再放大时面板仍能回到用户设定的尺寸。
 function clampAllPanels() {
+  const body = document.querySelector<HTMLElement>(".game-body");
+  // 占位页把棋盘区收起来了（宽度 0），这时量到的尺寸都不可信，
+  // 直接跳过；回到分析页时再统一重算。
+  if (!body || !body.clientWidth) return;
   if (view.pure) {
     // 纯净模式下侧栏不可见，量到的面板高度是 0：只刷新棋盘可用宽度，
     // 面板尺寸留到退出纯净模式后再夹，避免把用户调好的高度压扁。
     fitSideToBoard();
     return;
   }
-  if (sideAuto.value) {
-    fitSideToBoard();
-  } else {
-    sideWidth.value = clampSide(sideWidth.value);
-  }
+  fitSideToBoard();
 
   const sideH = document.querySelector<HTMLElement>(".side-area")?.clientHeight ?? 600;
   if (engineHeight.value != null) {
@@ -332,6 +312,13 @@ watch(
   }
 );
 
+// 切换页面：占位页收起棋盘，回到分析页时棋盘可用宽度与侧栏尺寸都要重新量一遍。
+// 放在下一帧，等布局真正恢复后再算，否则会拿到 0 宽。
+watch(
+  [() => page.current, settingsOpen],
+  () => requestAnimationFrame(clampAllPanels)
+);
+
 onMounted(() => {
   theme.init();
   void game.load();
@@ -355,81 +342,98 @@ onBeforeUnmount(() => {
   theme.dispose();
   layoutObserver?.disconnect();
   boardObserver?.disconnect();
-  endResize();
   endRowResize();
 });
 </script>
 
 <template>
   <main class="game-shell" :class="{ pure: view.pure }">
-    <ToolBar
-      @open-settings="openSettings('board')"
-      @open-save="openSavePanel"
-      @open-import="openImport"
-    />    <div
-      class="game-body"
-      :class="{ 'side-auto': sideAuto }"
-      :style="{ '--side-w': `${sideWidth}px` }"
-    >
-      <section class="board-col">
-        <div class="board-area">
-          <div class="board-block">
-            <EvalBar />
-            <ChessBoardCanvas
-              v-if="game.ready"
-              :rows="game.rows"
-              :selected="game.selected"
-              :last-step="game.lastStep"
-              :flipped="game.flipped"
-              :tips="boardTips"
-              :animate="prefs.board.animate"
-              :animate-speed="prefs.board.animateSpeed"
-              :last-move-mark="prefs.board.lastMoveMark"
-              :selection-style="prefs.board.selectionStyle"
-              :show-threat="prefs.board.showThreat"
-              :threatened="threatened"
-              :ring-speed="prefs.board.ringSpeed"
-              :board-skin="prefs.skin.board"
-              :piece-skin="prefs.skin.piece"
-              @cellClick="game.clickCell"
-              @contextMenu="openContextMenu"            />
-            <NavBar />
-          </div>
-        </div>
-        <ScoreChart />
-      </section>
-      <div
-        class="side-splitter"
-        :class="{ dragging: resizing }"
-        role="separator"
-        aria-orientation="vertical"
-        title="拖动调整侧栏宽度（双击复位）"
-        @mousedown="startResize"
-        @dblclick="resetSideWidth"
+    <SideNav
+      :settings-open="settingsOpen"
+      @navigate="goPage"
+      @open-settings="toggleSettings"
+    />
+
+    <div class="game-main">
+      <ToolBar
+        v-show="page.current === 'analysis' && !settingsOpen"
+        :save-open="saveOpen"
+        :import-open="importOpen"
+        @open-settings="openSettings('board')"
+        @open-save="openSavePanel"
+        @open-import="openImport"
       />
-      <aside class="side-area">
-        <EnginePanel :style="engineStyle" @open-settings="openSettings('engine')" />
-        <div
-          class="row-splitter"
-          :class="{ dragging: rowTarget === 'engine' }"
-          role="separator"
-          aria-orientation="horizontal"
-          title="拖动调整引擎面板高度"
-          @mousedown="startRowResize('engine', $event)"
-        />
-        <ManualPanel :style="manualStyle" />
-        <div
-          v-show="!manual.open"
-          class="row-splitter"
-          :class="{ dragging: rowTarget === 'manual' }"
-          role="separator"
-          aria-orientation="horizontal"
-          title="拖动调整棋谱面板高度"
-          @mousedown="startRowResize('manual', $event)"
-        />
-        <BookPanel v-show="!manual.open" />
-      </aside>
+      <div
+        v-show="page.current === 'analysis' && !settingsOpen"
+        class="game-body side-auto"
+        :style="{ '--side-w': `${sideWidth}px` }"
+      >
+        <section class="board-col">
+          <div class="board-area">
+            <div class="board-block">
+              <EvalBar />
+              <ChessBoardCanvas
+                v-if="game.ready"
+                :rows="game.rows"
+                :selected="game.selected"
+                :last-step="game.lastStep"
+                :flipped="game.flipped"
+                :tips="boardTips"
+                :animate="prefs.board.animate"
+                :animate-speed="prefs.board.animateSpeed"
+                :last-move-mark="prefs.board.lastMoveMark"
+                :selection-style="prefs.board.selectionStyle"
+                :show-threat="prefs.board.showThreat"
+                :threatened="threatened"
+                :ring-speed="prefs.board.ringSpeed"
+                :board-skin="prefs.skin.board"
+                :piece-skin="prefs.skin.piece"
+                @cellClick="game.clickCell"
+                @contextMenu="openContextMenu"
+              />
+              <NavBar />
+            </div>
+          </div>
+          <ScoreChart />
+        </section>
+        <div class="side-splitter" aria-hidden="true" />
+        <aside class="side-area">
+          <EnginePanel :style="engineStyle" @open-settings="openSettings('engine')" />
+          <div
+            class="row-splitter"
+            :class="{ dragging: rowTarget === 'engine' }"
+            role="separator"
+            aria-orientation="horizontal"
+            title="拖动调整引擎面板高度"
+            @mousedown="startRowResize('engine', $event)"
+          />
+          <ManualPanel :style="manualStyle" />
+          <div
+            v-show="!manual.open"
+            class="row-splitter"
+            :class="{ dragging: rowTarget === 'manual' }"
+            role="separator"
+            aria-orientation="horizontal"
+            title="拖动调整棋谱面板高度"
+            @mousedown="startRowResize('manual', $event)"
+          />
+          <BookPanel v-show="!manual.open" />
+        </aside>
+      </div>
+
+      <!-- 对弈 / 棋盘库还没有做：先把入口占住，避免切过去是空白窗口 -->
+      <section v-if="page.current !== 'analysis' && !settingsOpen" class="page-placeholder">
+        <h2 class="page-placeholder-title">{{ pageTitle }}</h2>
+        <p class="page-placeholder-hint">{{ pageTitle }}页面还没开工，后续版本补上。</p>
+        <button class="page-placeholder-back" type="button" @click="goPage('analysis')">
+          返回分析
+        </button>
+      </section>
+
+      <!-- 设置页和普通页面一样占内容区，左侧导航栏保持可见 -->
+      <SettingsPage v-if="settingsOpen" :initial-tab="settingsTab" @close="settingsOpen = false" />
     </div>
+
     <UpdateDialog v-if="updates.open" @close="updates.close()" />
     <SaveShareDialog v-if="saveOpen" :anchor="saveAnchor" @close="closeSavePanel" />
     <ImportDialog v-if="importOpen" :anchor="importAnchor" @close="closeImport" />
@@ -442,12 +446,55 @@ onBeforeUnmount(() => {
       @import="openImport"
       @export="openSavePanel"
     />
-    <SettingsPage v-if="settingsOpen" :initial-tab="settingsTab" @close="settingsOpen = false" />
   </main>
 </template>
 
+<style scoped>
+.page-placeholder {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 8px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--fg-dim);
+}
 
+.page-placeholder-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  color: var(--fg);
+}
 
+.page-placeholder-hint {
+  margin: 0;
+  font-size: 13px;
+}
+
+.page-placeholder-back {
+  margin-top: 4px;
+  padding: 5px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.page-placeholder-back:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+</style>
 
 
 

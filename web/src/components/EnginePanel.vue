@@ -161,10 +161,12 @@ function pvSegments(line: EngineLine): { text: string; red: boolean }[] {
         :class="{ first: row.line.rank === 1 }"
       >
         <div class="line-head">
-          <span class="rank">{{ row.line.rank }}</span>
-          <span class="score" :class="row.score.side">
-            <span v-if="row.score.label" class="score-label">{{ row.score.label }}</span>
-            <span class="score-value">{{ row.score.value }}</span>
+          <span class="head-main">
+            <span class="rank">{{ row.line.rank }}</span>
+            <span class="score" :class="row.score.side">
+              <span v-if="row.score.label" class="score-label">{{ row.score.label }}</span>
+              <span class="score-value">{{ row.score.value }}</span>
+            </span>
           </span>
           <span class="meta">
             深 {{ row.line.depth ?? "—" }} · {{ npsText(row.line.nps) }}nps · {{ timeText(row.line.timeMs) }}
@@ -322,6 +324,17 @@ function pvSegments(line: EngineLine): { text: string; red: boolean }[] {
 .line-head {
   display: flex;
   align-items: center;
+  /* 面板变窄时让「深度 / 速度 / 用时」整块折到下一行，不在数值中间断行 */
+  flex-wrap: wrap;
+  /* 同一行时把 meta 顶到右侧；meta 被折到第二行时自然从左边开始 */
+  justify-content: space-between;
+  gap: 8px;
+  row-gap: 2px;
+}
+
+.head-main {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
 }
 
@@ -359,7 +372,8 @@ function pvSegments(line: EngineLine): { text: string; red: boolean }[] {
 }
 
 .score-label {
-  font-size: 11px;
+  /* 与右侧的分数数值同号，避免胶囊里两段文字一大一小 */
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.5px;
 }
@@ -369,10 +383,11 @@ function pvSegments(line: EngineLine): { text: string; red: boolean }[] {
 }
 
 .meta {
-  margin-left: auto;
   font-size: 11px;
   color: var(--fg-dim);
   font-variant-numeric: tabular-nums;
+  /* 深度、速度、用时视为一整块：宽度不够时整体下移一行，不拆开 */
+  white-space: nowrap;
 }
 
 .pv {

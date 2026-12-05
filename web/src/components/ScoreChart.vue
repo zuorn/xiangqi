@@ -311,13 +311,15 @@ watch(() => theme.resolved, () => draw());
 
 <style scoped>
 .score-chart {
-  flex: 1 1 80px;
-  min-height: 110px;
+  /* 棋盘优先：局势图只占预留高度，让棋盘把剩余高度全部吃掉；
+     只有当棋盘被宽度卡住、长不高时，多出来的高度才会被它撑开。 */
+  flex: 1 1 0;
+  min-height: 100px;
   width: 100%;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border-radius: 8px;
   background: var(--bg-panel);
   border: 1px solid var(--border);

@@ -306,7 +306,7 @@ function fit() {
   // 否则棋盘会白白矮一截、没法真正最大化。
   const chartMin =
     chart && getComputedStyle(chart).display !== "none"
-      ? parseFloat(getComputedStyle(chart).minHeight) || 110
+      ? parseFloat(getComputedStyle(chart).minHeight) || 100
       : 0;
   const budgetH = col.clientHeight - (nav?.offsetHeight ?? 34) - colGap - chartMin - padY;
   // 窗口矮到连局势图最小高度都放不下时，退回“只扣导航条”的口径，

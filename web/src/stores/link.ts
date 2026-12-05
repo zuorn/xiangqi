@@ -60,9 +60,10 @@ function loadSettings(): LinkConfig {
 export const useLinkStore = defineStore("link", {
   state: () => ({
     settings: loadSettings(),
-    mode: (localStorage.getItem(MODE_KEY) === "watch"
-      ? "watch"
-      : "auto") as LinkMode,
+    // 默认观战：连上目标窗口先只看不走，点「连线模式」才切到自动走子
+    mode: (localStorage.getItem(MODE_KEY) === "auto"
+      ? "auto"
+      : "watch") as LinkMode,
     status: "idle" as LinkStatusName,
     message: "",
     reverse: false,

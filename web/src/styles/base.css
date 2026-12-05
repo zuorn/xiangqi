@@ -144,14 +144,30 @@ body {
 .game-shell {
   height: 100%;
   display: flex;
-  flex-direction: column;
+  /* 左侧是整列的导航栏，右边是工具栏 + 棋盘正文 */
+  flex-direction: row;
   align-items: stretch;
   /* 子级（工具栏/正文）允许收缩到窗口实际宽度，避免内部内容把整层横向撑出 */
   min-width: 0;
-  /* 顶部不留内边距：工具栏直接贴住窗口标题栏，中下左右保持原样 */
-  padding: 0 10px 10px;
+  /* 导航栏要贴住窗口左边与下边，这里不再留左、下内边距；
+     右侧 10px 由 .game-main 统一处理 */
+  padding: 0 10px 0 0;
+  /* 导航栏与正文之间统一留 8px，和侧栏面板之间的缝一致 */
+  gap: 8px;
+}
+
+/* 导航栏右侧的全部内容：工具栏在上，正文在下 */
+.game-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   /* 去掉工具栏与正文之间的纵向间距：棋盘/评估条顶部直接贴住工具栏底边 */
   gap: 0;
+  /* 下边留 10px，与左右留白一致；左侧栏自己贴到底边，不受这里影响 */
+  padding: 0 0 10px;
 }
 
 .game-body {
@@ -225,35 +241,13 @@ body {
 }
 
 .side-splitter {
-  /* 8px 的透明分隔条：既是棋盘列与面板之间的间距，也是拖拽热区。
-     棋盘/评估条右缘贴住它的左边，面板贴住它的右边。 */
+  /* 8px 的固定间隔：棋盘/评估条右缘贴住它的左边，面板贴住它的右边。
+     两侧宽度由布局算死，这里不可拖动，面板和棋盘永远是连在一起的整体。 */
   flex: none;
   width: 8px;
   align-self: stretch;
   position: relative;
   z-index: 6;
-  cursor: col-resize;
-}
-
-.side-splitter::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 2px;
-  height: 36px;
-  transform: translate(-50%, -50%);
-  border-radius: 1px;
-  background: var(--border);
-  opacity: 0.7;
-  transition: background 0.15s, height 0.15s, opacity 0.15s;
-}
-
-.side-splitter:hover::after,
-.side-splitter.dragging::after {
-  height: calc(100% - 16px);
-  background: var(--accent);
-  opacity: 1;
 }
 
 .row-splitter {
@@ -289,11 +283,6 @@ body {
   background: var(--accent);
 }
 
-body.resizing,
-body.resizing * {
-  cursor: col-resize !important;
-}
-
 body.resizing-row,
 body.resizing-row * {
   cursor: row-resize !important;
@@ -301,11 +290,9 @@ body.resizing-row * {
 
 .side-area {
   flex: 0 0 var(--side-w, 320px);
+  /* 宽度由 App.vue 的 fitSideToBoard() 写成「整行宽度 − 棋盘块宽度 − 8px」，
+     窗口拉宽时优先变宽、变窄时优先收窄，面板左缘始终贴住棋盘右缘。 */
   width: var(--side-w, 320px);
-  /* 下限由 App.vue 的 clampSide 按可用宽度动态计算，这里不写死，
-     否则窗口拖窄时侧栏会被 264px 撑住、把棋盘列挤出可视区。 */
-  /* 不再写死 max-width: calc(100% - 340px)：由 flex 布局根据棋盘列剩余空间自适应，
-     避免宽窗口下侧栏被压住、棋盘列被推出可分配宽度而出现两侧空白。 */
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -322,7 +309,8 @@ body.resizing-row * {
 }
 
 /* 纯净模式：只保留工具栏和棋盘。侧栏、拖拽分隔条、局势图，
-   以及棋盘下方的导航条一起收起，棋盘按整个窗口的剩余空间放大。 */
+   以及棋盘下方的导航条一起收起，棋盘按整个窗口的剩余空间放大。
+   左侧导航栏任何时候都在，不随纯净模式收起。 */
 .game-shell.pure .side-splitter,
 .game-shell.pure .side-area,
 .game-shell.pure .score-chart,

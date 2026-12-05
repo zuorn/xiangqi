@@ -1084,8 +1084,11 @@ function openIssues() {
 
 <style scoped>
 .settings-page {
-  position: fixed;
-  inset: 0;
+  /* 设置现在是内容区里的一个页面：左侧导航栏保持可见，
+     所以不再铺满整个窗口，而是占满 .game-main 的剩余空间 */
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   z-index: 1200;
   display: flex;
   flex-direction: column;
@@ -1239,7 +1242,13 @@ function openIssues() {
 }
 
 .nav-item.active {
-  background: var(--bg-active);
+  /* 选中项用蓝色胶囊，和左侧导航、工具栏的选中态同一套配色 */
+  background: rgba(var(--state-blue-rgb), 0.16);
+  color: var(--state-blue-fg);
+}
+
+.nav-item.active:hover {
+  background: rgba(var(--state-blue-rgb), 0.22);
 }
 
 .nav-icon {
@@ -1299,8 +1308,9 @@ function openIssues() {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  max-width: 720px;
-  margin: 0 auto;
+  /* 不再居中：内容紧贴左侧菜单、从左往右铺开，窗口再宽两侧也不会留下对称空白 */
+  max-width: 900px;
+  margin: 0;
 }
 
 .panel-head h2 {

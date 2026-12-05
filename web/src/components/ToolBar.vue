@@ -2,13 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "../services/ipc";
-import { isSoundEnabled, setSoundEnabled } from "../services/sound";
 import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
 import { useLinkStore } from "../stores/link";
 import { useManualStore } from "../stores/manual";
-import { useThemeStore } from "../stores/theme";
-import { useViewStore } from "../stores/view";
 
 /** 源码仓库地址，顶部栏 GitHub 按钮打开这里 */
 const GITHUB_URL = "https://github.com/zuorn/xiangqi";
@@ -19,13 +16,13 @@ const emit = defineEmits<{
   (e: "open-import", anchor?: DOMRect): void;
 }>();
 
+/** 保存 / 导入弹窗是否打开：按钮右侧的小箭头跟着展开、收起 */
+defineProps<{ saveOpen?: boolean; importOpen?: boolean }>();
+
 const game = useGameStore();
 const engine = useEngineStore();
 const link = useLinkStore();
 const manual = useManualStore();
-const theme = useThemeStore();
-const view = useViewStore();
-const soundOn = ref(isSoundEnabled());
 const toolbarRef = ref<HTMLElement | null>(null);
 const saveBtnRef = ref<HTMLButtonElement | null>(null);
 const importBtnRef = ref<HTMLButtonElement | null>(null);
@@ -79,9 +76,11 @@ onBeforeUnmount(() => {
   toolbarObserver?.disconnect();
 });
 
-function toggleSound() {
-  soundOn.value = !soundOn.value;
-  setSoundEnabled(soundOn.value);
+/** 连线模式：观战 / 走子，和左侧栏那颗按钮共用同一份状态 */
+const linkModeLabel = computed(() => (link.mode === "watch" ? "观战" : "走子"));
+
+function toggleLinkMode() {
+  link.setMode(link.mode === "watch" ? "auto" : "watch");
 }
 
 /** 打开源码仓库：桌面端走 Rust 的 open_external（默认浏览器），浏览器预览时直接开新页 */
@@ -95,14 +94,6 @@ async function openGithub() {
   } catch {
     /* 打不开浏览器不影响棋局 */
   }
-}
-
-const linkModeLabel = computed(() =>
-  link.mode === "watch" ? "观战分析" : "自动走子"
-);
-
-function toggleLinkMode() {
-  link.setMode(link.mode === "watch" ? "auto" : "watch");
 }
 
 const canSave = computed(
@@ -196,40 +187,6 @@ function swapMove() {
       <span class="tool-btn-label">新局</span>
     </button>
 
-    <button
-      ref="importBtnRef"
-      class="tool-btn-outer"
-      type="button"
-      title="导入棋谱"
-      @click="openImportPanel"
-    >
-      <svg class="tool-btn-icon tool-btn-icon--import" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="5" y="4" width="14" height="16" rx="1.5" />
-        <path d="M9 4V3.2a3 3 0 0 1 6 0V4" />
-        <rect x="8" y="4" width="8" height="3.5" rx="0.6" />
-        <path d="M8.5 12h7M8.5 16h7" />
-      </svg>
-      <span class="tool-btn-label">导入</span>
-    </button>
-
-    <div class="tool-save-group" @click.stop>
-      <button
-        ref="saveBtnRef"
-        class="tool-btn-outer"
-        type="button"
-        title="保存 / 分享"
-        :disabled="!canSave"
-        @click="openSavePanel"
-      >
-        <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M5 3h11l3 3v15H5z" />
-          <path d="M8 3v5h7V3" />
-          <rect x="8" y="14" width="8" height="6" />
-        </svg>
-        <span class="tool-btn-label">保存</span>
-      </button>
-    </div>
-
     <span class="tool-btn-divider" aria-hidden="true">|</span>
 
     <button
@@ -300,27 +257,85 @@ function swapMove() {
       @click="swapMove"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 8.5h13M17 8.5l-3-3M17 8.5l-3 3" />
-        <path d="M20 15.5H7M7 15.5l3-3M7 15.5l3 3" />
+        <circle cx="12" cy="12" r="8.6" />
+        <path d="M5.9 5.9 18.1 18.1" />
       </svg>
       <span class="tool-btn-label">换着</span>
     </button>
-
-    <span class="tool-btn-divider" aria-hidden="true">|</span>
 
     <button
       class="tool-btn-outer"
       type="button"
       title="翻转棋盘"
-      :class="{ active: game.flipped }"
       :disabled="!game.ready"
       @click="game.toggleFlip()"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M8 3.5v17M8 20.5l-3-3M8 20.5l3-3" />
-        <path d="M16 20.5V3.5M16 3.5l-3 3M16 3.5l3 3" />
+        <path d="M4.2 19.4h6.2V4.6z" />
+        <path d="M13.6 4.6v14.8h6.2z" />
       </svg>
       <span class="tool-btn-label">翻转</span>
+    </button>
+
+    <span class="tool-btn-divider" aria-hidden="true">|</span>
+
+    <button
+      ref="importBtnRef"
+      class="tool-btn-outer"
+      type="button"
+      title="导入棋谱"
+      @click="openImportPanel"
+    >
+      <svg class="tool-btn-icon tool-btn-icon--import" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="5" y="4" width="14" height="16" rx="1.5" />
+        <path d="M9 4V3.2a3 3 0 0 1 6 0V4" />
+        <rect x="8" y="4" width="8" height="3.5" rx="0.6" />
+        <path d="M8.5 12h7M8.5 16h7" />
+      </svg>
+      <span class="tool-btn-label">导入</span>
+      <svg
+        class="tool-btn-caret"
+        :class="{ open: importOpen }"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <path d="M6.5 9.5 12 15 17.5 9.5" />
+      </svg>
+    </button>
+
+    <div class="tool-save-group" @click.stop>
+      <button
+        ref="saveBtnRef"
+        class="tool-btn-outer"
+        type="button"
+        title="保存 / 分享"
+        :disabled="!canSave"
+        @click="openSavePanel"
+      >
+        <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 3h11l3 3v15H5z" />
+          <path d="M8 3v5h7V3" />
+          <rect x="8" y="14" width="8" height="6" />
+        </svg>
+        <span class="tool-btn-label">保存 / 分享</span>
+        <svg
+          class="tool-btn-caret"
+          :class="{ open: saveOpen }"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <path d="M6.5 9.5 12 15 17.5 9.5" />
+        </svg>
+      </button>
+    </div>
+
+    <button class="tool-btn-outer" type="button" title="编辑棋谱（功能开发中）">
+      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5.5 14 15 4.5l3 3L8.5 17.5l-3.8.8.8-3.8z" />
+        <path d="M13 5.5 16 8.5" />
+        <path d="M4 20h16" />
+      </svg>
+      <span class="tool-btn-label">编辑</span>
     </button>
 
     <span class="tool-btn-divider" aria-hidden="true">|</span>
@@ -329,7 +344,7 @@ function swapMove() {
       class="tool-btn-outer"
       type="button"
       :class="{ 'mode-auto': link.mode === 'auto' }"
-      :title="`连线模式：${linkModeLabel}（点击切换）`"
+      :title="`连线模式：${link.mode === 'watch' ? '观战分析' : '自动走子'}（点击切换）`"
       @click="toggleLinkMode"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -337,102 +352,6 @@ function swapMove() {
         <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
       </svg>
       <span class="tool-btn-label">{{ linkModeLabel }}</span>
-    </button>
-
-    <button
-      class="tool-btn-outer"
-      type="button"
-      :class="{ active: link.running }"
-      :disabled="!game.ready || manual.open"
-      :title="link.running ? '停止连线' : '连线目标窗口'"
-      @click="link.toggle()"
-    >
-      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="7" />
-        <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-      </svg>
-      <span class="tool-btn-label">{{ link.running ? "停止" : "连线" }}</span>
-    </button>
-
-    <span class="tool-btn-divider" aria-hidden="true">|</span>
-
-    <button
-      class="tool-btn-outer tool-icon-btn"
-      type="button"
-      :class="{ active: view.pure }"
-      :title="
-        view.pure
-          ? '退出纯净模式（恢复侧栏面板与局势图）'
-          : '纯净模式：只显示工具栏和棋盘，棋盘最大化'
-      "
-      aria-label="纯净模式"
-      @click="view.togglePure()"
-    >
-      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M9 3H3v6" />
-        <path d="M15 3h6v6" />
-        <path d="M21 15v6h-6" />
-        <path d="M3 15v6h6" />
-      </svg>
-    </button>
-
-    <button
-      class="tool-btn-outer tool-icon-btn"
-      type="button"
-      :title="`主题：${theme.label}（点击切换 跟随系统 / 浅色 / 深色）`"
-      aria-label="切换主题"
-      @click="theme.cycle"
-    >
-      <svg
-        v-if="theme.mode === 'light'"
-        class="tool-btn-icon"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="12" r="4.2" />
-        <path d="M12 2v2.4M12 19.6v2.4M2 12h2.4M19.6 12h2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7" />
-      </svg>
-      <svg
-        v-else-if="theme.mode === 'dark'"
-        class="tool-btn-icon"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <path d="M20.2 14.3a8.2 8.2 0 1 1-10.5-10.5 6.6 6.6 0 0 0 10.5 10.5Z" />
-      </svg>
-      <svg v-else class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="13" rx="2" />
-        <path d="M8 21h8M12 17v4" />
-        <path d="M12 4v13" opacity="0.45" />
-      </svg>
-    </button>
-
-    <button
-      class="tool-btn-outer tool-icon-btn"
-      type="button"
-      :title="`音效开关（当前：${soundOn ? '开' : '关'}）`"
-      aria-label="音效开关"
-      @click="toggleSound"
-    >
-      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 9v6h4l5 4V5L8 9z" />
-        <path v-if="soundOn" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
-        <path v-else d="M17 9l4 6M21 9l-4 6" />
-      </svg>
-    </button>
-
-    <button
-      class="tool-btn-outer"
-      type="button"
-      title="设置（棋盘、引擎、连线、关于）"
-      @click="emit('open-settings')"
-    >
-      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
-        <circle cx="16" cy="7" r="2" />
-        <circle cx="8" cy="17" r="2" />
-      </svg>
-      <span class="tool-btn-label">设置</span>
     </button>
 
     <button
@@ -625,6 +544,35 @@ function swapMove() {
   font-size: 13px;
   color: var(--fg-dim);
   white-space: nowrap;
+}
+
+/* 保存 / 导入 右侧的下拉箭头：弹窗打开时翻转朝上 */
+.tool-btn-caret {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  margin-left: -1px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.65;
+  transition: transform 0.18s ease, opacity 0.16s ease;
+}
+
+.tool-btn-caret.open {
+  transform: rotate(180deg);
+  opacity: 1;
+}
+
+.tool-btn-outer:hover .tool-btn-caret,
+.tool-btn-outer:focus-visible .tool-btn-caret {
+  opacity: 1;
+}
+
+.tool-buttons-container.compact .tool-btn-caret {
+  display: none;
 }
 
 .tool-btn-outer:hover .tool-btn-label {
