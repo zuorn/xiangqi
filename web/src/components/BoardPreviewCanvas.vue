@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { convertFileSrc } from "@tauri-apps/api/core";
-import { resolveResource } from "@tauri-apps/api/path";
 import {
   BOARD,
-  boardStyleOf,
+  loadBoardVisual,
   paintBoard,
-  resolveBoardImage,
-  type BoardStyle
+  type BoardVisual
 } from "../services/boardTheme";
-import { drawPieceDisc, pieceStyleOf, resolvePieceImage } from "../services/pieceTheme";
+import {
+  drawPieceDisc,
+  loadPieceVisual,
+  pieceSpriteKey,
+  type PieceVisual
+} from "../services/pieceTheme";
 import { ANIMATE_MS, type AnimateSpeed } from "../stores/settings";
 
 /**
@@ -31,7 +33,11 @@ const props = defineProps({
     default: undefined
   },
   /** 传入后开启往返移动演示，节奏跟随该动画速度档位 */
-  animateSpeed: { type: String as () => AnimateSpeed, default: undefined }
+  animateSpeed: { type: String as () => AnimateSpeed, default: undefined },
+  /** 河界文字；传空串不画（皮肤图的河界字是烘焙在图里的） */
+  riverText: { type: String, default: "RCHESS" },
+  /** 直角画布：整盘预览时去掉圆角，避免棋盘四角被切掉 */
+  square: { type: Boolean, default: false }
 });
 
 const { PIECE, POS, W, H } = BOARD;
@@ -51,9 +57,6 @@ function cropH(): number {
   return cropBottom() - cropTop();
 }
 
-const PIECE_TYPES: Record<string, string> = {
-  r: "chariot", n: "horse", b: "elephant", a: "advisor", k: "king", c: "cannon", p: "pawn"
-};
 const WORDS: Record<string, string> = {
   r: "車", n: "馬", b: "象", a: "士", k: "將", c: "炮", p: "卒",
   R: "車", N: "馬", B: "相", A: "仕", K: "帥", C: "炮", P: "兵"
@@ -143,48 +146,10 @@ function startLoop() {
   rafId = requestAnimationFrame(frame);
 }
 
-const pieceImgs = new Map<string, HTMLImageElement>();
-
-function pieceKey(ch: string): string {
-  const type = PIECE_TYPES[ch.toLowerCase()];
-  if (!type) return "";
-  const side = ch >= "A" && ch <= "Z" ? "red" : "black";
-  return `${side}_${type}`;
-}
-
-async function loadImage(key: string) {
-  const img = new Image();
-  const loadFrom = (src: string) =>
-    new Promise<void>((res, rej) => {
-      img.onload = () => res();
-      img.onerror = () => rej(new Error(src));
-      img.src = src;
-    });
-  try {
-    const path = await resolveResource(`images/${key}.png`);
-    await loadFrom(convertFileSrc(path));
-    pieceImgs.set(key, img);
-  } catch {
-    // 浏览器调试环境：新建图片对象回退到静态资源路径，避免复用已触发 onerror 的 img。
-    const fallback = new Image();
-    try {
-      await new Promise<void>((res, rej) => {
-        fallback.onload = () => res();
-        fallback.onerror = () => rej(new Error("/images/" + key + ".png"));
-        fallback.src = `/images/${key}.png`;
-      });
-      pieceImgs.set(key, fallback);
-    } catch {
-      /* 资源缺失时保持程序化绘制 */
-    }
-  }
-}
-
 // —— 底纹 ——
 let bgCanvas: HTMLCanvasElement | null = null;
 let bgStamp = "";
-let boardStyle: BoardStyle = boardStyleOf("");
-let boardCustomImg: HTMLImageElement | null = null;
+let boardVisual: BoardVisual = { themeId: "loading", customImg: null, skin: null };
 
 function invalidate() {
   bgStamp = "";
@@ -192,14 +157,11 @@ function invalidate() {
 }
 
 async function applyBoardSkin(stored: string) {
-  boardStyle = boardStyleOf(stored);
-  boardCustomImg = null;
   invalidate();
-  if (!boardStyle.customSrc) return;
-  const img = await resolveBoardImage(stored);
+  const visual = await loadBoardVisual(stored);
   // 加载期间可能已切到别的棋盘，丢弃过期结果。
   if ((props.boardSkin ?? "").trim() !== (stored ?? "").trim()) return;
-  boardCustomImg = img;
+  boardVisual = visual;
   invalidate();
 }
 
@@ -218,36 +180,34 @@ function ensureBackground(): HTMLCanvasElement | null {
   b.clearRect(0, 0, W, H);
   // 条带预览的河界位置显示产品名。
   paintBoard(b, {
-    themeId: boardStyle.themeId,
-    customImg: boardCustomImg,
-    riverText: "RCHESS"
+    themeId: boardVisual.themeId,
+    customImg: boardVisual.customImg,
+    skin: boardVisual.skin,
+    riverText: props.riverText
   });
   bgStamp = stamp;
   return bgCanvas;
 }
 
 // —— 棋子皮肤 ——
-let pieceStyle = pieceStyleOf("");
-let pieceCustomImg: HTMLImageElement | null = null;
+let pieceVisual: PieceVisual = { themeId: "loading", customImg: null, sprites: null, box: 1 };
 
 async function applyPieceSkin(stored: string) {
-  pieceStyle = pieceStyleOf(stored);
-  pieceCustomImg = null;
   draw();
-  if (!pieceStyle.customSrc) return;
-  const img = await resolvePieceImage(stored);
+  const visual = await loadPieceVisual(stored);
   // 加载期间若已切到别的棋子，丢弃过期结果。
   if ((props.pieceSkin ?? "").trim() !== (stored ?? "").trim()) return;
-  pieceCustomImg = img;
+  pieceVisual = visual;
   draw();
 }
 
 // —— 棋子 ——
 function drawPiece(c: CanvasRenderingContext2D, x: number, y: number, ch: string) {
   drawPieceDisc(c, {
-    themeId: pieceStyle.themeId,
-    customImg: pieceCustomImg,
-    assetImg: pieceImgs.get(pieceKey(ch)) ?? null,
+    themeId: pieceVisual.themeId,
+    customImg: pieceVisual.customImg,
+    bitmapImg: pieceVisual.sprites?.get(pieceSpriteKey(ch)) ?? null,
+    bitmapBox: pieceVisual.box,
     isRed: ch >= "A" && ch <= "Z",
     word: WORDS[ch],
     x,
@@ -287,12 +247,18 @@ function draw() {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     // 离屏画布按 dpr 放大，源裁剪矩形需同步乘 dpr，避免背景与棋子错位。
-    ctx.drawImage(bg, 0, top * dpr, W * dpr, h * dpr, 0, 0, W, h);
+    // 整盘预览时条带即整块画布，直接整张铺上，避免源矩形越界被截断。
+    if (top <= 0.5 && h >= H - 0.5) {
+      ctx.drawImage(bg, 0, 0, W * dpr, H * dpr, 0, 0, W, H);
+    } else {
+      ctx.drawImage(bg, 0, top * dpr, W * dpr, h * dpr, 0, 0, W, h);
+    }
   } else {
     paintBoard(ctx, {
-      themeId: boardStyle.themeId,
-      customImg: boardCustomImg,
-      riverText: "RCHESS"
+      themeId: boardVisual.themeId,
+      customImg: boardVisual.customImg,
+      skin: boardVisual.skin,
+      riverText: props.riverText
     });
   }
 
@@ -334,9 +300,6 @@ onMounted(async () => {
   ro.observe(el.parentElement ?? el);
   fit();
   startLoop();
-  const keys = [...new Set(Object.values(PIECE_TYPES).flatMap((type) => [`red_${type}`, `black_${type}`]))];
-  await Promise.all(keys.map((k) => loadImage(k)));
-  draw();
   void applyBoardSkin(props.boardSkin ?? "");
   void applyPieceSkin(props.pieceSkin ?? "");
 });
@@ -370,7 +333,7 @@ watch(
 </script>
 
 <template>
-  <canvas ref="canvas" class="board-preview-canvas" />
+  <canvas ref="canvas" class="board-preview-canvas" :class="{ 'is-square': square }" />
 </template>
 
 <style scoped>
@@ -379,5 +342,8 @@ watch(
   margin: 0 auto;
   border-radius: 10px;
   box-shadow: var(--board-shadow);
+}
+.board-preview-canvas.is-square {
+  border-radius: 0;
 }
 </style>

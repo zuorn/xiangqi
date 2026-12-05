@@ -1,0 +1,28 @@
+{
+  "base": "/skins/board/9c1cd56578fa4136aaf275db2fc41922/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 2,
+    "liked": false,
+    "name": "9c1cd56578fa4136aaf275db2fc41922",
+    "params": {
+      "gridHeight": 49.6,
+      "gridWidth": 49.8,
+      "offsetX": 51,
+      "offsetY": 52,
+      "pieceScale": 0.9
+    },
+    "text": "黑色立体",
+    "title": "黑色立体",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796478472217
+}

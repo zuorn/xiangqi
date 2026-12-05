@@ -416,34 +416,78 @@ const PIECE_FILES: &[(&str, &str)] = &[
     ("K", "king"), ("C", "cannon"), ("P", "pawn"),
 ];
 
-fn piece_image_path(app: &AppHandle, side: &str, ty: &str) -> Option<PathBuf> {
-    let name = format!("{}_{}.png", side, ty);
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(dir) = app.path().resource_dir().ok() {
-        candidates.push(dir.join("images").join(&name));
+/// 棋子字符 → 贴图索引：0..6 为红方（車馬象士將炮兵），7..13 为黑方。
+fn piece_index(ch: char) -> Option<usize> {
+    let letter = ch.to_ascii_lowercase();
+    let idx = match letter {
+        'r' => 0,
+        'n' => 1,
+        'b' => 2,
+        'a' => 3,
+        'k' => 4,
+        'c' => 5,
+        'p' => 6,
+        _ => return None,
+    };
+    Some(if ch.is_ascii_uppercase() { idx } else { idx + 7 })
+}
+
+/// 定位一套棋子皮肤的目录：优先用设置里选中的那套，找不到就用第一套可用的。
+fn piece_skin_dir(app: &AppHandle, skin: Option<&str>) -> Option<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Ok(dir) = app.path().resource_dir() {
+        roots.push(dir.join("skins").join("piece"));
     }
     let dev_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-    candidates.push(dev_root.join("resources/images").join(&name));
+    roots.push(dev_root.join("resources/skins/piece"));
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
-        candidates.push(dir.join("images").join(&name));
+        roots.push(dir.join("skins").join("piece"));
     }
-    candidates.into_iter().find(|p| p.exists())
+
+    for root in roots {
+        if let Some(id) = skin {
+            let dir = root.join(id);
+            if dir.join("wk.webp").exists() {
+                return Some(dir);
+            }
+        }
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)
+            .ok()
+            .map(|rd| {
+                rd.filter_map(|e| e.ok().map(|e| e.path()))
+                    .filter(|p| p.join("wk.webp").exists())
+                    .collect()
+            })
+            .unwrap_or_default();
+        dirs.sort();
+        if let Some(dir) = dirs.into_iter().next() {
+            return Some(dir);
+        }
+    }
+    None
 }
 
 struct PieceSprite {
     img: image::RgbaImage,
 }
 
-fn load_pieces(app: &AppHandle) -> Vec<Option<PieceSprite>> {
+fn load_pieces(app: &AppHandle, skin: Option<&str>) -> Vec<Option<PieceSprite>> {
+    let Some(dir) = piece_skin_dir(app, skin) else {
+        return (0..14).map(|_| None).collect();
+    };
     PIECE_FILES
         .iter()
-        .map(|(ch, ty)| {
+        .map(|(ch, _)| {
             let side = if ch.chars().next().map(|c| c.is_ascii_uppercase()).unwrap_or(false) {
-                "red"
+                "w"
             } else {
-                "black"
+                "b"
             };
-            let path = piece_image_path(app, side, ty)?;
+            let letter = ch.to_ascii_lowercase();
+            let path = dir.join(format!("{}{}.webp", side, letter));
+            if !path.exists() {
+                return None;
+            }
             let img = image::open(&path).ok()?.into_rgba8();
             Some(PieceSprite { img })
         })
@@ -512,12 +556,12 @@ fn draw_frame(
     fill_wood(&mut canvas);
     draw_lines(&mut canvas);
 
-    let size = (PIECE * 1.25 * scale as f32).round() as u32;
+    let size = (PIECE * 0.92 * scale as f32).round() as u32;
     for row in 0..10 {
         let line = rows.get(row).map(|s| s.as_str()).unwrap_or("");
         for col in 0..9 {
             let ch = line.chars().nth(col).unwrap_or(' ');
-            let Some(idx) = PIECE_FILES.iter().position(|(c, _)| c.chars().next() == Some(ch)) else {
+            let Some(idx) = piece_index(ch) else {
                 continue;
             };
             let Some(sprite) = &sprites[idx] else { continue };
@@ -544,9 +588,10 @@ pub fn export_png(
     rows: Vec<String>,
     path: String,
     scale: Option<u32>,
+    piece_skin: Option<String>,
 ) -> Result<String, String> {
     let scale = scale.unwrap_or(2).clamp(1, 4);
-    let sprites = load_pieces(&app);
+    let sprites = load_pieces(&app, piece_skin.as_deref());
     let frame = draw_frame(&rows, &sprites, scale);
     let out = Path::new(&path);
     if let Some(dir) = out.parent() {
@@ -564,13 +609,14 @@ pub fn export_gif(
     path: String,
     delay_ms: Option<u32>,
     scale: Option<u32>,
+    piece_skin: Option<String>,
 ) -> Result<String, String> {
     let scale = scale.unwrap_or(2).clamp(1, 4);
     let delay = delay_ms.unwrap_or(600).clamp(80, 5000);
     if frames.is_empty() {
         return Err("没有可导出的着法".into());
     }
-    let sprites = load_pieces(&app);
+    let sprites = load_pieces(&app, piece_skin.as_deref());
     let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
     let mut encoder = image::codecs::gif::GifEncoder::new_with_speed(file, 20);
     encoder.set_repeat(image::codecs::gif::Repeat::Infinite).map_err(|e| e.to_string())?;

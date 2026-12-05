@@ -1,0 +1,27 @@
+{
+  "base": "/skins/board/ce3b8bff46ed46249fbec6121e71485a/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 2,
+    "liked": false,
+    "name": "ce3b8bff46ed46249fbec6121e71485a",
+    "params": {
+      "gridHeight": 54.8,
+      "gridWidth": 55.4,
+      "offsetX": 29,
+      "offsetY": 28
+    },
+    "text": "紫色渐变",
+    "title": "紫色渐变",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796478466964
+}

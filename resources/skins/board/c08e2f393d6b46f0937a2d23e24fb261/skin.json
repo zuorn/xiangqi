@@ -1,0 +1,28 @@
+{
+  "base": "/skins/board/c08e2f393d6b46f0937a2d23e24fb261/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 0,
+    "liked": false,
+    "name": "c08e2f393d6b46f0937a2d23e24fb261",
+    "params": {
+      "gridHeight": 49.6,
+      "gridWidth": 49.8,
+      "offsetX": 51,
+      "offsetY": 52,
+      "pieceScale": 0.9
+    },
+    "text": "红木立体",
+    "title": "红木立体",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796478468165
+}

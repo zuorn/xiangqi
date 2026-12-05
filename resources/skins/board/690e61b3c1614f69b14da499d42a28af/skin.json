@@ -1,0 +1,27 @@
+{
+  "base": "/skins/board/690e61b3c1614f69b14da499d42a28af/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 1,
+    "liked": false,
+    "name": "690e61b3c1614f69b14da499d42a28af",
+    "params": {
+      "gridHeight": 55.3,
+      "gridWidth": 56,
+      "offsetX": 25,
+      "offsetY": 27
+    },
+    "text": "简洁朴素棋盘",
+    "title": "简洁朴素棋盘",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796478466240
+}

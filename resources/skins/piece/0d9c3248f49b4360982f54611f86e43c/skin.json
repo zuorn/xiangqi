@@ -1,0 +1,35 @@
+{
+  "base": "/skins/piece/0d9c3248f49b4360982f54611f86e43c/",
+  "files": [
+    "wr.webp",
+    "wn.webp",
+    "wb.webp",
+    "wa.webp",
+    "wk.webp",
+    "wc.webp",
+    "wp.webp",
+    "br.webp",
+    "bn.webp",
+    "bb.webp",
+    "ba.webp",
+    "bk.webp",
+    "bc.webp",
+    "bp.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 3,
+    "liked": false,
+    "name": "0d9c3248f49b4360982f54611f86e43c",
+    "params": null,
+    "text": "昆山之玉",
+    "title": "昆山之玉",
+    "type": "piece"
+  },
+  "downloadedAtMs": 1796309923274
+}

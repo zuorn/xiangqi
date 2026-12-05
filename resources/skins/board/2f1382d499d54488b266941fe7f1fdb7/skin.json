@@ -1,0 +1,27 @@
+{
+  "base": "/skins/board/2f1382d499d54488b266941fe7f1fdb7/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 1,
+    "liked": false,
+    "name": "2f1382d499d54488b266941fe7f1fdb7",
+    "params": {
+      "gridHeight": 54,
+      "gridWidth": 55,
+      "offsetX": 30,
+      "offsetY": 33
+    },
+    "text": "木纹华丽边框",
+    "title": "木纹华丽边框",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796478461276
+}

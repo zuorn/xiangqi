@@ -1,0 +1,28 @@
+{
+  "base": "/skins/board/ede44726eb494794a0fbb84a2825c677/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 2,
+    "liked": false,
+    "name": "ede44726eb494794a0fbb84a2825c677",
+    "params": {
+      "gridHeight": 49.8,
+      "gridWidth": 50,
+      "offsetX": 50,
+      "offsetY": 51,
+      "pieceScale": 0.9
+    },
+    "text": "绿色立体",
+    "title": "绿色立体",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796478469014
+}

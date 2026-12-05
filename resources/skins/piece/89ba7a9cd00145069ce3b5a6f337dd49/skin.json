@@ -1,0 +1,35 @@
+{
+  "base": "/skins/piece/89ba7a9cd00145069ce3b5a6f337dd49/",
+  "files": [
+    "wr.webp",
+    "wn.webp",
+    "wb.webp",
+    "wa.webp",
+    "wk.webp",
+    "wc.webp",
+    "wp.webp",
+    "br.webp",
+    "bn.webp",
+    "bb.webp",
+    "ba.webp",
+    "bk.webp",
+    "bc.webp",
+    "bp.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 3,
+    "liked": false,
+    "name": "89ba7a9cd00145069ce3b5a6f337dd49",
+    "params": null,
+    "text": "象牙单人",
+    "title": "象牙单人",
+    "type": "piece"
+  },
+  "downloadedAtMs": 1796478344410
+}

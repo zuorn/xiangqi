@@ -1,0 +1,27 @@
+{
+  "base": "/skins/board/c0f7cba35e9145fbbbce626654a54d95/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "北方龙",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 5,
+    "liked": false,
+    "name": "c0f7cba35e9145fbbbce626654a54d95",
+    "params": {
+      "gridHeight": 53.65,
+      "gridWidth": 53.75,
+      "offsetX": 33,
+      "offsetY": 33
+    },
+    "text": "桦木棋盘",
+    "title": "桦木棋盘",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796478455356
+}

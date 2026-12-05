@@ -1,0 +1,35 @@
+{
+  "base": "/skins/piece/cc1ff88cc779416c81987e46ffe61470/",
+  "files": [
+    "wr.webp",
+    "wn.webp",
+    "wb.webp",
+    "wa.webp",
+    "wk.webp",
+    "wc.webp",
+    "wp.webp",
+    "br.webp",
+    "bn.webp",
+    "bb.webp",
+    "ba.webp",
+    "bk.webp",
+    "bc.webp",
+    "bp.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 2,
+    "liked": false,
+    "name": "cc1ff88cc779416c81987e46ffe61470",
+    "params": null,
+    "text": "八卦棋子",
+    "title": "八卦棋子",
+    "type": "piece"
+  },
+  "downloadedAtMs": 1796309909316
+}

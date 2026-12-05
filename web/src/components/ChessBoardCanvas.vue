@@ -1,20 +1,17 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { convertFileSrc } from "@tauri-apps/api/core";
-import { resolveResource } from "@tauri-apps/api/path";
 import { clearBoardBusy, noteBoardBusy } from "../services/boardAnimation";
 import {
   BOARD,
-  boardStyleOf,
+  loadBoardVisual,
   paintBoard,
-  resolveBoardImage,
-  type BoardStyle
+  type BoardVisual
 } from "../services/boardTheme";
 import {
   drawPieceDisc,
-  pieceStyleOf,
-  resolvePieceImage,
-  type PieceStyle
+  loadPieceVisual,
+  pieceSpriteKey,
+  type PieceVisual
 } from "../services/pieceTheme";
 import type { CellPoint, StepPair } from "../stores/game";
 import {
@@ -70,51 +67,6 @@ const WORDS: Record<string, string> = {
 };
 
 const FACE_FONT = '"KaiTi", "STKaiti", "楷体", "Kaiti SC", "SimSun", "宋体", "Microsoft YaHei", serif';
-
-// 棋子按类型外置为程序目录下的 images/<side>_<type>.png；缺文件时回退到程序化绘制。
-const PIECE_TYPES: Record<string, string> = {
-  r: "chariot", n: "horse", b: "elephant", a: "advisor", k: "king", c: "cannon", p: "pawn"
-};
-const PIECE_NAMES = Object.values(PIECE_TYPES);
-const pieceImgs = new Map<string, HTMLImageElement>();
-
-function pieceKey(ch: string): string {
-  const type = PIECE_TYPES[ch.toLowerCase()];
-  if (!type) return "";
-  const side = ch >= "A" && ch <= "Z" ? "red" : "black";
-  return `${side}_${type}`;
-}
-
-async function loadPieces() {
-  await Promise.all(
-    (["red", "black"] as const).flatMap((side) =>
-      PIECE_NAMES.map(async (type) => {
-        const key = `${side}_${type}`;
-        const img = new Image();
-        const loadFrom = (src: string) =>
-          new Promise<void>((resolve, reject) => {
-            img.onload = () => resolve();
-            img.onerror = () => reject(new Error(src));
-            img.src = src;
-          });
-        try {
-          const path = await resolveResource(`images/${key}.png`);
-          await loadFrom(convertFileSrc(path));
-          pieceImgs.set(key, img);
-        } catch {
-          // 浏览器调试回退到 vite publicDir（仓库 resources/）提供的 /images/<key>.png
-          try {
-            await loadFrom(`/images/${key}.png`);
-            pieceImgs.set(key, img);
-          } catch {
-            // 资源缺失时保持程序化绘制
-          }
-        }
-      })
-    )
-  );
-  draw();
-}
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 let ctx: CanvasRenderingContext2D | null = null;
@@ -637,22 +589,18 @@ function drawSelectionHalo(
 let bgCanvas: HTMLCanvasElement | null = null;
 let bgStamp = "";
 
-// 当前棋盘存储值（"builtin:<id>" 或自定义图片路径）与解析结果。
+// 当前棋盘存储值（""=默认皮肤 / "skin:<id>"=棋盘皮肤 / "builtin:<id>" / 自定义图片路径）。
 let boardStored = "";
-let boardStyle: BoardStyle = boardStyleOf("");
-let boardCustomImg: HTMLImageElement | null = null;
+let boardVisual: BoardVisual = { themeId: "loading", customImg: null, skin: null };
 
-/** 应用棋盘皮肤：内置主题直接可画，自定义图片需要先加载。 */
+/** 应用棋盘皮肤：程序化主题直接可画；皮肤图与自定义图片需要先解码。 */
 async function applyBoardSkin(stored: string) {
   boardStored = (stored ?? "").trim();
-  boardStyle = boardStyleOf(boardStored);
-  boardCustomImg = null;
   invalidateBackground();
-  if (!boardStyle.customSrc) return;
-  const img = await resolveBoardImage(boardStored);
+  const visual = await loadBoardVisual(boardStored);
   // 加载过程中可能已切换到别的棋盘，丢弃过期结果。
   if (boardStored !== (stored ?? "").trim()) return;
-  boardCustomImg = img;
+  boardVisual = visual;
   invalidateBackground();
 }
 
@@ -661,22 +609,20 @@ function invalidateBackground() {
   draw();
 }
 
-// 当前棋子存储值（""=默认贴图，"builtin:<id>"=内置材质，其余=自定义材质图）。
+// 当前棋子存储值（""=默认皮肤，"skin:<id>"=棋子皮肤，"builtin:<id>"=内置材质，其余=自定义材质图）。
 let pieceStored = "";
-let pieceStyle: PieceStyle = pieceStyleOf("");
-let pieceCustomImg: HTMLImageElement | null = null;
+let pieceVisual: PieceVisual = { themeId: "loading", customImg: null, sprites: null, box: 1 };
 
-/** 应用棋子皮肤：内置材质立即可画；自定义材质图需要先解码。 */
+/** 应用棋子皮肤：内置材质立即可画；皮肤贴图与自定义材质图需要先解码。 */
 async function applyPieceSkin(stored: string) {
   pieceStored = (stored ?? "").trim();
-  pieceStyle = pieceStyleOf(pieceStored);
-  pieceCustomImg = null;
   draw();
-  if (!pieceStyle.customSrc) return;
-  const img = await resolvePieceImage(pieceStored);
+
+  const want = pieceStored;
+  const visual = await loadPieceVisual(want);
   // 加载期间若已切到别的棋子，丢弃过期结果。
-  if (pieceStored !== (stored ?? "").trim()) return;
-  pieceCustomImg = img;
+  if (pieceStored !== want) return;
+  pieceVisual = visual;
   draw();
 }
 
@@ -693,7 +639,12 @@ function ensureBackground(): HTMLCanvasElement | null {
   if (!bctx) return null;
   bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   bctx.clearRect(0, 0, W, H);
-  paintBoard(bctx, { themeId: boardStyle.themeId, customImg: boardCustomImg, riverText: "RCHESS" });
+  paintBoard(bctx, {
+    themeId: boardVisual.themeId,
+    customImg: boardVisual.customImg,
+    skin: boardVisual.skin,
+    riverText: "RCHESS"
+  });
   bgStamp = stamp;
   return bgCanvas;
 }
@@ -812,11 +763,17 @@ function drawCaptureBurst(c: CanvasRenderingContext2D, now: number, reduce: bool
   }
 }
 
-function drawPiece(c: CanvasRenderingContext2D, x: number, y: number, isRed: boolean, word: string, key: string) {
+/** 当前棋子的贴图：皮肤按兵种取图；程序化材质与自定义材质图返回 null。 */
+function pieceBitmap(ch: string): HTMLImageElement | null {
+  return pieceVisual.sprites?.get(pieceSpriteKey(ch)) ?? null;
+}
+
+function drawPiece(c: CanvasRenderingContext2D, x: number, y: number, isRed: boolean, word: string, ch: string) {
   drawPieceDisc(c, {
-    themeId: pieceStyle.themeId,
-    customImg: pieceCustomImg,
-    assetImg: pieceImgs.get(key) ?? null,
+    themeId: pieceVisual.themeId,
+    customImg: pieceVisual.customImg,
+    bitmapImg: pieceBitmap(ch),
+    bitmapBox: pieceVisual.box,
     isRed,
     word,
     x,
@@ -851,7 +808,7 @@ function drawPieces(
       const x = POS + PIECE * viewX(col);
       const y = POS + PIECE * viewY(row);
       if (showThreat && threatSet.has(`${col},${row}`)) drawThreatGlow(c, x, y);
-      drawPiece(c, x, y, ch >= "A" && ch <= "Z", word, pieceKey(ch));
+      drawPiece(c, x, y, ch >= "A" && ch <= "Z", word, ch);
     }
   }
 
@@ -866,7 +823,7 @@ function drawPieces(
       if (alpha > 0.02) {
         c.save();
         c.globalAlpha = alpha;
-        drawPiece(c, POS + PIECE * viewX(anim.to.x), POS + PIECE * viewY(anim.to.y), anim.captured >= "A" && anim.captured <= "Z", WORDS[anim.captured], pieceKey(anim.captured));
+        drawPiece(c, POS + PIECE * viewX(anim.to.x), POS + PIECE * viewY(anim.to.y), anim.captured >= "A" && anim.captured <= "Z", WORDS[anim.captured], anim.captured);
         c.restore();
       }
     }
@@ -875,7 +832,7 @@ function drawPieces(
     const p = easeInOutCubic(t);
     const px = POS + PIECE * (viewX(anim.from.x) + (viewX(anim.to.x) - viewX(anim.from.x)) * p);
     const py = POS + PIECE * (viewY(anim.from.y) + (viewY(anim.to.y) - viewY(anim.from.y)) * p);
-    drawPiece(c, px, py, anim.ch >= "A" && anim.ch <= "Z", WORDS[anim.ch], pieceKey(anim.ch));
+    drawPiece(c, px, py, anim.ch >= "A" && anim.ch <= "Z", WORDS[anim.ch], anim.ch);
   }
 
   // 选中棋子：弹簧放大 + 轻微抬起，绘制在最上层。
@@ -901,7 +858,7 @@ function drawPieces(
     c.save();
     c.translate(cx, cy);
     c.scale(sel.scale, sel.scale);
-    drawPiece(c, 0, 0, selectedCh >= "A" && selectedCh <= "Z", WORDS[selectedCh], pieceKey(selectedCh));
+    drawPiece(c, 0, 0, selectedCh >= "A" && selectedCh <= "Z", WORDS[selectedCh], selectedCh);
     c.restore();
   }
 }
@@ -975,7 +932,12 @@ function draw() {
     ctx.drawImage(bg, 0, 0, W, H);
     ctx.restore();
   } else {
-    paintBoard(ctx, { themeId: boardStyle.themeId, customImg: boardCustomImg, riverText: "RCHESS" });
+    paintBoard(ctx, {
+      themeId: boardVisual.themeId,
+      customImg: boardVisual.customImg,
+      skin: boardVisual.skin,
+      riverText: "RCHESS"
+    });
   }
 
   // 走子动画期间先不显示上一着标记，等棋子落下后再亮起。
@@ -1028,7 +990,6 @@ onMounted(() => {
   const chart = col?.querySelector<HTMLElement>(".score-chart");
   if (chart) ro.observe(chart);
   fit();
-  void loadPieces();
   void applyBoardSkin(props.boardSkin ?? "");
   void applyPieceSkin(props.pieceSkin ?? "");
   // 恢复局面时可能已存在上一着/选中，启动标记动画。

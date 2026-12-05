@@ -1,0 +1,35 @@
+{
+  "base": "/skins/piece/2a60d0c9b30f43588eb8a5cb431fa7f8/",
+  "files": [
+    "wr.webp",
+    "wn.webp",
+    "wb.webp",
+    "wa.webp",
+    "wk.webp",
+    "wc.webp",
+    "wp.webp",
+    "br.webp",
+    "bn.webp",
+    "bb.webp",
+    "ba.webp",
+    "bk.webp",
+    "bc.webp",
+    "bp.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 2,
+    "liked": false,
+    "name": "2a60d0c9b30f43588eb8a5cb431fa7f8",
+    "params": null,
+    "text": "翡翠玉",
+    "title": "翡翠玉",
+    "type": "piece"
+  },
+  "downloadedAtMs": 1796478338180
+}

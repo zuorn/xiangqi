@@ -1,0 +1,27 @@
+{
+  "base": "/skins/board/6e71adf3ca5c4576a164e4a636c8bb08/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 1,
+    "liked": false,
+    "name": "6e71adf3ca5c4576a164e4a636c8bb08",
+    "params": {
+      "gridHeight": 55,
+      "gridWidth": 55.5,
+      "offsetX": 27,
+      "offsetY": 27
+    },
+    "text": "低饱和度",
+    "title": "低饱和度",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796478460756
+}

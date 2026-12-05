@@ -23,7 +23,7 @@ reqwest = { version = "0.13", default-features = false, features = [
     "rustls",
     "system-proxy",
 ] }
-image = { version = "0.25", default-features = false, features = ["png", "gif"] }
+image = { version = "0.25", default-features = false, features = ["png", "gif", "webp"] }
 xq-core = { path = "../crates/xq-core" }
 xq-engine = { path = "../crates/xq-engine" }
 xq-formats = { path = "../crates/xq-formats" }

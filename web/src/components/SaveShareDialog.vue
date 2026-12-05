@@ -5,6 +5,8 @@ import { manualIpc, type ManualExport } from "../services/manual";
 import { copyText } from "../services/clipboard";
 import { useGameStore } from "../stores/game";
 import { useManualStore } from "../stores/manual";
+import { useSettingsStore } from "../stores/settings";
+import { pieceStyleOf } from "../services/pieceTheme";
 
 const props = defineProps<{
   /** 触发按钮的位置；传入后面板锚定在按钮下方，否则居中弹出 */
@@ -15,6 +17,10 @@ const emit = defineEmits<{ close: [] }>();
 
 const game = useGameStore();
 const manual = useManualStore();
+const prefs = useSettingsStore();
+
+/** 导出图片 / 动图时用的棋子皮肤（Rust 侧按这套贴图绘制棋子）。 */
+const pieceSkinId = computed(() => pieceStyleOf(prefs.skin.piece).skinId || undefined);
 
 const exporting = ref(false);
 const copied = ref("");
@@ -136,7 +142,7 @@ async function exportImage() {
     });
     if (typeof path !== "string" || !path) return;
     const target = /\.png$/i.test(path) ? path : `${path}.png`;
-    await manualIpc.exportPng(game.rows, target, 2);
+    await manualIpc.exportPng(game.rows, target, 2, pieceSkinId.value);
     notice.value = `图片已保存：${target.split(/[\\/]/).pop()}`;
   } catch (e) {
     notice.value = String(e);
@@ -161,7 +167,7 @@ async function exportAnimation() {
     });
     if (typeof path !== "string" || !path) return;
     const target = /\.gif$/i.test(path) ? path : `${path}.gif`;
-    await manualIpc.exportGif(exportData.value.frames, target, 600, 2);
+    await manualIpc.exportGif(exportData.value.frames, target, 600, 2, pieceSkinId.value);
     notice.value = `动图已保存：${target.split(/[\\/]/).pop()}`;
   } catch (e) {
     notice.value = String(e);

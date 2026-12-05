@@ -1,0 +1,409 @@
+{
+  "version": 1,
+  "generated": "2026-12-05",
+  "boards": [
+    {
+      "id": "6e8952af96884636b8ec74d114ddf739",
+      "title": "黑色太极",
+      "author": "北方龙",
+      "like": 9,
+      "path": "skins/board/6e8952af96884636b8ec74d114ddf739/board.webp",
+      "width": 720,
+      "height": 800,
+      "grid": {
+        "x": 46,
+        "y": 46.5,
+        "cellX": 78.5,
+        "cellY": 78.5,
+        "measured": false
+      }
+    },
+    {
+      "id": "c0f7cba35e9145fbbbce626654a54d95",
+      "title": "桦木棋盘",
+      "author": "北方龙",
+      "like": 5,
+      "path": "skins/board/c0f7cba35e9145fbbbce626654a54d95/board.webp",
+      "width": 767,
+      "height": 842,
+      "grid": {
+        "x": 51,
+        "y": 50.6,
+        "cellX": 83.1,
+        "cellY": 82.3,
+        "measured": false
+      }
+    },
+    {
+      "id": "076023bddb7448cf99c5fc463dcbef95",
+      "title": "简洁标准",
+      "author": "风满楼",
+      "like": 5,
+      "path": "skins/board/076023bddb7448cf99c5fc463dcbef95/board.webp",
+      "width": 720,
+      "height": 800,
+      "grid": {
+        "x": 39,
+        "y": 39,
+        "cellX": 80,
+        "cellY": 80,
+        "measured": true
+      }
+    },
+    {
+      "id": "e8f1121dc7384d6a92bf7d1a7b4aeff3",
+      "title": "金色华丽",
+      "author": "风满楼",
+      "like": 4,
+      "path": "skins/board/e8f1121dc7384d6a92bf7d1a7b4aeff3/board.webp",
+      "width": 617,
+      "height": 677,
+      "grid": {
+        "x": 36.3,
+        "y": 34.1,
+        "cellX": 68.2,
+        "cellY": 67.6,
+        "measured": true
+      }
+    },
+    {
+      "id": "4bc235491398414f8d0fe4fa7b20bf78",
+      "title": "金属拉丝质感",
+      "author": "风满楼",
+      "like": 4,
+      "path": "skins/board/4bc235491398414f8d0fe4fa7b20bf78/board.webp",
+      "width": 720,
+      "height": 800,
+      "grid": {
+        "x": 39,
+        "y": 39,
+        "cellX": 80,
+        "cellY": 80,
+        "measured": true
+      }
+    },
+    {
+      "id": "83a4fd7972bf4a2bb7086f446f0eaf34",
+      "title": "齐天大圣立体",
+      "author": "风满楼",
+      "like": 4,
+      "path": "skins/board/83a4fd7972bf4a2bb7086f446f0eaf34/board.webp",
+      "width": 678,
+      "height": 750,
+      "grid": {
+        "x": 67,
+        "y": 68.5,
+        "cellX": 67.9,
+        "cellY": 68,
+        "measured": true
+      }
+    },
+    {
+      "id": "a9070b04bf0548c89cf4fcd7b0c73f2e",
+      "title": "木纹质感",
+      "author": "风满楼",
+      "like": 3,
+      "path": "skins/board/a9070b04bf0548c89cf4fcd7b0c73f2e/board.webp",
+      "width": 611,
+      "height": 676,
+      "grid": {
+        "x": 30.9,
+        "y": 36.5,
+        "cellX": 68.6,
+        "cellY": 67,
+        "measured": false
+      }
+    },
+    {
+      "id": "9c1cd56578fa4136aaf275db2fc41922",
+      "title": "黑色立体",
+      "author": "风满楼",
+      "like": 2,
+      "path": "skins/board/9c1cd56578fa4136aaf275db2fc41922/board.webp",
+      "width": 678,
+      "height": 750,
+      "grid": {
+        "x": 69.1,
+        "y": 70.9,
+        "cellX": 67.5,
+        "cellY": 67.6,
+        "measured": false
+      }
+    },
+    {
+      "id": "ede44726eb494794a0fbb84a2825c677",
+      "title": "绿色立体",
+      "author": "风满楼",
+      "like": 2,
+      "path": "skins/board/ede44726eb494794a0fbb84a2825c677/board.webp",
+      "width": 678,
+      "height": 750,
+      "grid": {
+        "x": 66.5,
+        "y": 67.6,
+        "cellX": 67.8,
+        "cellY": 68.2,
+        "measured": true
+      }
+    },
+    {
+      "id": "c559748ca97d4277a51d2c3d1f87e7aa",
+      "title": "木纹立体拟真",
+      "author": "风满楼",
+      "like": 2,
+      "path": "skins/board/c559748ca97d4277a51d2c3d1f87e7aa/board.webp",
+      "width": 678,
+      "height": 750,
+      "grid": {
+        "x": 67.5,
+        "y": 68.8,
+        "cellX": 67.9,
+        "cellY": 67.8,
+        "measured": true
+      }
+    },
+    {
+      "id": "9f4ebc9ecc39492aa52ec8d7b664ed42",
+      "title": "木纹立体拟真2",
+      "author": "风满楼",
+      "like": 2,
+      "path": "skins/board/9f4ebc9ecc39492aa52ec8d7b664ed42/board.webp",
+      "width": 678,
+      "height": 750,
+      "grid": {
+        "x": 65.9,
+        "y": 72,
+        "cellX": 67.9,
+        "cellY": 67.3,
+        "measured": true
+      }
+    },
+    {
+      "id": "73016e67ff174183be06b986603677bd",
+      "title": "细腻立体木台",
+      "author": "风满楼",
+      "like": 2,
+      "path": "skins/board/73016e67ff174183be06b986603677bd/board.webp",
+      "width": 678,
+      "height": 750,
+      "grid": {
+        "x": 69.1,
+        "y": 70.9,
+        "cellX": 67.5,
+        "cellY": 67.6,
+        "measured": false
+      }
+    },
+    {
+      "id": "ce3b8bff46ed46249fbec6121e71485a",
+      "title": "紫色渐变",
+      "author": "风满楼",
+      "like": 2,
+      "path": "skins/board/ce3b8bff46ed46249fbec6121e71485a/board.webp",
+      "width": 767,
+      "height": 842,
+      "grid": {
+        "x": 44.4,
+        "y": 42.9,
+        "cellX": 84.8,
+        "cellY": 84,
+        "measured": false
+      }
+    },
+    {
+      "id": "6e71adf3ca5c4576a164e4a636c8bb08",
+      "title": "低饱和度",
+      "author": "风满楼",
+      "like": 1,
+      "path": "skins/board/6e71adf3ca5c4576a164e4a636c8bb08/board.webp",
+      "width": 720,
+      "height": 800,
+      "grid": {
+        "x": 39,
+        "y": 39,
+        "cellX": 80,
+        "cellY": 80,
+        "measured": true
+      }
+    },
+    {
+      "id": "690e61b3c1614f69b14da499d42a28af",
+      "title": "简洁朴素棋盘",
+      "author": "风满楼",
+      "like": 1,
+      "path": "skins/board/690e61b3c1614f69b14da499d42a28af/board.webp",
+      "width": 624,
+      "height": 694,
+      "grid": {
+        "x": 29.2,
+        "y": 34.1,
+        "cellX": 69.9,
+        "cellY": 69.9,
+        "measured": true
+      }
+    },
+    {
+      "id": "8a43b463e4c94f9485a432c8e7da163d",
+      "title": "绿色细腻",
+      "author": "北方龙",
+      "like": 1,
+      "path": "skins/board/8a43b463e4c94f9485a432c8e7da163d/board.webp",
+      "width": 767,
+      "height": 842,
+      "grid": {
+        "x": 55.5,
+        "y": 52.5,
+        "cellX": 82,
+        "cellY": 81.9,
+        "measured": false
+      }
+    },
+    {
+      "id": "2f1382d499d54488b266941fe7f1fdb7",
+      "title": "木纹华丽边框",
+      "author": "风满楼",
+      "like": 1,
+      "path": "skins/board/2f1382d499d54488b266941fe7f1fdb7/board.webp",
+      "width": 618,
+      "height": 679,
+      "grid": {
+        "x": 37.1,
+        "y": 40.6,
+        "cellX": 68,
+        "cellY": 66.4,
+        "measured": false
+      }
+    },
+    {
+      "id": "3d3324fafeaa454bb851e4c70ad1d7fb",
+      "title": "棋天大圣",
+      "author": "风满楼",
+      "like": 1,
+      "path": "skins/board/3d3324fafeaa454bb851e4c70ad1d7fb/board.webp",
+      "width": 720,
+      "height": 806,
+      "grid": {
+        "x": 37.1,
+        "y": 37.6,
+        "cellX": 80.4,
+        "cellY": 81,
+        "measured": true
+      }
+    },
+    {
+      "id": "8fad561bb9cf4d05a64baebd85b18472",
+      "title": "雪山背景",
+      "author": "风满楼",
+      "like": 1,
+      "path": "skins/board/8fad561bb9cf4d05a64baebd85b18472/board.webp",
+      "width": 639,
+      "height": 709,
+      "grid": {
+        "x": 39.6,
+        "y": 43.2,
+        "cellX": 69.9,
+        "cellY": 69.9,
+        "measured": true
+      }
+    },
+    {
+      "id": "c08e2f393d6b46f0937a2d23e24fb261",
+      "title": "红木立体",
+      "author": "风满楼",
+      "like": 0,
+      "path": "skins/board/c08e2f393d6b46f0937a2d23e24fb261/board.webp",
+      "width": 678,
+      "height": 750,
+      "grid": {
+        "x": 69.1,
+        "y": 70.9,
+        "cellX": 67.5,
+        "cellY": 67.6,
+        "measured": false
+      }
+    }
+  ],
+  "pieces": [
+    {
+      "id": "a5819e72781a4ad590af86b826e46d60",
+      "title": "弈天经典",
+      "author": "风满楼",
+      "like": 9,
+      "dir": "skins/piece/a5819e72781a4ad590af86b826e46d60",
+      "ext": "webp",
+      "box": 0.9
+    },
+    {
+      "id": "9836e59290fd47adb7de84b50a8eb5aa",
+      "title": "仿棋弈无限立体红绿",
+      "author": "风满楼",
+      "like": 4,
+      "dir": "skins/piece/9836e59290fd47adb7de84b50a8eb5aa",
+      "ext": "webp",
+      "box": 1.015
+    },
+    {
+      "id": "0d9c3248f49b4360982f54611f86e43c",
+      "title": "昆山之玉",
+      "author": "风满楼",
+      "like": 3,
+      "dir": "skins/piece/0d9c3248f49b4360982f54611f86e43c",
+      "ext": "webp",
+      "box": 0.944
+    },
+    {
+      "id": "89ba7a9cd00145069ce3b5a6f337dd49",
+      "title": "象牙单人",
+      "author": "风满楼",
+      "like": 3,
+      "dir": "skins/piece/89ba7a9cd00145069ce3b5a6f337dd49",
+      "ext": "webp",
+      "box": 0.9
+    },
+    {
+      "id": "cc1ff88cc779416c81987e46ffe61470",
+      "title": "八卦棋子",
+      "author": "风满楼",
+      "like": 2,
+      "dir": "skins/piece/cc1ff88cc779416c81987e46ffe61470",
+      "ext": "webp",
+      "box": 0.964
+    },
+    {
+      "id": "5ecca6a196294b57b9337b1ed4f68ee3",
+      "title": "八卦棋子2",
+      "author": "风满楼",
+      "like": 2,
+      "dir": "skins/piece/5ecca6a196294b57b9337b1ed4f68ee3",
+      "ext": "webp",
+      "box": 0.964
+    },
+    {
+      "id": "2a60d0c9b30f43588eb8a5cb431fa7f8",
+      "title": "翡翠玉",
+      "author": "风满楼",
+      "like": 2,
+      "dir": "skins/piece/2a60d0c9b30f43588eb8a5cb431fa7f8",
+      "ext": "webp",
+      "box": 0.978
+    },
+    {
+      "id": "2bae85bcb7c749cc9ca12581d5fe0b5b",
+      "title": "木棋子将军体",
+      "author": "风满楼",
+      "like": 1,
+      "dir": "skins/piece/2bae85bcb7c749cc9ca12581d5fe0b5b",
+      "ext": "webp",
+      "box": 0.964
+    },
+    {
+      "id": "cfa5e0afef1e46eab8ba4d89ea0a437a",
+      "title": "木制棋子阴影",
+      "author": "风满楼",
+      "like": 0,
+      "dir": "skins/piece/cfa5e0afef1e46eab8ba4d89ea0a437a",
+      "ext": "webp",
+      "box": 1.031
+    }
+  ]
+}

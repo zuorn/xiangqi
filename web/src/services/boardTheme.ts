@@ -1,12 +1,23 @@
 /**
  * 棋盘主题系统：
- * - 内置多套棋盘（程序化绘制，不依赖图片资源，任意分辨率都清晰）；
+ * - 棋盘皮肤（resources/skins/board/<hash>/board.webp）：整张图自带格线与河界字，
+ *   按清单里的网格坐标把图缩放到「一格 = 72px」的坐标系，只贴图、不再画线；
+ * - 仍然保留十几套程序化棋盘（不依赖图片，任意分辨率都清晰）；
  * - 仍然支持用户上传自定义棋盘图片，并按底图明暗自动选格线颜色；
  * - 主棋盘、设置页预览、主题缩略图共用这里的几何常量与绘制口径，
  *   避免三处各画一套导致风格不一致。
  */
 
 import { convertFileSrc } from "@tauri-apps/api/core";
+import {
+  boardSkinById,
+  loadBoardSkinImage,
+  type BoardGrid,
+  type BoardSkin
+} from "./skins";
+
+/** 皮肤查询统一从 skins 服务走，组件不必同时 import 两个模块。 */
+export { boardSkinById, BOARD_SKINS, DEFAULT_BOARD_SKIN_ID } from "./skins";
 
 export type Ctx = CanvasRenderingContext2D;
 
@@ -171,28 +182,6 @@ function frame(
 /* ---------------- 内置棋盘 ---------------- */
 
 export const BOARD_THEMES: BoardTheme[] = [
-  {
-    id: "classic",
-    name: "经典木纹",
-    group: "木纹",
-    line: "#6f5a40",
-    river: "#6b5537",
-    lineAlpha: 0.8,
-    paint(c) {
-      fillBase(c, [
-        [0, "#f7e2b4"],
-        [0.45, "#f0d5a0"],
-        [1, "#e3bd82"]
-      ]);
-      glow(c, W * 0.42, H * 0.35, H * 0.8, "rgba(255,250,235,0.38)");
-      grain(c, { color: "rgba(143,98,49,1)", count: 110, alphaMin: 0.018, alphaMax: 0.063 });
-      frame(c, [
-        [0, "#d8ad6c"],
-        [0.5, "#b17f3e"],
-        [1, "#825527"]
-      ]);
-    }
-  },
   {
     id: "walnut",
     name: "胡桃木",
@@ -588,7 +577,8 @@ export const BOARD_THEMES: BoardTheme[] = [
 
 const THEME_BY_ID = new Map(BOARD_THEMES.map((t) => [t.id, t]));
 
-export const DEFAULT_BOARD_THEME_ID = "classic";
+/** 默认棋盘：内置胡桃木。 */
+export const DEFAULT_BOARD_THEME_ID = "walnut";
 
 /** 自定义底图的兜底主题：明暗决定文字颜色。 */
 const CUSTOM_LIGHT: Pick<BoardTheme, "line" | "river" | "lineAlpha"> = {
@@ -603,31 +593,46 @@ const CUSTOM_DARK: Pick<BoardTheme, "line" | "river" | "lineAlpha"> = {
 };
 
 export interface BoardStyle {
-  /** 主题 id；自定义图片时为 "custom" */
+  /** 主题 id；棋盘皮肤为 "skin"，自定义图片为 "custom"，其余为内置程序化主题 id */
   themeId: string;
-  /** 自定义图片存储值（路径 / asset URL / data URL），内置主题为空串 */
+  /** 自定义图片存储值（路径 / asset URL / data URL），其余为空串 */
   customSrc: string;
+  /** 棋盘皮肤 id（resources/skins/board 下的文件夹名），非皮肤为空串 */
+  skinId: string;
 }
 
 /**
  * 解析存储的棋盘皮肤值：
- * - ""                     → 默认内置主题
- * - "builtin:<id>"         → 指定内置主题
+ * - ""                     → 默认棋盘（内置胡桃木）
+ * - "skin:<id>"            → resources/skins/board/<id> 下的棋盘皮肤
+ * - "builtin:<id>"         → 程序化内置主题
  * - 其余（路径 / data URL）→ 用户自定义底图
  */
 export function boardStyleOf(stored: string | undefined | null): BoardStyle {
   const value = (stored ?? "").trim();
-  if (!value) return { themeId: DEFAULT_BOARD_THEME_ID, customSrc: "" };
+  if (!value) {
+    return { themeId: DEFAULT_BOARD_THEME_ID, customSrc: "", skinId: "" };
+  }
+  if (value.startsWith("skin:")) {
+    const id = value.slice("skin:".length);
+    if (boardSkinById(id)) return { themeId: "skin", customSrc: "", skinId: id };
+    return { themeId: DEFAULT_BOARD_THEME_ID, customSrc: "", skinId: "" };
+  }
   if (value.startsWith("builtin:")) {
     const id = value.slice("builtin:".length);
-    return { themeId: THEME_BY_ID.has(id) ? id : DEFAULT_BOARD_THEME_ID, customSrc: "" };
+    return { themeId: THEME_BY_ID.has(id) ? id : DEFAULT_BOARD_THEME_ID, customSrc: "", skinId: "" };
   }
-  return { themeId: "custom", customSrc: value };
+  return { themeId: "custom", customSrc: value, skinId: "" };
 }
 
 /** 生成内置主题的存储值。 */
 export function themeValue(id: string): string {
   return `builtin:${id}`;
+}
+
+/** 生成棋盘皮肤的存储值。 */
+export function boardSkinValue(id: string): string {
+  return `skin:${id}`;
 }
 
 export function boardThemeById(id: string): BoardTheme | undefined {
@@ -779,12 +784,92 @@ export function sampleImageLuminance(img: HTMLImageElement): number {
   return value;
 }
 
+export interface BoardSkinPaint {
+  img: HTMLImageElement;
+  grid: BoardGrid;
+}
+
 export interface PaintBoardOptions {
   themeId: string;
   /** 自定义底图；仅 themeId === "custom" 时生效 */
   customImg?: HTMLImageElement | null;
-  /** 河界文字，默认「楚河漢界」，传空串不画 */
+  /** 棋盘皮肤底图；仅 themeId === "skin" 时生效 */
+  skin?: BoardSkinPaint | null;
+  /** 河界文字，默认「楚河漢界」，传空串不画（皮肤图的河界字是烘焙在图里的） */
   riverText?: string;
+}
+
+/** 皮肤图边缘色：图片比画布小的时候用它补齐余量，避免出现半透明描边。 */
+const edgeColorCache = new WeakMap<HTMLImageElement, string>();
+
+function skinEdgeColor(img: HTMLImageElement): string {
+  const cached = edgeColorCache.get(img);
+  if (cached) return cached;
+  let color = "rgba(0,0,0,0)";
+  try {
+    const sample = document.createElement("canvas");
+    sample.width = 24;
+    sample.height = 24;
+    const ctx = sample.getContext("2d");
+    if (ctx) {
+      ctx.drawImage(img, 0, 0, 24, 24);
+      const data = ctx.getImageData(0, 0, 24, 24).data;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n = 0;
+      for (let y = 0; y < 24; y++) {
+        for (let x = 0; x < 24; x++) {
+          if (x !== 1 && x !== 22 && y !== 1 && y !== 22) continue;
+          const i = (y * 24 + x) * 4;
+          if (data[i + 3] < 200) continue;
+          r += data[i];
+          g += data[i + 1];
+          b += data[i + 2];
+          n++;
+        }
+      }
+      if (n) color = `rgb(${Math.round(r / n)}, ${Math.round(g / n)}, ${Math.round(b / n)})`;
+    }
+  } catch {
+    // 解码异常时退回透明（相当于不做补边）
+  }
+  edgeColorCache.set(img, color);
+  return color;
+}
+
+/**
+ * 贴棋盘皮肤图：这张图自带格线与河界字，只按清单里的网格坐标
+ * 把图缩放到「一格 = 72px」的坐标系上，不额外画线。
+ * 图片尺寸通常和画布不一致（小一点就是留边、大一点就自然裁掉），
+ * 留边处用图片边缘色补齐，视觉上像画框继续延伸出去。
+ */
+function paintSkinBoard(c: Ctx, skin: BoardSkinPaint) {
+  const { img, grid } = skin;
+  const sx = PIECE / grid.cellX;
+  const sy = PIECE / grid.cellY;
+  const dw = img.naturalWidth * sx;
+  const dh = img.naturalHeight * sy;
+  const dx = POS - grid.x * sx;
+  const dy = POS - grid.y * sy;
+
+  const ring = skinEdgeColor(img);
+  if (ring !== "rgba(0,0,0,0)" && (dx > 0 || dy > 0 || dx + dw < W || dy + dh < H)) {
+    c.fillStyle = ring;
+    if (dy > 0) c.fillRect(0, 0, W, dy);
+    if (dy + dh < H) c.fillRect(0, dy + dh, W, H - (dy + dh));
+    const top = Math.max(0, dy);
+    const bottom = Math.min(H, dy + dh);
+    const h = Math.max(0, bottom - top);
+    if (dx > 0 && h > 0) c.fillRect(0, top, dx, h);
+    if (dx + dw < W && h > 0) c.fillRect(dx + dw, top, W - (dx + dw), h);
+  }
+
+  c.save();
+  c.imageSmoothingEnabled = true;
+  c.imageSmoothingQuality = "high";
+  c.drawImage(img, dx, dy, dw, dh);
+  c.restore();
 }
 
 /**
@@ -792,6 +877,13 @@ export interface PaintBoardOptions {
  * 产物可缓存成离屏 canvas，动画帧只贴图。
  */
 export function paintBoard(c: Ctx, opts: PaintBoardOptions) {
+  // 素材还在加载：这一帧先不画棋盘，避免闪一下别的主题。
+  if (opts.themeId === "loading") return;
+  if (opts.themeId === "skin" && opts.skin && opts.skin.img.naturalWidth > 0) {
+    paintSkinBoard(c, opts.skin);
+    return;
+  }
+
   const palette =
     opts.themeId === "custom" && opts.customImg && opts.customImg.naturalWidth > 0
       ? null
@@ -817,7 +909,7 @@ export function paintBoard(c: Ctx, opts: PaintBoardOptions) {
   drawRiverText(c, opts.riverText === undefined ? "楚河漢界" : opts.riverText, colors.river, 0.92);
 }
 
-/* ---------------- 自定义图片加载 ---------------- */
+/* ---------------- 图片加载 ---------------- */
 
 function loadImage(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -829,10 +921,8 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
 }
 
 /** 把自定义棋盘图片（本地路径 / data URL / asset URL）解成可绘制的 Image。 */
-export async function resolveBoardImage(stored: string | undefined | null): Promise<HTMLImageElement | null> {
-  const style = boardStyleOf(stored);
-  if (!style.customSrc) return null;
-  let url = style.customSrc;
+async function resolveCustomBoardImage(src: string): Promise<HTMLImageElement | null> {
+  let url = src;
   if (!(url.startsWith("data:") || url.startsWith("http") || url.startsWith("asset:"))) {
     try {
       const { exists } = await import("@tauri-apps/plugin-fs");
@@ -845,7 +935,29 @@ export async function resolveBoardImage(stored: string | undefined | null): Prom
   return loadImage(url);
 }
 
-/** 供外部判断是否需要重新加载图片（例如 Tauri 路径存在性检查）。 */
-export function isCustomBoard(stored: string | undefined | null): boolean {
-  return boardStyleOf(stored).customSrc !== "";
+/** 一套棋盘的完整绘制素材：程序化主题 / 自定义底图 / 皮肤图三选一。 */
+export interface BoardVisual {
+  themeId: string;
+  customImg: HTMLImageElement | null;
+  skin: BoardSkinPaint | null;
+}
+
+/** 按存储值准备棋盘素材（皮肤图要等解码，皮肤缺图时自动退回程序化主题）。 */
+export async function loadBoardVisual(stored: string | undefined | null): Promise<BoardVisual> {
+  const style = boardStyleOf(stored);
+
+  if (style.skinId) {
+    const def: BoardSkin | undefined = boardSkinById(style.skinId);
+    if (def) {
+      const img = await loadBoardSkinImage(def);
+      if (img) return { themeId: "skin", customImg: null, skin: { img, grid: def.grid } };
+    }
+    return { themeId: DEFAULT_BOARD_THEME_ID, customImg: null, skin: null };
+  }
+
+  if (style.customSrc) {
+    return { themeId: "custom", customImg: await resolveCustomBoardImage(style.customSrc), skin: null };
+  }
+
+  return { themeId: style.themeId, customImg: null, skin: null };
 }

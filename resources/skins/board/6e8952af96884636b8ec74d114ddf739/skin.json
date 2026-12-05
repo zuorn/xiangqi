@@ -1,0 +1,27 @@
+{
+  "base": "/skins/board/6e8952af96884636b8ec74d114ddf739/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "北方龙",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 9,
+    "liked": false,
+    "name": "6e8952af96884636b8ec74d114ddf739",
+    "params": {
+      "gridHeight": 54,
+      "gridWidth": 54.6,
+      "offsetX": 32,
+      "offsetY": 32
+    },
+    "text": "黑色太极",
+    "title": "黑色太极",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796478459640
+}

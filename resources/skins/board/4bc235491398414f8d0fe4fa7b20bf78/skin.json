@@ -1,0 +1,27 @@
+{
+  "base": "/skins/board/4bc235491398414f8d0fe4fa7b20bf78/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 4,
+    "liked": false,
+    "name": "4bc235491398414f8d0fe4fa7b20bf78",
+    "params": {
+      "gridHeight": 54.8,
+      "gridWidth": 55.4,
+      "offsetX": 29,
+      "offsetY": 28
+    },
+    "text": "金属拉丝质感",
+    "title": "金属拉丝质感",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796478470578
+}

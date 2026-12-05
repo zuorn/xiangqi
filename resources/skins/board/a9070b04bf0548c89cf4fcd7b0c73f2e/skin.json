@@ -1,0 +1,28 @@
+{
+  "base": "/skins/board/a9070b04bf0548c89cf4fcd7b0c73f2e/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 3,
+    "liked": false,
+    "name": "a9070b04bf0548c89cf4fcd7b0c73f2e",
+    "params": {
+      "gridHeight": 55,
+      "gridWidth": 55.5,
+      "offsetX": 25,
+      "offsetY": 30,
+      "pieceScale": 1
+    },
+    "text": "木纹质感",
+    "title": "木纹质感",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796478465063
+}

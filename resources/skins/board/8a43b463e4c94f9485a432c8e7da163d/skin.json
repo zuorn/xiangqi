@@ -1,0 +1,27 @@
+{
+  "base": "/skins/board/8a43b463e4c94f9485a432c8e7da163d/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "北方龙",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 1,
+    "liked": false,
+    "name": "8a43b463e4c94f9485a432c8e7da163d",
+    "params": {
+      "gridHeight": 53,
+      "gridWidth": 53.2,
+      "offsetX": 36,
+      "offsetY": 34
+    },
+    "text": "绿色细腻",
+    "title": "绿色细腻",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796309564580
+}

@@ -1,18 +1,27 @@
 /**
  * 棋子主题系统：
- * - 默认沿用 resources/images 里的木质棋子贴图（画出即带字形，质量最好）；
- * - 内置多套材质棋子（红黑、白玉、青瓷、象牙、竹木、黑檀、墨玉、琥珀、霜银），
- *   圆面与文字全部程序化绘制，任意尺寸都清晰；其中“红黑”为双方分色漆面材质，
- *   红方朱漆、黑方墨漆，各配浅米色字；
+ * - 棋子皮肤（resources/skins/piece/<hash>/）：一套 14 张 webp 贴图（自带字形与光影），
+ *   由 resources/skins/manifest.json 列出；贴图盒按各套 alpha 包围盒归一化，
+ *   换套时圆盘大小保持一致；
+ * - 内置多套材质棋子（白玉、青瓷、象牙、竹木、黑檀、墨玉、琥珀、霜银、红黑），
+ *   圆面与文字全部程序化绘制，任意尺寸都清晰；其中“红黑”为双方分色漆面材质；
  * - 也支持用户上传一张材质图：圆形裁切铺到棋子圆面上，文字仍由程序叠加，
- *   并按材质明暗自动切换红/黑墨色，深色材质不会出现“黑字看不见”。
+ *   并按材质明暗自动切换红/黑墨色，深色材质不会出现“黑字看不见”；
+ * - 皮肤或自定义图缺失时，同 id 的程序化材质兜底，不会出现空棋子。
  *
  * 主棋盘、设置页预览、主题缩略图统一走 drawPieceDisc，保证所见即所得。
  */
 
-import { resolveResource } from "@tauri-apps/api/path";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { BOARD, FACE_FONT, sampleImageLuminance, type Ctx } from "./boardTheme";
+import {
+  loadPieceSkinImages,
+  pieceSkinById,
+  pieceSkinFileKey,
+  DEFAULT_PIECE_SKIN_ID,
+  PIECE_SKINS,
+  type PieceSkin
+} from "./skins";
 
 /** 资源贴图的绘制盒（棋子贴图自带透明留白，盒子比圆面大一圈）。 */
 export const PIECE_BOX_RATIO = 1.25;
@@ -24,6 +33,9 @@ export const PIECE_BOX_RATIO = 1.25;
  */
 const RADIUS_RATIO = 0.445;
 export const DEFAULT_PIECE_THEME_ID = "assets";
+
+/** 皮肤查询统一从 skins 服务走，组件不必同时 import 两个模块。 */
+export { pieceSkinById, PIECE_SKINS, DEFAULT_PIECE_SKIN_ID } from "./skins";
 
 /** 单一阵营的漆面配色（红黑双色材质用）。 */
 export interface PiecePalette {
@@ -60,6 +72,13 @@ export interface PieceTheme {
   glyphShadow: string;
   /** 红黑分色材质：两侧各一套配色，优先于上面的公共字段 */
   sides?: { red: PiecePalette; black: PiecePalette };
+  /**
+   * 棋子皮肤：resources/skins/piece/<id>/ 下的一套 14 张贴图。
+   * 与上面的程序化材质并存，由「更换棋子」弹窗提供选择。
+   */
+  skin?: string;
+  /** 位图绘制盒相对一格的倍数；皮肤各自不同，程序化材质用 PIECE_BOX_RATIO */
+  bitmapBox?: number;
 }
 
 export const PIECE_THEMES: PieceTheme[] = [
@@ -210,7 +229,31 @@ export const PIECE_THEMES: PieceTheme[] = [
   }
 ];
 
-const THEME_BY_ID = new Map(PIECE_THEMES.map((t) => [t.id, t]));
+/* ---------------- 棋子皮肤（resources/skins/piece） ---------------- */
+/** 皮肤贴图未解码时的兜底外观：接近白玉，只有一两帧可见。 */
+const SKIN_FALLBACK: Omit<PieceTheme, "id" | "name" | "group" | "skin"> = {
+  rim: ["#fffaf0", "#efe0c8", "#d9c3a4", "#bfa07c"],
+  face: ["#fffdf8", "#f8f1e4", "#ecdfcb"],
+  ring: "rgba(150,120,90,0.4)",
+  highlight: "rgba(255,255,255,0.7)",
+  inkRed: "#a3261c",
+  inkBlack: "#2c2a26",
+  glyphShadow: "rgba(120,100,80,0.25)"
+};
+
+/** 棋子皮肤主题（id 前缀 skin:，避免和程序化主题 id 冲突）。 */
+export const PIECE_SKIN_THEMES: PieceTheme[] = PIECE_SKINS.map((skin: PieceSkin) => ({
+  id: `skin:${skin.id}`,
+  name: skin.title,
+  group: "皮肤",
+  skin: skin.id,
+  bitmapBox: skin.box,
+  ...SKIN_FALLBACK
+}));
+
+const THEME_BY_ID = new Map(
+  [...PIECE_THEMES, ...PIECE_SKIN_THEMES].map((t) => [t.id, t])
+);
 
 function themeOf(id: string): PieceTheme {
   return THEME_BY_ID.get(id) ?? THEME_BY_ID.get(DEFAULT_PIECE_THEME_ID)!;
@@ -221,27 +264,42 @@ export function pieceThemeById(id: string): PieceTheme | undefined {
   return THEME_BY_ID.get(id);
 }
 
+/** 默认棋子：优先用皮肤（弈天经典），这套皮肤缺失时退回程序化木纹。 */
+export function defaultPieceThemeId(): string {
+  return pieceSkinById(DEFAULT_PIECE_SKIN_ID)
+    ? `skin:${DEFAULT_PIECE_SKIN_ID}`
+    : DEFAULT_PIECE_THEME_ID;
+}
+
 export interface PieceStyle {
-  /** 主题 id；自定义材质图时为 "custom" */
+  /** 主题 id；棋子皮肤为 "skin:<id>"，自定义材质图时为 "custom" */
   themeId: string;
-  /** 自定义材质图存储值（路径 / data URL），内置主题为空串 */
+  /** 自定义材质图存储值（路径 / data URL），其余为空串 */
   customSrc: string;
+  /** 棋子皮肤 id（resources/skins/piece 下的文件夹名），非皮肤为空串 */
+  skinId: string;
 }
 
 /**
  * 解析存储的棋子皮肤值：
- * - ""                     → 默认木质贴图
- * - "builtin:<id>"         → 指定内置材质
+ * - ""                     → 默认皮肤（缺皮肤时退回程序化木纹）
+ * - "skin:<id>"            → resources/skins/piece/<id> 下的棋子皮肤
+ * - "builtin:<id>"         → 程序化内置材质
  * - 其余（路径 / data URL）→ 用户自定义材质图
  */
 export function pieceStyleOf(stored: string | undefined | null): PieceStyle {
   const value = (stored ?? "").trim();
-  if (!value) return { themeId: DEFAULT_PIECE_THEME_ID, customSrc: "" };
+  if (!value) return { themeId: defaultPieceThemeId(), customSrc: "", skinId: pieceSkinById(DEFAULT_PIECE_SKIN_ID) ? DEFAULT_PIECE_SKIN_ID : "" };
+  if (value.startsWith("skin:")) {
+    const id = value.slice("skin:".length);
+    if (pieceSkinById(id)) return { themeId: `skin:${id}`, customSrc: "", skinId: id };
+    return { themeId: defaultPieceThemeId(), customSrc: "", skinId: pieceSkinById(DEFAULT_PIECE_SKIN_ID) ? DEFAULT_PIECE_SKIN_ID : "" };
+  }
   if (value.startsWith("builtin:")) {
     const id = value.slice("builtin:".length);
-    return { themeId: THEME_BY_ID.has(id) ? id : DEFAULT_PIECE_THEME_ID, customSrc: "" };
+    return { themeId: THEME_BY_ID.has(id) ? id : defaultPieceThemeId(), customSrc: "", skinId: "" };
   }
-  return { themeId: "custom", customSrc: value };
+  return { themeId: "custom", customSrc: value, skinId: "" };
 }
 
 /** 生成内置棋子主题的存储值。 */
@@ -249,8 +307,9 @@ export function pieceValue(id: string): string {
   return `builtin:${id}`;
 }
 
-export function isCustomPiece(stored: string | undefined | null): boolean {
-  return pieceStyleOf(stored).customSrc !== "";
+/** 生成棋子皮肤的存储值。 */
+export function pieceSkinValue(id: string): string {
+  return `skin:${id}`;
 }
 
 /* ---------------- 绘制 ---------------- */
@@ -259,8 +318,13 @@ export interface PieceDrawOptions {
   themeId: string;
   /** 自定义材质图；仅 themeId === "custom" 时生效 */
   customImg?: HTMLImageElement | null;
-  /** 默认木质贴图；themeId === "assets" 时优先使用 */
-  assetImg?: HTMLImageElement | null;
+  /**
+   * 位图棋子：棋子皮肤的一枚贴图，由调用方按当前主题准备好；
+   * 为空时退回程序化绘制，保证不会出现空棋子。
+   */
+  bitmapImg?: HTMLImageElement | null;
+  /** 位图绘制盒相对一格的倍数；皮肤各自不同，默认 PIECE_BOX_RATIO */
+  bitmapBox?: number;
   isRed: boolean;
   /** 棋子汉字（車/馬/帥…） */
   word: string;
@@ -272,17 +336,19 @@ export interface PieceDrawOptions {
 
 /** 画一枚棋子：阴影 → 外圈 → 圆面 → 内圈 → 高光 → 文字。 */
 export function drawPieceDisc(c: Ctx, o: PieceDrawOptions) {
+  // 素材还在加载：这一帧先不画棋子，避免闪一下别的材质。
+  if (o.themeId === "loading") return;
   const size = o.size ?? BOARD.PIECE;
   const r = size * RADIUS_RATIO;
+  const theme = themeOf(o.themeId);
 
-  // 默认木质：直接用带字形的高清贴图，质量最好。
-  if (o.themeId === DEFAULT_PIECE_THEME_ID && o.assetImg && o.assetImg.naturalWidth > 0) {
-    const box = size * PIECE_BOX_RATIO;
-    c.drawImage(o.assetImg, o.x - box / 2, o.y - box / 2, box, box);
+  // 位图棋子（棋子皮肤）：直接用带字形与光影的贴图，质量最好。
+  if (theme.skin && o.bitmapImg && o.bitmapImg.naturalWidth > 0) {
+    const box = size * (o.bitmapBox ?? theme.bitmapBox ?? PIECE_BOX_RATIO);
+    c.drawImage(o.bitmapImg, o.x - box / 2, o.y - box / 2, box, box);
     return;
   }
 
-  const theme = themeOf(o.themeId);
   const useImage = o.themeId === "custom" && !!o.customImg && o.customImg.naturalWidth > 0;
   const dark = useImage ? sampleImageLuminance(o.customImg!) < 0.5 : theme.group === "深色";
   const inkRed = dark ? "#f2b184" : theme.inkRed;
@@ -437,25 +503,9 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
-/** 加载默认棋子贴图（如 "red_king"），Tauri 走 resource，浏览器走 /images。 */
-export async function loadPieceAsset(key: string): Promise<HTMLImageElement | null> {
-  try {
-    const path = await resolveResource(`images/${key}.png`);
-    const img = await loadImage(convertFileSrc(path));
-    if (img) return img;
-  } catch {
-    /* 浏览器调试环境忽略 */
-  }
-  return loadImage(`/images/${key}.png`);
-}
-
 /** 把自定义棋子材质图（本地路径 / data URL / asset URL）解成可绘制的 Image。 */
-export async function resolvePieceImage(
-  stored: string | undefined | null
-): Promise<HTMLImageElement | null> {
-  const style = pieceStyleOf(stored);
-  if (!style.customSrc) return null;
-  let url = style.customSrc;
+async function resolveCustomPieceImage(src: string): Promise<HTMLImageElement | null> {
+  let url = src;
   if (!(url.startsWith("data:") || url.startsWith("http") || url.startsWith("asset:"))) {
     try {
       const { exists } = await import("@tauri-apps/plugin-fs");
@@ -467,3 +517,48 @@ export async function resolvePieceImage(
   }
   return loadImage(url);
 }
+
+/* ---------------- 棋子素材 ---------------- */
+
+/** 一套棋子的完整绘制素材：程序化主题 / 自定义材质图 / 皮肤贴图三选一。 */
+export interface PieceVisual {
+  themeId: string;
+  customImg: HTMLImageElement | null;
+  /** 皮肤贴图（键为 wr / bk 这类兵种键），非皮肤为 null */
+  sprites: Map<string, HTMLImageElement> | null;
+  /** 贴图盒相对一格的倍数 */
+  box: number;
+}
+
+/** 按存储值准备棋子素材（皮肤贴图要等解码；缺图时自动退回程序化材质）。 */
+export async function loadPieceVisual(stored: string | undefined | null): Promise<PieceVisual> {
+  const style = pieceStyleOf(stored);
+  const theme = pieceThemeById(style.themeId);
+  const box = theme?.bitmapBox ?? PIECE_BOX_RATIO;
+
+  if (style.skinId) {
+    const skin = pieceSkinById(style.skinId);
+    if (skin) {
+      const sprites = await loadPieceSkinImages(skin);
+      if (sprites.size) return { themeId: style.themeId, customImg: null, sprites, box };
+    }
+    return { themeId: DEFAULT_PIECE_THEME_ID, customImg: null, sprites: null, box: PIECE_BOX_RATIO };
+  }
+
+  if (style.customSrc) {
+    return {
+      themeId: "custom",
+      customImg: await resolveCustomPieceImage(style.customSrc),
+      sprites: null,
+      box: PIECE_BOX_RATIO
+    };
+  }
+
+  return { themeId: style.themeId, customImg: null, sprites: null, box };
+}
+
+/** 棋子字符（如 "K"/"p"）→ 皮肤贴图键（如 "wk"/"bp"）。 */
+export function pieceSpriteKey(ch: string): string {
+  return pieceSkinFileKey(ch);
+}
+

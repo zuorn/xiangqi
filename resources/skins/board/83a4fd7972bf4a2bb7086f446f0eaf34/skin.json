@@ -1,0 +1,28 @@
+{
+  "base": "/skins/board/83a4fd7972bf4a2bb7086f446f0eaf34/",
+  "files": [
+    "board.webp"
+  ],
+  "meta": {
+    "assets": null,
+    "author": "风满楼",
+    "available": true,
+    "base": null,
+    "description": "",
+    "ext": "webp",
+    "like_count": 4,
+    "liked": false,
+    "name": "83a4fd7972bf4a2bb7086f446f0eaf34",
+    "params": {
+      "gridHeight": 49.6,
+      "gridWidth": 49.8,
+      "offsetX": 51,
+      "offsetY": 52,
+      "pieceScale": 0.9
+    },
+    "text": "齐天大圣立体",
+    "title": "齐天大圣立体",
+    "type": "board"
+  },
+  "downloadedAtMs": 1796478472518
+}

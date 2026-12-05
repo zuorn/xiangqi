@@ -53,8 +53,8 @@ export const manualIpc = {
     invoke<string[]>("manual_annotate", { fen, moves }),
   export: (fen: string, moves: string[]) =>
     invoke<ManualExport>("manual_export", { fen, moves }),
-  exportPng: (rows: string[], path: string, scale?: number) =>
-    invoke<string>("export_png", { rows, path, scale }),
-  exportGif: (frames: string[][], path: string, delayMs?: number, scale?: number) =>
-    invoke<string>("export_gif", { frames, path, delayMs, scale })
+  exportPng: (rows: string[], path: string, scale?: number, pieceSkin?: string) =>
+    invoke<string>("export_png", { rows, path, scale, pieceSkin }),
+  exportGif: (frames: string[][], path: string, delayMs?: number, scale?: number, pieceSkin?: string) =>
+    invoke<string>("export_gif", { frames, path, delayMs, scale, pieceSkin })
 };
