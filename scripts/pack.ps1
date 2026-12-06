@@ -141,6 +141,7 @@ try {
     if (-not (Test-Path (Join-Path $appDir 'model/yolov11.onnx'))) { throw '便携包缺少 model/yolov11.onnx' }
     if (-not (Test-Path (Join-Path $appDir 'sound/move.wav'))) { throw '便携包缺少 sound' }
     if (-not (Test-Path (Join-Path $appDir 'font/chessman.ttf'))) { throw '便携包缺少 font' }
+    if (-not (Test-Path (Join-Path $appDir 'skins/manifest.json'))) { throw '便携包缺少 skins/manifest.json' }
 
     $zipPath = Join-Path $out "${product}_${version}_windows-x64_portable.zip"
     Compress-Archive -Path $appDir -DestinationPath $zipPath -Force
