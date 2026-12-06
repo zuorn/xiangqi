@@ -52,7 +52,7 @@ export const PIECE_SKINS: PieceSkin[] = manifest.pieces as PieceSkin[];
 
 /** 默认棋子皮肤（棋盘默认用内置胡桃木，这里只剩棋子的默认皮肤 id）。 */
 export const DEFAULT_BOARD_SKIN_ID = "c0f7cba35e9145fbbbce626654a54d95"; // 桦木棋盘（备用）
-export const DEFAULT_PIECE_SKIN_ID = "a5819e72781a4ad590af86b826e46d60"; // 弈天经典
+export const DEFAULT_PIECE_SKIN_ID = "cc1ff88cc779416c81987e46ffe61470"; // 八卦棋子
 
 export function boardSkinById(id: string | undefined | null): BoardSkin | undefined {
   if (!id) return undefined;

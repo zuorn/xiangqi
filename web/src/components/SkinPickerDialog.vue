@@ -14,6 +14,7 @@ import {
   themeValue
 } from "../services/boardTheme";
 import {
+  DEFAULT_PIECE_SKIN_ID,
   PIECE_THEMES,
   pieceSkinById,
   pieceSkinValue,
@@ -36,7 +37,17 @@ const emit = defineEmits<{ close: []; apply: [value: string] }>();
 const prefs = useSettingsStore();
 const kind = props.kind;
 
-const pending = ref(props.current ?? "");
+/**
+ * 棋子的默认值：空串代表默认皮肤（八卦棋子）。
+ * 老存档里若显式写着默认皮肤 id，也归一成空串，开弹窗时能直接选中「默认」。
+ */
+function normalizeSkinValue(value: string): string {
+  return kind === "piece" && value === pieceSkinValue(DEFAULT_PIECE_SKIN_ID)
+    ? ""
+    : value;
+}
+
+const pending = ref(normalizeSkinValue(props.current ?? ""));
 const query = ref("");
 const filter = ref<"all" | "skin" | "builtin">("all");
 const uploadBusy = ref(false);
@@ -51,7 +62,7 @@ interface PickItem {
 }
 
 const allItems = computed<PickItem[]>(() => {
-  // 内置主题排在前面（与皮肤区分开，先给用户默认选项）
+  // 内置主题排在前面（与皮肤区分开）；默认棋子是皮肤里的「八卦棋子」，卡片带「默认」标记
   if (kind === "piece") {
     return [
       ...PIECE_THEMES.map((t) => ({
@@ -60,7 +71,9 @@ const allItems = computed<PickItem[]>(() => {
         type: "builtin" as const
       })),
       ...PIECE_SKINS.map((s) => ({
-        value: pieceSkinValue(s.id),
+        // 默认皮肤的卡片写空串，选它就是回到默认值
+        value:
+          s.id === DEFAULT_PIECE_SKIN_ID ? "" : pieceSkinValue(s.id),
         title: s.title,
         type: "skin" as const
       }))
@@ -337,7 +350,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown, true));
                 />
               </span>
               <span class="picker-card__name">{{ item.title }}</span>
-              <span class="picker-card__tag">{{ item.type === "skin" ? "本地皮肤" : "内置" }}</span>
+              <span class="picker-card__tag">{{
+                item.type === "skin"
+                  ? kind === "piece" && item.value === ""
+                    ? "默认"
+                    : "本地皮肤"
+                  : "内置"
+              }}</span>
             </button>
 
             <button class="picker-card picker-card--upload" type="button" @click="uploadCustom">

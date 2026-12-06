@@ -264,7 +264,7 @@ export function pieceThemeById(id: string): PieceTheme | undefined {
   return THEME_BY_ID.get(id);
 }
 
-/** 默认棋子：优先用皮肤（弈天经典），这套皮肤缺失时退回程序化木纹。 */
+/** 默认棋子：优先用皮肤（八卦棋子），这套皮肤缺失时退回程序化木纹。 */
 export function defaultPieceThemeId(): string {
   return pieceSkinById(DEFAULT_PIECE_SKIN_ID)
     ? `skin:${DEFAULT_PIECE_SKIN_ID}`
