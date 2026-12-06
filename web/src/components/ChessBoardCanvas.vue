@@ -154,6 +154,23 @@ let anim: MoveAnimation | null = null;
 let rafId = 0;
 // 上一帧已渲染的棋盘，用于和最新 rows 做差异比对。
 let prevRows: string[] = props.rows.map((r) => r);
+// 待绘制脏标记：状态变化只置位，绘制合并到下一帧。
+let needsDraw = true;
+// 画布上是否已经有一帧真实内容（用于判断 resizing 时有没有可拉伸的旧帧）。
+let hasFrame = false;
+
+// —— 静态层缓存 ——
+// 底图 + 全部静止棋子（含受威胁红晕）绘制一次后缓存在离屏画布上，
+// 之后每个动画帧只贴这一张图，再画移动中的棋子 / 标记 / 箭头等少量动态元素。
+// 之前每帧都要重画 32 枚棋子 + 每枚的投影，才是动画掉帧的主因。
+let baseCanvas: HTMLCanvasElement | null = null;
+let baseStamp = "";
+
+// —— 棋子精灵缓存 ——
+// 同一枚棋子在当前尺寸下只渲染一次，之后每帧一次 drawImage。
+// 程序化材质省掉的是一整套径向/线性渐变加文字阴影。
+const pieceSprites = new Map<string, HTMLCanvasElement>();
+let spriteEpoch = 0;
 
 // 标记动画的时间基准：落子完成时刻（涟漪起点）、选中时刻（弹起起点）。
 let markerEpoch = 0;
@@ -161,6 +178,12 @@ let selEpoch = 0;
 
 // 吃子特效：落点闪白 + 金色“吃”印章 + 放射金光，约 0.56s。
 const EAT_MS = 470;
+// 标记呼吸（柔光起伏 + 流光）的重绘节流：约 30fps 足够，不必跟满帧。
+const MARKER_FRAME_MS = 28;
+// 落点光晕的呼吸时长：之后停在最后一帧，不再常驻占用渲染线程。
+const BREATH_MS = 10_000;
+// 选中棋子弹起（弹簧 + 抬升）的时长，超过之后保持静态姿态、停止逐帧重绘。
+const SEL_ANIM_MS = 340;
 let captureFx: { x: number; y: number; start: number } | null = null;
 let pendingCapture: { x: number; y: number } | null = null;
 
@@ -249,8 +272,7 @@ function startMoveAnim(move: { from: CellPoint; to: CellPoint; ch: string; captu
   captureFx = null;
   pendingCapture =
     move.captured !== " " && WORDS[move.captured] ? { x: move.to.x, y: move.to.y } : null;
-  draw();
-  rafId = requestAnimationFrame(frame);
+  requestDraw();
 }
 
 // 走子动画结束后，落点光晕/选中标记仍需持续动画（柔光起伏、星点呼吸）。
@@ -258,10 +280,16 @@ function hasAnimatedMarkers(): boolean {
   const now = performance.now();
   // 吃子特效与落点「亮起—收拢」属于走棋过场，跟随动画速度设置。
   if (captureFx && now - captureFx.start < EAT_MS) return true;
-  if (markerEpoch && now - markerEpoch < 340) return true;
+  if (markerEpoch && now - markerEpoch < SEL_ANIM_MS) return true;
   // 持续呼吸类的效果跟随系统「减少动画」。
   if (!decorOn()) return false;
-  return !!props.lastStep || !!props.selected;
+  // 选中棋子的弹簧抬手只有 340ms，抬到位之后就是静态画面；
+  // 之前只要「有选中」就永远满帧空跑，白白占着主线程。
+  if (props.selected && selEpoch && now - selEpoch < SEL_ANIM_MS) return true;
+  // 落点光晕的呼吸/流光按设计是常驻的，但常驻重绘会一直占着渲染线程；
+  // 这里只让它呼吸一段时间，之后停在最后一帧（视觉上仍是那圈光晕）。
+  if (props.lastStep && markerEpoch && now - markerEpoch < BREATH_MS) return true;
+  return false;
 }
 
 function requestFrame() {
@@ -269,10 +297,26 @@ function requestFrame() {
   rafId = requestAnimationFrame(frame);
 }
 
+/**
+ * 统一重绘入口：所有 watch / 状态变化都只置脏标记，绘制合并到同一帧完成。
+ * 之前每条引擎 info 都直接调 draw()，一秒几十次整盘重绘，动画帧就是这样被挤掉的。
+ */
+function requestDraw() {
+  needsDraw = true;
+  requestFrame();
+}
+
 // 单一帧循环：同时驱动走子动画与落点/选中标记，空闲时自动停止。
 let lastMarkerDraw = 0;
 function frame(now: number) {
   rafId = 0;
+  // 拖动窗口期间暂停重绘：画面用上一帧的位图顶住（见 paintStretched），
+  // 等尺寸静下来再按新比例重烘一次。以前这里照样整盘重绘，每帧都要重建底图与
+  // 32 枚棋子，又叠加 canvas 换缓冲后的空白帧，就是「拖窗口时棋盘白一下再出现」。
+  if (resizing) {
+    needsDraw = true;
+    return;
+  }
   if (anim && now - anim.start >= anim.duration) {
     anim = null;
     clearBoardBusy();
@@ -283,13 +327,17 @@ function frame(now: number) {
       pendingCapture = null;
     }
   }
-  // 只有标记在缓慢呼吸时，把重绘节流到约 30fps，省掉无意义的满帧重绘。
-  if (!anim && now - lastMarkerDraw < 28) {
-    rafId = requestAnimationFrame(frame);
+  const animating = !!anim || hasAnimatedMarkers();
+  // 只有标记在缓慢呼吸时，把重绘节流到约 30fps；走子动画保持满帧。
+  if (!needsDraw && !anim && now - lastMarkerDraw < MARKER_FRAME_MS) {
+    if (animating) rafId = requestAnimationFrame(frame);
     return;
   }
-  lastMarkerDraw = now;
-  draw();
+  if (needsDraw || animating) {
+    needsDraw = false;
+    lastMarkerDraw = now;
+    draw();
+  }
   if (anim || hasAnimatedMarkers()) rafId = requestAnimationFrame(frame);
 }
 
@@ -313,8 +361,7 @@ function syncBoard() {
       // 关掉动画：棋子直接落在目标格，落点标记也不做「亮起—收拢」。
       stopAnim();
       markerEpoch = 0;
-      draw();
-      if (hasAnimatedMarkers()) requestFrame();
+      requestDraw();
     } else {
       startMoveAnim(diff);
     }
@@ -322,16 +369,166 @@ function syncBoard() {
     // 新局、回放跳转等：停在最终局面上，取消可能残存的旧动画。
     stopAnim();
     markerEpoch = props.lastStep && moveAnimOn() ? performance.now() : 0;
-    draw();
-    if (hasAnimatedMarkers()) requestFrame();
+    requestDraw();
   } else {
     // 无棋盘变化（仅上一着标记等更新）：保持现有动画继续绘制。
-    draw();
-    if (hasAnimatedMarkers()) requestFrame();
+    requestDraw();
   }
 }
 
 const MAX_SCALE = 2;
+
+// —— 窗口尺寸提交：零空帧 + 拖动期拉伸过渡 ——
+// 背景：canvas 一旦改 width/height，后备位图立刻被清空；以前的重绘又被 requestDraw
+// 推迟到下一帧，于是每次尺寸变化都至少留一帧空白（浅色主题下就是「白一下」）。
+// 现在的做法：
+//   1) 拖动中只把「上一帧」拉伸成新尺寸贴上去，一次 drawImage，零重建、不空帧；
+//   2) 尺寸静下来后（RESIZE_IDLE_MS）再按新比例重烘底图与棋子精灵，只烘一次；
+//   3) 尺寸只变一次（进出摆棋、切换纯净模式）时直接同步重绘，不引入模糊过渡。
+const RESIZE_IDLE_MS = 160;
+let resizing = false;
+let resizeIdleTimer = 0;
+let liveFrame: HTMLCanvasElement | null = null;
+let staging: HTMLCanvasElement | null = null;
+let lastCssW = 0;
+let lastCssH = 0;
+// 当前画布内容是按哪个比例烘出来的：和 viewScale 不一致就说明该重烘了。
+let texScale = 0;
+
+/** 只在值真的变化时才写 CSS 变量：无条件写会让 .board-block 重新布局，
+    触发它上面的 ResizeObserver 再回头调一次 fit()，一次拖动就变成多轮回声。 */
+function setVarIfChanged(el: HTMLElement | null, name: string, value: string) {
+  if (!el || !value) return;
+  if (el.style.getPropertyValue(name) === value) return;
+  el.style.setProperty(name, value);
+}
+
+/** 抓住当前画面的一份位图：拖动期间靠它拉伸填充，保证任何一帧都不是空白。 */
+function captureLiveFrame() {
+  const el = canvas.value;
+  if (!el || !hasFrame || !el.width || !el.height) {
+    liveFrame = null;
+    return;
+  }
+  if (!liveFrame) liveFrame = document.createElement("canvas");
+  if (liveFrame.width !== el.width) liveFrame.width = el.width;
+  if (liveFrame.height !== el.height) liveFrame.height = el.height;
+  const lf = liveFrame.getContext("2d");
+  if (!lf) {
+    liveFrame = null;
+    return;
+  }
+  lf.setTransform(1, 0, 0, 1, 0, 0);
+  lf.clearRect(0, 0, el.width, el.height);
+  lf.drawImage(el, 0, 0);
+}
+
+/** 开始 / 续期一次尺寸变化：首次进入时抓一帧备用位图，静默 RESIZE_IDLE_MS 后收尾。 */
+function beginResize(): boolean {
+  const started = !resizing;
+  if (started) {
+    resizing = true;
+    captureLiveFrame();
+  }
+  if (resizeIdleTimer) clearTimeout(resizeIdleTimer);
+  resizeIdleTimer = window.setTimeout(endResize, RESIZE_IDLE_MS);
+  return started;
+}
+
+/** 尺寸静下来：按新比例重烘底图与棋子，并重绘一帧完整画面。 */
+function endResize() {
+  resizeIdleTimer = 0;
+  if (!resizing) return;
+  resizing = false;
+  if (texScale !== viewScale) {
+    baseStamp = "";
+    prunePieceSprites();
+  }
+  needsDraw = true;
+  if (!rafId) requestFrame();
+}
+
+/** 只保留当前分辨率下的精灵：缓存键里带像素尺寸，缩放过程会留下旧尺寸的副本。 */
+function prunePieceSprites() {
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const px = Math.max(1, Math.round(spriteBox() * viewScale * dpr));
+  for (const key of [...pieceSprites.keys()]) {
+    const [, epoch, size] = key.split("|");
+    if (Number(epoch) !== spriteEpoch || Number(size) !== px) pieceSprites.delete(key);
+  }
+}
+
+/** 把上一帧拉伸到新像素尺寸：先画好暂存帧，再一次换缓冲并贴图，同一任务内完成。 */
+function paintStretched(bw: number, bh: number) {
+  const el = canvas.value;
+  if (!el || !liveFrame) return;
+  if (!staging) staging = document.createElement("canvas");
+  if (staging.width !== bw) staging.width = bw;
+  if (staging.height !== bh) staging.height = bh;
+  const sctx = staging.getContext("2d");
+  if (!sctx) return;
+  sctx.setTransform(1, 0, 0, 1, 0, 0);
+  sctx.clearRect(0, 0, bw, bh);
+  sctx.imageSmoothingEnabled = true;
+  sctx.drawImage(liveFrame, 0, 0, bw, bh);
+  el.width = bw;
+  el.height = bh;
+  const c = el.getContext("2d");
+  if (!c) return;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.drawImage(staging, 0, 0);
+  // 换缓冲后上下文状态被重置，模块里的 ctx 重新指一次更稳妥。
+  ctx = c;
+}
+
+/** 提交棋盘新尺寸：DOM（CSS 宽高 + 变量）与画布缓冲一起更新。 */
+function commitViewSize(col: HTMLElement | null, scale: number) {
+  const el = canvas.value;
+  if (!el) return;
+  const cssW = W * scale;
+  const cssH = H * scale;
+  // 亚像素抖动不提交：否则写进去的变量会让 .board-block 重新布局，
+  // 布局一变 ResizeObserver 又回头调 fit()，来回几个 0.01px 就能把主线程钉死。
+  if (Math.abs(cssW - lastCssW) >= 0.5 || Math.abs(cssH - lastCssH) >= 0.5) {
+    lastCssW = cssW;
+    lastCssH = cssH;
+    const styleW = `${cssW.toFixed(2)}px`;
+    const styleH = `${cssH.toFixed(2)}px`;
+    el.style.width = styleW;
+    el.style.height = styleH;
+    // 棋盘实际尺寸同步给 CSS 变量：评估条取 --board-h 定高；
+    // 导航条横跨“评估条 + 棋盘”两列，宽度自然等于两者之和。
+    setVarIfChanged(col, "--board-w", styleW);
+    setVarIfChanged(col, "--board-h", styleH);
+  }
+
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const bw = Math.round(lastCssW * dpr);
+  const bh = Math.round(lastCssH * dpr);
+  if (!(bw > 0) || !(bh > 0)) return;
+  if (el.width === bw && el.height === bh) {
+    // 缓冲尺寸没变（dpr 取整后同值）但比例变了：补一次重绘即可。
+    if (texScale !== viewScale) requestDraw();
+    return;
+  }
+
+  const started = beginResize();
+  if (!started && liveFrame) {
+    // 拖动中：只拉伸上一帧，一次 drawImage，不重建任何缓存。
+    paintStretched(bw, bh);
+  } else {
+    // 单次尺寸变化 / 首次进入：直接按新尺寸同步重绘。同一任务内完成，
+    // 浏览器不会把「已清空的缓冲」画出来，所以同样没有空帧。
+    el.width = bw;
+    el.height = bh;
+    ctx = el.getContext("2d") ?? ctx;
+    baseStamp = "";
+    draw();
+    // 拖动刚开始的那一步是重绘出来的，抓一份新位图给后面的拉伸用。
+    if (resizing) captureLiveFrame();
+  }
+}
+
 
 // 棋盘坐标 → 屏幕坐标：翻转时左右、上下同时镜像（棋子和标记保持正向）。
 function viewX(x: number): number {
@@ -400,22 +597,17 @@ function fit() {
     dockH = nextH;
   }
   viewScale = scale;
-  const cssW = W * scale;
-  const cssH = H * scale;
-  el.style.width = `${cssW}px`;
-  el.style.height = `${cssH}px`;
-  // 棋盘实际尺寸同步给 CSS 变量：评估条取 --board-h 定高；
-  // 导航条横跨“评估条 + 棋盘”两列，宽度自然等于两者之和。
-  col.style.setProperty("--board-w", `${cssW}px`);
-  col.style.setProperty("--board-h", `${cssH}px`);
-  const dpr = window.devicePixelRatio || 1;
-  const bw = Math.round(cssW * dpr);
-  const bh = Math.round(cssH * dpr);
-  if (el.width !== bw || el.height !== bh) {
-    el.width = bw;
-    el.height = bh;
-    draw();
-  }
+  commitViewSize(col, scale);
+}
+
+// 多个 ResizeObserver 会同时回调：统一合并到一帧里只量一次、只提交一次。
+let fitRaf = 0;
+function requestFit() {
+  if (fitRaf) return;
+  fitRaf = requestAnimationFrame(() => {
+    fitRaf = 0;
+    fit();
+  });
 }
 
 
@@ -626,6 +818,56 @@ function drawHaloSheen(
   }
 }
 
+// 起点小星：光斑 + 星点 + 外发光预渲染成一张小图，每帧只做缩放贴图。
+// 之前每帧都要现开 shadowBlur 画这颗星，是把帧时间吃掉的隐蔽开销之一。
+let sparkCanvas: HTMLCanvasElement | null = null;
+let sparkStamp = "";
+
+function ensureSpark(): HTMLCanvasElement | null {
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const box = PIECE * 0.5;
+  const px = Math.max(1, Math.round(box * viewScale * dpr));
+  const stamp = `${px}`;
+  if (!sparkCanvas) sparkCanvas = document.createElement("canvas");
+  if (sparkCanvas.width !== px) sparkCanvas.width = px;
+  if (sparkCanvas.height !== px) sparkCanvas.height = px;
+  if (sparkStamp === stamp) return sparkCanvas;
+  const sc = sparkCanvas.getContext("2d");
+  if (!sc) return null;
+  const k = px / box;
+  sc.setTransform(1, 0, 0, 1, 0, 0);
+  sc.clearRect(0, 0, px, px);
+  sc.setTransform(k, 0, 0, k, px / 2, px / 2);
+
+  const dot = sc.createRadialGradient(0, 0, 0, 0, 0, PIECE * 0.11);
+  dot.addColorStop(0, `rgba(${HALO_WHITE}, 0.9)`);
+  dot.addColorStop(0.45, `rgba(${HALO_WHITE}, 0.28)`);
+  dot.addColorStop(1, `rgba(${HALO_WHITE}, 0)`);
+  sc.fillStyle = dot;
+  sc.beginPath();
+  sc.arc(0, 0, PIECE * 0.11, 0, Math.PI * 2);
+  sc.fill();
+
+  const s = PIECE * 0.13;
+  const w = s * 0.22;
+  sc.shadowColor = `rgba(${HALO_WHITE}, 0.7)`;
+  sc.shadowBlur = PIECE * 0.07;
+  sc.fillStyle = `rgba(${HALO_WHITE}, 1)`;
+  sc.beginPath();
+  sc.moveTo(0, -s);
+  sc.lineTo(w, -w);
+  sc.lineTo(s, 0);
+  sc.lineTo(w, w);
+  sc.lineTo(0, s);
+  sc.lineTo(-w, w);
+  sc.lineTo(-s, 0);
+  sc.lineTo(-w, -w);
+  sc.closePath();
+  sc.fill();
+  sparkStamp = stamp;
+  return sparkCanvas;
+}
+
 // 起点：细白环 + 四角星（对应截图右侧那颗小星）。
 function drawOriginSpark(c: CanvasRenderingContext2D, p: CellPoint, now: number, reduce: boolean) {
   const cx = POS + PIECE * viewX(p.x);
@@ -638,35 +880,13 @@ function drawOriginSpark(c: CanvasRenderingContext2D, p: CellPoint, now: number,
   c.arc(cx, cy, PIECE * 0.34, 0, Math.PI * 2);
   c.stroke();
 
+  const spark = ensureSpark();
+  if (!spark) return;
+  const box = PIECE * 0.5;
   c.save();
   c.translate(cx, cy);
   c.scale(twinkle, twinkle);
-
-  const dot = c.createRadialGradient(0, 0, 0, 0, 0, PIECE * 0.11);
-  dot.addColorStop(0, `rgba(${HALO_WHITE}, 0.9)`);
-  dot.addColorStop(0.45, `rgba(${HALO_WHITE}, 0.28)`);
-  dot.addColorStop(1, `rgba(${HALO_WHITE}, 0)`);
-  c.fillStyle = dot;
-  c.beginPath();
-  c.arc(0, 0, PIECE * 0.11, 0, Math.PI * 2);
-  c.fill();
-
-  const s = PIECE * 0.13;
-  const w = s * 0.22;
-  c.shadowColor = `rgba(${HALO_WHITE}, 0.7)`;
-  c.shadowBlur = PIECE * 0.07;
-  c.fillStyle = `rgba(${HALO_WHITE}, 1)`;
-  c.beginPath();
-  c.moveTo(0, -s);
-  c.lineTo(w, -w);
-  c.lineTo(s, 0);
-  c.lineTo(w, w);
-  c.lineTo(0, s);
-  c.lineTo(-w, w);
-  c.lineTo(-s, 0);
-  c.lineTo(-w, -w);
-  c.closePath();
-  c.fill();
+  c.drawImage(spark, -box / 2, -box / 2, box, box);
   c.restore();
 }
 
@@ -745,7 +965,8 @@ async function applyBoardSkin(stored: string) {
 
 function invalidateBackground() {
   bgStamp = "";
-  draw();
+  baseStamp = "";
+  requestDraw();
 }
 
 // 当前棋子存储值（""=默认皮肤，"skin:<id>"=棋子皮肤，"builtin:<id>"=内置材质，其余=自定义材质图）。
@@ -755,14 +976,18 @@ let pieceVisual: PieceVisual = { themeId: "loading", customImg: null, sprites: n
 /** 应用棋子皮肤：内置材质立即可画；皮肤贴图与自定义材质图需要先解码。 */
 async function applyPieceSkin(stored: string) {
   pieceStored = (stored ?? "").trim();
-  draw();
+  requestDraw();
 
   const want = pieceStored;
   const visual = await loadPieceVisual(want);
   // 加载期间若已切到别的棋子，丢弃过期结果。
   if (pieceStored !== want) return;
   pieceVisual = visual;
-  draw();
+  // 换肤：棋子精灵与静态层全部失效，下一帧按新皮肤重建。
+  spriteEpoch += 1;
+  pieceSprites.clear();
+  baseStamp = "";
+  requestDraw();
 }
 
 function ensureBackground(): HTMLCanvasElement | null {
@@ -790,6 +1015,73 @@ function ensureBackground(): HTMLCanvasElement | null {
   bgStamp = stamp;
   syncBoardBaseColor(bgCanvas);
   return bgCanvas;
+}
+
+/**
+ * 静态层的指纹：任何会改变「底图 + 静止棋子」的东西都必须进这里，
+ * 否则缓存会停在旧画面上（换局、选中、受威胁标记、尺寸变化…）。
+ */
+function staticStamp(): string {
+  const el = canvas.value;
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const threat =
+    props.showThreat === false
+      ? ""
+      : (props.threatened ?? []).map((p) => `${p.x}${p.y}`).join(",");
+  const sel = props.selected ? `${props.selected.x}${props.selected.y}` : "-";
+  const to = anim ? `${anim.to.x}${anim.to.y}` : "-";
+  return [
+    el?.width ?? 0,
+    el?.height ?? 0,
+    viewScale.toFixed(3),
+    dpr,
+    spriteEpoch,
+    props.flipped ? 1 : 0,
+    props.mirrored ? 1 : 0,
+    props.showCoords === false ? 0 : 1,
+    props.rows.join("/"),
+    sel,
+    to,
+    threat,
+    // 红晕浓淡/粗细直接决定静态层里那一圈光，变了就得重建。
+    haloFactor().toFixed(3),
+    haloWidthT().toFixed(1)
+  ].join("|");
+}
+
+/** 静态层：底图 + 全部静止棋子（含受威胁红晕）。只在指纹变化时重绘。 */
+function ensureBase(): HTMLCanvasElement | null {
+  const el = canvas.value;
+  if (!el || !el.width || !el.height) return null;
+  if (!baseCanvas) baseCanvas = document.createElement("canvas");
+  if (baseCanvas.width !== el.width) baseCanvas.width = el.width;
+  if (baseCanvas.height !== el.height) baseCanvas.height = el.height;
+  const stamp = staticStamp();
+  if (baseStamp === stamp) return baseCanvas;
+  const b = baseCanvas.getContext("2d");
+  if (!b) return null;
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  b.setTransform(dpr * viewScale, 0, 0, dpr * viewScale, 0, 0);
+  b.clearRect(0, 0, W, H);
+
+  const bg = ensureBackground();
+  if (bg) {
+    b.save();
+    b.imageSmoothingEnabled = true;
+    b.imageSmoothingQuality = "high";
+    b.drawImage(bg, 0, 0, W, H);
+    b.restore();
+  } else {
+    paintBoard(b, {
+      themeId: boardVisual.themeId,
+      customImg: boardVisual.customImg,
+      skin: boardVisual.skin,
+      riverText: "RCHESS"
+    });
+  }
+  drawStaticPieces(b);
+  baseStamp = stamp;
+  return baseCanvas;
 }
 
 // 棋盘底色：把纯棋盘背景缩成 8×8 取平均，抹掉格线与楚河字，
@@ -981,9 +1273,45 @@ function drawPiece(c: CanvasRenderingContext2D, x: number, y: number, isRed: boo
   });
 }
 
-/** 选中棋子的贴图绘制：先画到离屏画布，再带“右下投影”贴回主画布。 */
-let raisedCanvas: HTMLCanvasElement | null = null;
+/** 精灵画布的逻辑边长：覆盖棋子本体 + 投影外沿，贴图时按这个边长居中绘制。 */
+function spriteBox(): number {
+  return PIECE * Math.max(1.3, (pieceVisual.box || 1.25) + 0.04);
+}
 
+/**
+ * 取一枚棋子的预渲染精灵（按当前缩放与 dpr 分辨率）。
+ * 缓存键带上皮肤版本与像素尺寸：换肤、改窗口尺寸时整组失效重建。
+ */
+function pieceSprite(ch: string): HTMLCanvasElement | null {
+  const word = WORDS[ch];
+  if (!word) return null;
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const box = spriteBox();
+  const px = Math.max(1, Math.round(box * viewScale * dpr));
+  const key = `${ch}|${spriteEpoch}|${px}`;
+  const cached = pieceSprites.get(key);
+  if (cached) return cached;
+  const cv = document.createElement("canvas");
+  cv.width = px;
+  cv.height = px;
+  const o = cv.getContext("2d");
+  if (!o) return null;
+  const k = px / box;
+  o.setTransform(k, 0, 0, k, px / 2, px / 2);
+  drawPiece(o, 0, 0, ch >= "A" && ch <= "Z", word, ch);
+  pieceSprites.set(key, cv);
+  return cv;
+}
+
+/** 1:1 贴一枚棋子：动态层与静态层都走这里，省掉每帧的渐变与文字模糊。 */
+function blitPiece(c: CanvasRenderingContext2D, x: number, y: number, ch: string) {
+  const cv = pieceSprite(ch);
+  if (!cv) return;
+  const box = spriteBox();
+  c.drawImage(cv, x - box / 2, y - box / 2, box, box);
+}
+
+/** 选中棋子的贴图绘制：直接贴精灵，再补一层“右下投影”，不再每帧重画棋子本体。 */
 function drawRaisedPiece(
   c: CanvasRenderingContext2D,
   cx: number,
@@ -992,23 +1320,9 @@ function drawRaisedPiece(
   scale: number,
   shadowK: number
 ) {
-  const isRed = ch >= "A" && ch <= "Z";
-  const box = PIECE * Math.max(1.3, pieceVisual.box || 1.25);
-  if (!raisedCanvas) raisedCanvas = document.createElement("canvas");
-  const dpr = Math.max(1, window.devicePixelRatio || 1);
-  const px = Math.round(box * dpr);
-  if (raisedCanvas.width !== px || raisedCanvas.height !== px) {
-    raisedCanvas.width = px;
-    raisedCanvas.height = px;
-  }
-  const o = raisedCanvas.getContext("2d");
-  const s = px / box;
-  if (o) {
-    o.setTransform(1, 0, 0, 1, 0, 0);
-    o.clearRect(0, 0, px, px);
-    o.setTransform(s, 0, 0, s, px / 2, px / 2);
-    drawPiece(o, 0, 0, isRed, WORDS[ch], ch);
-  }
+  const box = spriteBox();
+  const sprite = pieceSprite(ch);
+  if (!sprite) return;
 
   c.save();
   c.translate(cx, cy);
@@ -1018,40 +1332,44 @@ function drawRaisedPiece(
   c.shadowBlur = PIECE * 0.13;
   c.shadowOffsetX = PIECE * 0.04;
   c.shadowOffsetY = PIECE * 0.1;
-  c.drawImage(raisedCanvas, -box / 2, -box / 2, box, box);
+  c.drawImage(sprite, -box / 2, -box / 2, box, box);
   c.restore();
 }
 
-function drawPieces(
-  c: CanvasRenderingContext2D,
-  now: number,
-  sel: { scale: number; lift: number } | null
-) {
-  let selectedCh = "";
-  const threatSet = new Set(
-    (props.threatened ?? []).map((p) => `${p.x},${p.y}`)
-  );
-  const showThreat = props.showThreat !== false;
+/**
+ * 静态层：受威胁红晕 + 全部静止棋子。
+ * 选中格与动画终点格留给动态层，避免同一枚棋子画两遍。
+ */
+function drawStaticPieces(c: CanvasRenderingContext2D) {
+  const threatSet =
+    props.showThreat === false
+      ? null
+      : new Set((props.threatened ?? []).map((p) => `${p.x},${p.y}`));
+  const sel = props.selected;
+  const animTo = anim ? anim.to : null;
   for (let row = 0; row < 10; row++) {
     const line = props.rows[row] ?? "";
     for (let col = 0; col < 9; col++) {
       const ch = line.charAt(col);
-      const word = WORDS[ch];
-      if (!word) continue;
+      if (!WORDS[ch]) continue;
       // 动画期间终点格由移动中的棋子负责绘制，跳过静止绘制避免重影。
-      if (anim && col === anim.to.x && row === anim.to.y) continue;
-      // 选中的棋子留到最后单独绘制，便于做弹起缩放。
-      if (sel && props.selected && col === props.selected.x && row === props.selected.y) {
-        selectedCh = ch;
-        continue;
-      }
+      if (animTo && col === animTo.x && row === animTo.y) continue;
+      // 选中的棋子要弹起缩放，交给动态层绘制。
+      if (sel && col === sel.x && row === sel.y) continue;
       const x = POS + PIECE * viewX(col);
       const y = POS + PIECE * viewY(row);
-      if (showThreat && threatSet.has(`${col},${row}`)) drawThreatGlow(c, x, y);
-      drawPiece(c, x, y, ch >= "A" && ch <= "Z", word, ch);
+      if (threatSet?.has(`${col},${row}`)) drawThreatGlow(c, x, y);
+      blitPiece(c, x, y, ch);
     }
   }
+}
 
+/** 动态层：移动/被吃的棋子、选中棋子（抬起的接触阴影 + 放大贴图）。 */
+function drawMovingPieces(
+  c: CanvasRenderingContext2D,
+  now: number,
+  sel: { scale: number; lift: number } | null
+) {
   if (anim) {
     const t = Math.min(1, Math.max(0, (now - anim.start) / anim.duration));
 
@@ -1063,7 +1381,12 @@ function drawPieces(
       if (alpha > 0.02) {
         c.save();
         c.globalAlpha = alpha;
-        drawPiece(c, POS + PIECE * viewX(anim.to.x), POS + PIECE * viewY(anim.to.y), anim.captured >= "A" && anim.captured <= "Z", WORDS[anim.captured], anim.captured);
+        blitPiece(
+          c,
+          POS + PIECE * viewX(anim.to.x),
+          POS + PIECE * viewY(anim.to.y),
+          anim.captured
+        );
         c.restore();
       }
     }
@@ -1072,19 +1395,22 @@ function drawPieces(
     const p = easeInOutCubic(t);
     const px = POS + PIECE * (viewX(anim.from.x) + (viewX(anim.to.x) - viewX(anim.from.x)) * p);
     const py = POS + PIECE * (viewY(anim.from.y) + (viewY(anim.to.y) - viewY(anim.from.y)) * p);
-    drawPiece(c, px, py, anim.ch >= "A" && anim.ch <= "Z", WORDS[anim.ch], anim.ch);
+    blitPiece(c, px, py, anim.ch);
   }
 
   // 选中棋子：放大 + 抬起 + 右下投影，绘制在最上层。
-  if (sel && selectedCh && props.selected) {
-    const cx = POS + PIECE * viewX(props.selected.x);
-    const cy = POS + PIECE * viewY(props.selected.y) - sel.lift;
+  const selected = props.selected;
+  if (sel && selected) {
+    const selectedCh = (props.rows[selected.y] ?? "").charAt(selected.x);
+    if (!WORDS[selectedCh]) return;
+    const cx = POS + PIECE * viewX(selected.x);
+    const cy = POS + PIECE * viewY(selected.y) - sel.lift;
     // 选择框样式不做抬起阴影；抬起样式保留原位接触阴影。
     const liftStyle = props.selectionStyle !== "box";
     const k = Math.max(0, Math.min(1, sel.lift / SEL_LIFT));
     if (liftStyle && k > 0.02) {
       // 原位留一小片压暗：棋子被拿起后，棋盘上仍有落点重心。
-      const restY = POS + PIECE * viewY(props.selected.y) + PIECE * 0.03;
+      const restY = POS + PIECE * viewY(selected.y) + PIECE * 0.03;
       c.save();
       c.translate(cx, restY);
       c.scale(1, 0.38);
@@ -1105,7 +1431,7 @@ function drawPieces(
       c.save();
       c.translate(cx, cy);
       c.scale(sel.scale, sel.scale);
-      drawPiece(c, 0, 0, selectedCh >= "A" && selectedCh <= "Z", WORDS[selectedCh], selectedCh);
+      blitPiece(c, 0, 0, selectedCh);
       c.restore();
     }
   }
@@ -1184,24 +1510,13 @@ function draw() {
   const reduce = !decorOn();
   const dpr = window.devicePixelRatio || 1;
   ctx.setTransform(dpr * viewScale, 0, 0, dpr * viewScale, 0, 0);
-  ctx.clearRect(0, 0, W, H);
+  ctx.globalAlpha = 1;
 
-  // 棋盘底纹走缓存，每帧只贴图。
-  const bg = ensureBackground();
-  if (bg) {
-    ctx.save();
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(bg, 0, 0, W, H);
-    ctx.restore();
-  } else {
-    paintBoard(ctx, {
-      themeId: boardVisual.themeId,
-      customImg: boardVisual.customImg,
-      skin: boardVisual.skin,
-      riverText: "RCHESS"
-    });
-  }
+  // 静态层（底纹 + 静止棋子）走缓存，每帧只贴一次图，动态元素叠在上面。
+  // 仍然先 clear：自定义底图可能带透明边，直接叠图会留下上一帧的残影。
+  ctx.clearRect(0, 0, W, H);
+  const base = ensureBase();
+  if (base) ctx.drawImage(base, 0, 0, W, H);
 
   // 走子动画期间先不显示上一着标记，等棋子落下后再亮起。
   const showMoveMark = !anim && !!props.lastStep;
@@ -1211,7 +1526,7 @@ function draw() {
   const selBlocked = !!(anim && selected && selected.x === anim.to.x && selected.y === anim.to.y);
   const sel = selected && !selBlocked && WORDS[selectedCh] ? selectionVisual(now, reduce) : null;
 
-  drawPieces(ctx, now, sel);
+  drawMovingPieces(ctx, now, sel);
 
   // 拖拽中：光标所在格亮一圈，提示松手会落在哪里
   if (dragState.active && dragState.cell) drawDropTarget(ctx, dragState.cell);
@@ -1221,6 +1536,8 @@ function draw() {
 
   drawTips(ctx);
   drawCaptureBurst(ctx, now);
+  hasFrame = true;
+  texScale = viewScale;
 }
 
 /** 屏幕坐标 → 棋盘格子（摆棋拖拽的落点判定，翻转时同样换算） */
@@ -1289,9 +1606,9 @@ onMounted(() => {
   registerBoardHitTest(hitTestCell);
   ctx = el.getContext("2d");
   prevRows = props.rows.map((r) => r);
-  draw();
+  requestDraw();
   const col = el.closest<HTMLElement>(".board-col");
-  ro = new ResizeObserver(() => fit());
+  ro = new ResizeObserver(() => requestFit());
   if (col) ro.observe(col);
   // 棋盘区（高度由 flex 分配）和局势图（高度可变）都会改变可用空间，一并观察。
   const area = el.closest<HTMLElement>(".board-area");
@@ -1316,7 +1633,7 @@ function watchDock() {
     ?.closest<HTMLElement>(".board-col")
     ?.querySelector<HTMLElement>(".edit-dock");
   if (!dock) return;
-  dockRo = new ResizeObserver(() => fit());
+  dockRo = new ResizeObserver(() => requestFit());
   dockRo.observe(dock);
 }
 
@@ -1326,7 +1643,7 @@ watch(
     // 棋子盒是随 props.editing 一起挂载 / 卸载的，等 DOM 更新后再量
     nextTick(() => {
       watchDock();
-      fit();
+      requestFit();
     });
   }
 );
@@ -1338,6 +1655,13 @@ onBeforeUnmount(() => {
   ro = null;
   dockRo?.disconnect();
   dockRo = null;
+  if (fitRaf) cancelAnimationFrame(fitRaf);
+  fitRaf = 0;
+  if (resizeIdleTimer) clearTimeout(resizeIdleTimer);
+  resizeIdleTimer = 0;
+  resizing = false;
+  liveFrame = null;
+  staging = null;
   stopAnim();
 });
 
@@ -1353,14 +1677,14 @@ watch(
   (cur, prev) => {
     if (cur && (!prev || prev.x !== cur.x || prev.y !== cur.y)) selEpoch = performance.now();
     if (!cur) selEpoch = 0;
-    if (!prefersReducedMotion()) requestFrame();
-    draw();
+    requestFrame();
+    requestDraw();
   },
   { deep: true }
 );
 watch(
   () => [props.flipped, props.tips, props.lastMoveMark, props.selectionStyle, props.showThreat, props.threatened, props.ringSpeed, props.showCoords, props.haloStrength, props.haloWidth],
-  () => draw(),
+  () => requestDraw(),
   { deep: true }
 );
 // 动画速度切到「关」时，正在滑的棋子立刻落定，避免停在半路。
@@ -1370,14 +1694,14 @@ watch(
     if (cur === "off") {
       stopAnim();
       markerEpoch = 0;
-      draw();
+      requestDraw();
     }
   }
 );
 // 摆棋拖拽：落点提示随光标所在格变化重绘
 watch(
   () => [dragState.active, dragState.cell?.x ?? -1, dragState.cell?.y ?? -1],
-  () => draw()
+  () => requestDraw()
 );
 // 棋盘皮肤更换（内置主题或自定义图片）：重算底纹并刷新缓存。
 watch(
@@ -1416,6 +1740,9 @@ watch(
   max-height: 100%;
   cursor: pointer;
   border-radius: 6px;
+  /* 兜底底色：画布换缓冲的瞬间若有任何一帧还没画上去，露出的也是棋盘底色，
+     而不是近白的页面背景（以前拖动窗口时那一下「白闪」就是这么来的）。 */
+  background: var(--board-bg, #31513c);
   box-shadow: var(--board-shadow);
 }
 

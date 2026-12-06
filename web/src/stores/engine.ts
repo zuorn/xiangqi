@@ -28,6 +28,8 @@ export interface ThinkPrefs {
   maxDepth: number;
   /** 后台思考：轮到对方时引擎继续在后台计算，评估条实时更新 */
   background: boolean;
+  /** 三次重复自动换着：引擎着法会让同一局面第三次出现时，自动排掉它改走别的 */
+  autoSwapRepeat: boolean;
 }
 
 const THINK_KEY = "ui.engineThink";
@@ -36,7 +38,8 @@ const DEFAULT_THINK: ThinkPrefs = {
   model: "time",
   value: 1000,
   maxDepth: 0,
-  background: false
+  background: false,
+  autoSwapRepeat: true
 };
 
 function loadThink(): ThinkPrefs {
@@ -58,7 +61,9 @@ function loadThink(): ThinkPrefs {
         Number.isFinite(Number(saved.maxDepth)) && Number(saved.maxDepth) > 0
           ? Math.min(99, Math.floor(Number(saved.maxDepth)))
           : 0,
-      background: saved.background === true
+      background: saved.background === true,
+      // 老配置里没有这个字段：按默认开启处理
+      autoSwapRepeat: saved.autoSwapRepeat !== false
     };
   } catch {
     return { ...DEFAULT_THINK };
@@ -77,6 +82,23 @@ let scoreHandler: ((ply: number, score: number) => void) | null = null;
 
 /** bestmove 看门狗：引擎超时未回 bestmove 时复位挂起状态，避免永久卡死。 */
 let watchdogTimer: number | null = null;
+
+/**
+ * 引擎 info 的帧级合并：同一名次只保留最新一条，一帧最多提交一次。
+ * 一次 info 会牵动面板重渲染、评估条、局势图和棋盘整盘重绘，
+ * 之前一条一提交等于把几十份工作塞进同一秒。
+ */
+const pendingInfo = new Map<number, EngineInfo>();
+let infoRaf = 0;
+
+/** 清掉还没提交的 info（换局面 / 停引擎时不能让旧结果漏进新状态） */
+function clearPendingInfo() {
+  pendingInfo.clear();
+  if (infoRaf) {
+    cancelAnimationFrame(infoRaf);
+    infoRaf = 0;
+  }
+}
 
 function clearWatchdog() {
   if (watchdogTimer != null) {
@@ -144,6 +166,7 @@ export const useEngineStore = defineStore("engine", {
     playValue: thinkPrefs.value,
     maxDepth: thinkPrefs.maxDepth,
     background: thinkPrefs.background,
+    autoSwapRepeat: thinkPrefs.autoSwapRepeat,
     searchPly: 0,
     searchRedToMove: true,
     /** 本次搜索对应的局面 FEN；bestmove 回来后据此判断是否过期。 */
@@ -248,7 +271,8 @@ export const useEngineStore = defineStore("engine", {
         model: this.playModel,
         value: Math.max(1, Math.floor(this.playValue || DEFAULT_THINK.value)),
         maxDepth: this.maxDepth > 0 ? Math.min(99, Math.floor(this.maxDepth)) : 0,
-        background: this.background
+        background: this.background,
+        autoSwapRepeat: this.autoSwapRepeat
       };
       localStorage.setItem(THINK_KEY, JSON.stringify(prefs));
     },
@@ -257,6 +281,7 @@ export const useEngineStore = defineStore("engine", {
       this.playValue = DEFAULT_THINK.value;
       this.maxDepth = DEFAULT_THINK.maxDepth;
       this.background = DEFAULT_THINK.background;
+      this.autoSwapRepeat = DEFAULT_THINK.autoSwapRepeat;
       this.saveThink();
     },
     /** 换着：记下某个局面里要排除的着法（同一局面可累加，换个局面自动重来） */
@@ -294,6 +319,7 @@ export const useEngineStore = defineStore("engine", {
       }
       this.error = "";
       clearWatchdog();
+      clearPendingInfo();
       this.analyzing = true;
       this.awaitingMove = false;
       this.searchPly = ctx?.ply ?? 0;
@@ -325,6 +351,7 @@ export const useEngineStore = defineStore("engine", {
         : 1000;
       const maxDepth = this.maxDepth > 0 ? Math.floor(this.maxDepth) : null;
       this.error = "";
+      clearPendingInfo();
       this.analyzing = true;
       this.awaitingMove = true;
       this.searchPly = ctx?.ply ?? 0;
@@ -371,6 +398,7 @@ export const useEngineStore = defineStore("engine", {
     },
     stopLocal(preserveOutput = false) {
       clearWatchdog();
+      clearPendingInfo();
       this.analyzing = false;
       this.awaitingMove = false;
       if (!preserveOutput) {
@@ -384,6 +412,7 @@ export const useEngineStore = defineStore("engine", {
       clearWatchdog();
       const ms = Math.max(2 * Math.max(1, value), 5000);
       watchdogTimer = window.setTimeout(() => {
+        clearPendingInfo();
         this.awaitingMove = false;
         this.analyzing = false;
         this.lines = [];
@@ -394,6 +423,7 @@ export const useEngineStore = defineStore("engine", {
       }, ms);
     },
     clearLines() {
+      clearPendingInfo();
       this.lines = [];
       this.lastLines = [];
       this.tips = [];
@@ -403,6 +433,7 @@ export const useEngineStore = defineStore("engine", {
     },
     onPositionChanged(fen: string, moves: string[], ctx?: SearchContext) {
       const wasAnalyzing = this.analyzing;
+      clearPendingInfo();
       this.lines = [];
       this.lastLines = [];
       this.tips = [];
@@ -413,9 +444,23 @@ export const useEngineStore = defineStore("engine", {
     },
     applyInfo(info: EngineInfo) {
       if (!this.analyzing || !info.pv.length) return;
-      const rank = info.multipv ?? 1;
-      const lines = this.lines.filter((l) => l.rank !== rank);
-      lines.push({ ...info, rank });
+      // 只入队，真正的状态写入合并到下一帧（见 flushInfo）。
+      pendingInfo.set(info.multipv ?? 1, info);
+      if (infoRaf) return;
+      infoRaf = requestAnimationFrame(() => {
+        infoRaf = 0;
+        this.flushInfo();
+      });
+    },
+    /** 把这一帧内攒下的分析结果一次性写进状态，一帧一次响应式更新 */
+    flushInfo() {
+      if (!pendingInfo.size) return;
+      const batch = [...pendingInfo.entries()].map(([rank, info]) => ({ ...info, rank }));
+      pendingInfo.clear();
+      if (!this.analyzing) return;
+      const fresh = new Set(batch.map((line) => line.rank));
+      const lines = this.lines.filter((l) => !fresh.has(l.rank));
+      for (const line of batch) lines.push(line);
       lines.sort((a, b) => a.rank - b.rank);
       this.lines = lines;
       // 顺手留一份：停下分析后这一批结果还要继续显示
@@ -426,7 +471,9 @@ export const useEngineStore = defineStore("engine", {
           return parsed ? { rank: l.rank, ...parsed } : null;
         })
         .filter((t): t is BoardTip => t !== null);
-      if (rank !== 1) return;
+      const top = batch.find((line) => line.rank === 1);
+      if (!top) return;
+      const info = top;
       let score: number | null = null;
       if (info.scoreMate != null) {
         // mate 是行棋方视角的绝杀步数：正数为本方绝杀，负数为被绝杀（0 视为已被将死）。

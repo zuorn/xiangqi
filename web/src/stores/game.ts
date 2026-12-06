@@ -90,6 +90,8 @@ export const useGameStore = defineStore("game", {
     engineRed: false,
     engineBlack: false,
     lastEngineMove: null as string | null,
+    /** 三次重复自动换着时，引擎最初给出的那一手：换不到别的着法就退回走它 */
+    repeatFallback: null as string | null,
     oneShotSide: null as Side | null,
     flipped: false,
     replayMode: false,
@@ -135,6 +137,7 @@ export const useGameStore = defineStore("game", {
         this.startFen = state.fen;
         this.oneShotSide = null;
         this.lastEngineMove = null;
+        this.repeatFallback = null;
         this.savedPath = null;
         this.savedMoves = 0;
         this.historyVersion++;
@@ -174,6 +177,7 @@ export const useGameStore = defineStore("game", {
         this.engineBlack = false;
         this.oneShotSide = null;
         this.lastEngineMove = null;
+        this.repeatFallback = null;
         this.replayMode = true;
         this.fen = state.fen;
         this.rows = state.rows;
@@ -265,6 +269,7 @@ export const useGameStore = defineStore("game", {
         this.engineRed = snap.engineRed;
         this.engineBlack = snap.engineBlack;
         this.lastEngineMove = snap.lastEngineMove ?? null;
+        this.repeatFallback = null;
         this.oneShotSide = null;
         this.error = "";
       this.historyVersion++;
@@ -318,6 +323,8 @@ export const useGameStore = defineStore("game", {
       if (this.replayMode) return false;
       // 任何一步落子都会让「上一步由引擎走出」的状态失效，引擎自己走棋后再单独标记。
       this.lastEngineMove = null;
+      // 三次重复换着的退回着法也跟着一步落子作废，避免留到后面的局面里误用。
+      this.repeatFallback = null;
       try {
         const mv = moveString(from, to);
         const capture = this.pieceAt(to.x, to.y) !== " ";
@@ -523,6 +530,7 @@ export const useGameStore = defineStore("game", {
           : null;
         this.gameOver = false;
         this.lastEngineMove = null;
+        this.repeatFallback = null;
         this.historyVersion++;
         this.message = state.redGo ? "红方走棋" : "黑方走棋";
         return true;
@@ -559,6 +567,23 @@ export const useGameStore = defineStore("game", {
       this.lastEngineMove = snap.lastEngineMove;
       this.historyVersion++;
       useEngineStore().clearLines();
+    },
+    /**
+     * 三次重复判定：走完 mv 之后，「棋盘布局 + 行棋方」这一局面是否会在本局第三次出现。
+     * 只按当前起始局面与本局着法统计，不吃回放/导入里可能缺漏的历史。
+     */
+    async repeatsThird(mv: string): Promise<boolean> {
+      if (!mv || !this.startFen) return false;
+      try {
+        const count = await manualIpc.repetition(this.startFen, [
+          ...this.history,
+          mv
+        ]);
+        return count >= 3;
+      } catch {
+        // 局面统计失败（着法非法等）时不拦截引擎正常出着
+        return false;
+      }
     },
     async stopAutoPlay() {
       if (!this.autoPlaying) return;
@@ -685,6 +710,24 @@ export const useGameStore = defineStore("game", {
             .map((l) => l.pv[0])
             .find((m) => m && !banned.includes(m)) ?? null;
         if (!alt) {
+          // 三次重复换着时没有别的候选可顶：退回引擎最初的着法，别让对局卡住
+          const fallback = this.repeatFallback;
+          if (fallback) {
+            this.repeatFallback = null;
+            engine.clearBans();
+            const fbParsed = parseEngineMove(fallback);
+            if (fbParsed) {
+              if (oneShot) this.oneShotSide = null;
+              const fbOk = await this.play(fbParsed.from, fbParsed.to);
+              if (fbOk) {
+                this.lastEngineMove = fallback;
+                engine.error = "";
+              } else {
+                selfHeal();
+              }
+              return;
+            }
+          }
           this.message = "这个局面没有其他可换的着法";
           engine.clearBans();
           releaseOneShot();
@@ -692,6 +735,46 @@ export const useGameStore = defineStore("game", {
           return;
         }
         chosen = alt;
+      }
+      // 三次重复自动换着：这一手会让同一局面第三次出现时，先把它排掉重新算，
+      // 换成不会制造重复的着法；实在没有别的着法可选，再退回引擎最初给出的那一手。
+      const expectFen = this.fen;
+      const repeats = engine.autoSwapRepeat && (await this.repeatsThird(chosen));
+      // 统计期间局面被用户接管走掉了：这条着法已经不属于当前局面，作废
+      if (this.fen !== expectFen) {
+        releaseOneShot();
+        return;
+      }
+      if (repeats) {
+        if (this.repeatFallback == null) this.repeatFallback = chosen;
+        engine.addBan(this.fen, chosen);
+        this.message = "三次重复，自动换着…";
+        const started = await engine.move(
+          this.fen,
+          this.history,
+          { ply: this.history.length, redToMove: this.redGo },
+          engine.bansFor(this.fen)
+        );
+        if (started) {
+          // 等新的 bestmove 回来后再判一次；保留 oneShot 标记，别让这一步作废
+          return;
+        }
+        // no_swap 等失败：没有别的着法可换，按引擎原本的着法走完这一步
+        const fallback = this.repeatFallback;
+        this.repeatFallback = null;
+        engine.clearBans();
+        engine.error = "";
+        const fbParsed = fallback ? parseEngineMove(fallback) : null;
+        if (!fbParsed) {
+          releaseOneShot();
+          selfHeal();
+          return;
+        }
+        if (oneShot) this.oneShotSide = null;
+        const fbOk = await this.play(fbParsed.from, fbParsed.to);
+        if (fbOk) this.lastEngineMove = fallback;
+        else selfHeal();
+        return;
       }
       const parsed = parseEngineMove(chosen);
       if (!parsed) {
@@ -711,6 +794,8 @@ export const useGameStore = defineStore("game", {
       const ok = await this.play(parsed.from, parsed.to);
       if (ok) {
         this.lastEngineMove = chosen;
+        this.repeatFallback = null;
+        engine.clearBans();
       } else {
         selfHeal();
       }

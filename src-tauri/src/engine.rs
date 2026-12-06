@@ -3,8 +3,9 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -193,6 +194,31 @@ fn search_moves_except(grid: &Grid, red_go: bool, exclude: &[String]) -> Vec<Str
         .collect()
 }
 
+/// 引擎 info 的上报间隔：一个深度一条、MultiPV 时每个名次各一条。
+/// 原样透传会把前端（分析面板 / 评分条 / 局势图 / 棋盘重绘）刷成信息流，
+/// 这里按名次合并，最多每 60ms 上报一批：界面依旧是实时的，但一帧只更新一次。
+const INFO_REPORT_MS: u64 = 60;
+
+/// 同名次的 info 只保留最新一条，等本轮上报时一起发出去。
+fn stash_info(pending: &mut Vec<(u32, InfoPayload)>, payload: InfoPayload) {
+    let rank = payload.multipv.unwrap_or(1);
+    match pending.iter_mut().find(|(r, _)| *r == rank) {
+        Some((_, slot)) => *slot = payload,
+        None => pending.push((rank, payload)),
+    }
+}
+
+fn flush_info(app: &AppHandle, pending: &mut Vec<(u32, InfoPayload)>) {
+    if pending.is_empty() {
+        return;
+    }
+    // 按名次排列，和引擎的 MultiPV 顺序保持一致。
+    pending.sort_by_key(|(rank, _)| *rank);
+    for (_, payload) in pending.drain(..) {
+        let _ = app.emit("engine://info", payload);
+    }
+}
+
 fn start_engine(
     app: &AppHandle,
     cfg: &EngineConfig,
@@ -218,56 +244,84 @@ fn start_engine(
     std::thread::Builder::new()
         .name("engine-events".into())
         .spawn(move || {
-            while let Ok(line) = rx.recv() {
-                if let Some(info) = parse_info(&line) {
-                    if info.pv.is_empty() {
-                        continue;
+            let report = Duration::from_millis(INFO_REPORT_MS);
+            let mut pending: Vec<(u32, InfoPayload)> = Vec::new();
+            let mut last_flush = Instant::now();
+            loop {
+                let wait = report
+                    .saturating_sub(last_flush.elapsed())
+                    .max(Duration::from_millis(1));
+                match rx.recv_timeout(wait) {
+                    Ok(line) => {
+                        // 换了局面时，旧搜索残留的 info 属于旧棋盘，直接丢掉。
+                        let mut drop_pending = false;
+                        if let Some(info) = parse_info(&line) {
+                            if !info.pv.is_empty() {
+                                if draining.load(Ordering::SeqCst) {
+                                    drop_pending = true;
+                                } else {
+                                    let pv: Vec<String> = info
+                                        .pv
+                                        .iter()
+                                        .filter(|m| step_for_board(m).is_some())
+                                        .cloned()
+                                        .collect();
+                                    let cn = {
+                                        let g = grid.lock().unwrap();
+                                        g.as_ref()
+                                            .map(|grid| translate_pv(grid, &pv))
+                                            .unwrap_or_default()
+                                    };
+                                    let payload = InfoPayload {
+                                        depth: info.depth,
+                                        seldepth: info.seldepth,
+                                        multipv: info.multipv,
+                                        score_cp: info.score_cp,
+                                        score_mate: info.score_mate,
+                                        nodes: info.nodes,
+                                        nps: info.nps,
+                                        hashfull: info.hashfull,
+                                        time_ms: info.time_ms,
+                                        pv,
+                                        cn,
+                                    };
+                                    stash_info(&mut pending, payload);
+                                }
+                            }
+                        } else if let Some(bm) = parse_bestmove(&line) {
+                            // 旧搜索收尾了，后面的 info 才是新局面的
+                            draining.store(false, Ordering::SeqCst);
+                            let skipped = suppress_bestmove.swap(false, Ordering::SeqCst);
+                            if skipped {
+                                // bestmove produced by the stop issued before a new search
+                                drop_pending = true;
+                            } else {
+                                searching.store(false, Ordering::SeqCst);
+                                // 先把这一轮的最后一批结果发完，再发 bestmove
+                                flush_info(&app, &mut pending);
+                                last_flush = Instant::now();
+                                let _ = app.emit(
+                                    "engine://bestmove",
+                                    BestMovePayload {
+                                        mv: bm.mv,
+                                        ponder: bm.ponder,
+                                    },
+                                );
+                            }
+                        }
+                        if drop_pending {
+                            pending.clear();
+                        }
                     }
-                    // 换了局面：上一条搜索残留的 info 用的是旧局面，
-                    // 拿新棋盘去翻译会翻出半中半英的乱码，直接丢掉。
-                    if draining.load(Ordering::SeqCst) {
-                        continue;
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => {
+                        flush_info(&app, &mut pending);
+                        break;
                     }
-                    let pv: Vec<String> = info
-                        .pv
-                        .iter()
-                        .filter(|m| step_for_board(m).is_some())
-                        .cloned()
-                        .collect();
-                    let cn = {
-                        let g = grid.lock().unwrap();
-                        g.as_ref().map(|grid| translate_pv(grid, &pv)).unwrap_or_default()
-                    };
-                    let payload = InfoPayload {
-                        depth: info.depth,
-                        seldepth: info.seldepth,
-                        multipv: info.multipv,
-                        score_cp: info.score_cp,
-                        score_mate: info.score_mate,
-                        nodes: info.nodes,
-                        nps: info.nps,
-                        hashfull: info.hashfull,
-                        time_ms: info.time_ms,
-                        pv,
-                        cn,
-                    };
-                    let _ = app.emit("engine://info", payload);
-                } else if let Some(bm) = parse_bestmove(&line) {
-                    // 旧搜索收尾了，后面的 info 才是新局面的
-                    draining.store(false, Ordering::SeqCst);
-                    let skipped = suppress_bestmove.swap(false, Ordering::SeqCst);
-                    if skipped {
-                        // bestmove produced by the stop issued before a new search
-                        continue;
-                    }
-                    searching.store(false, Ordering::SeqCst);
-                    let _ = app.emit(
-                        "engine://bestmove",
-                        BestMovePayload {
-                            mv: bm.mv,
-                            ponder: bm.ponder,
-                        },
-                    );
+                }
+                if last_flush.elapsed() >= report {
+                    last_flush = Instant::now();
+                    flush_info(&app, &mut pending);
                 }
             }
         })

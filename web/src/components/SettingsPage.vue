@@ -248,6 +248,12 @@ function setBackground(value: boolean) {
   }
 }
 
+/** 三次重复自动换着：引擎着法会让同一局面第三次出现时自动改走别的 */
+function setAutoSwapRepeat(value: boolean) {
+  engine.autoSwapRepeat = value;
+  engine.saveThink();
+}
+
 /* 分析路数 / 思考时长：与引擎面板右上角的快捷设置保持同一套文案与控件 */
 
 const MPV_OPTIONS = [1, 2, 3, 5];
@@ -915,6 +921,24 @@ function openIssues() {
                     type="checkbox"
                     :checked="engine.background"
                     @change="setBackground(($event.target as HTMLInputElement).checked)"
+                  />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
+              </div>
+              <div class="row">
+                <div class="row-text">
+                  <span class="row-label">三次重复自动换着</span>
+                  <span class="row-hint">引擎这一手会让同一局面第三次出现时，自动排掉它改走别的，避免来回重复、原地打转</span>
+                </div>
+                <label class="switch">
+                  <input
+                    type="checkbox"
+                    :checked="engine.autoSwapRepeat"
+                    @change="
+                      setAutoSwapRepeat(
+                        ($event.target as HTMLInputElement).checked
+                      )
+                    "
                   />
                   <span class="switch-track"><span class="switch-thumb"></span></span>
                 </label>

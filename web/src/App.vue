@@ -242,6 +242,15 @@ let startSize = 0;
     窗口变宽：多出来的宽度全部给右侧面板（棋盘已经按高度长到最大，不再变宽）；
     窗口变窄：先压缩右侧面板，面板压到下限后棋盘才开始缩小（--board-avail-w 控制）。
     面板与棋盘之间永远只隔 8px，无法被拖开。 */
+/** 只在值真的变化时才写 CSS 变量：无条件写会让布局整体重排，
+    把挂在 .game-body / .board-block 上的 ResizeObserver 反复唤醒，
+    一次窗口拖动就变成好几轮「重算 → 重排 → 再重算」。 */
+function setVarIfChanged(el: HTMLElement | null, name: string, value: string) {
+  if (!el || !value) return;
+  if (el.style.getPropertyValue(name) === value) return;
+  el.style.setProperty(name, value);
+}
+
 function fitSideToBoard() {
   const body = document.querySelector<HTMLElement>(".game-body");
   // 停在占位页时棋盘区被收起，宽高都是 0：量下去只会把宽度写成 0px
@@ -252,7 +261,8 @@ function fitSideToBoard() {
   const noSide = view.pure || (edit.active && !editWide.value);
   // 棋盘能用的最大宽度（相当于面板收到最窄时），作为宽度上限：
   // 不能直接用当前棋盘列宽度，否则棋盘一旦占满列宽，窗口变高时棋盘就再也长不大了。
-  body.style.setProperty(
+  setVarIfChanged(
+    body,
     "--board-avail-w",
     `${noSide ? body.clientWidth : body.clientWidth - SIDE_MIN - SIDE_SPLITTER}px`
   );
@@ -362,6 +372,25 @@ const manualStyle = computed(() =>
 
 let layoutObserver: ResizeObserver | null = null;
 let boardObserver: ResizeObserver | null = null;
+// 观察者回调会在一帧内来好几次，这里合并成一帧一次，避免同一帧里反复量布局。
+let layoutRaf = 0;
+let sideRaf = 0;
+
+function scheduleLayout() {
+  if (layoutRaf) return;
+  layoutRaf = requestAnimationFrame(() => {
+    layoutRaf = 0;
+    clampAllPanels();
+  });
+}
+
+function scheduleSide() {
+  if (sideRaf) return;
+  sideRaf = requestAnimationFrame(() => {
+    sideRaf = 0;
+    fitSideToBoard();
+  });
+}
 
 // 切换纯净模式会改变棋盘可用空间（侧栏收起/恢复）：
 // --board-avail-w 只用容器宽度推算，先写好，棋盘下一次自适应就能拿到新上限；
@@ -371,7 +400,8 @@ watch(
   (pure) => {
     const body = document.querySelector<HTMLElement>(".game-body");
     if (body) {
-      body.style.setProperty(
+      setVarIfChanged(
+        body,
         "--board-avail-w",
         `${pure ? body.clientWidth : body.clientWidth - SIDE_MIN - SIDE_SPLITTER}px`
       );
@@ -418,13 +448,13 @@ onMounted(() => {
 
   const body = document.querySelector<HTMLElement>(".game-body");
   if (body) {
-    layoutObserver = new ResizeObserver(() => requestAnimationFrame(clampAllPanels));
+    layoutObserver = new ResizeObserver(() => scheduleLayout());
     layoutObserver.observe(body);
   }
   // 棋盘尺寸随窗口高度变化，棋盘块一变就重算自动模式的侧栏宽度
   const block = document.querySelector<HTMLElement>(".board-block");
   if (block) {
-    boardObserver = new ResizeObserver(() => requestAnimationFrame(fitSideToBoard));
+    boardObserver = new ResizeObserver(() => scheduleSide());
     boardObserver.observe(block);
   }
   requestAnimationFrame(clampAllPanels);
