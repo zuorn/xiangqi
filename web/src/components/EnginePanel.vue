@@ -93,7 +93,7 @@ function scoreView(line: EngineLine): ScoreView {
 }
 
 const lineRows = computed(() =>
-  engine.lines.map((line) => ({ line, score: scoreView(line) }))
+  engine.displayLines.map((line) => ({ line, score: scoreView(line) }))
 );
 
 function npsText(nps: number | null): string {
@@ -181,7 +181,7 @@ function pvSegments(line: EngineLine): { text: string; red: boolean }[] {
           >{{ seg.text }}</span>
         </div>
       </article>
-      <p v-if="!engine.lines.length" class="panel-hint">
+      <p v-if="!engine.displayLines.length" class="panel-hint">
         {{
           engine.selected
             ? "在顶部工具栏开始分析或让引擎执子"

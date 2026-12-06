@@ -27,6 +27,8 @@ import { useSettingsStore } from "./stores/settings";
 import { useThemeStore } from "./stores/theme";
 import { useUpdateStore } from "./stores/update";
 import { useViewStore } from "./stores/view";
+import { attachShortcuts } from "./services/shortcutDispatcher";
+import { registerShortcutHandler, unregisterShortcutHandler } from "./services/shortcuts";
 
 const game = useGameStore();
 const edit = useEditStore();
@@ -106,6 +108,13 @@ function onCellClick(x: number, y: number) {
   game.clickCell(x, y);
 }
 
+/** 新局：断开连线、关闭棋谱面板后重开一局（与工具栏「新局」同一套流程） */
+async function restartGame() {
+  if (link.running) await link.stop();
+  manual.close();
+  await game.restart();
+}
+
 /** 工具栏「编辑」：进入摆棋模式要先停引擎与连线，避免两侧同时改局面 */
 async function toggleEdit() {
   if (edit.active) {
@@ -133,9 +142,9 @@ async function applyEdit() {
   requestAnimationFrame(clampAllPanels);
 }
 /** 打开设置页时落在哪个分组：工具栏进来默认棋盘，面板浮层进来直接引擎 */
-const settingsTab = ref<"board" | "engine" | "link" | "about">("board");
+const settingsTab = ref<"board" | "engine" | "link" | "about" | "shortcuts">("board");
 
-function openSettings(tab: "board" | "engine" | "link" | "about" = "board") {
+function openSettings(tab: "board" | "engine" | "link" | "about" | "shortcuts" = "board") {
   settingsTab.value = tab;
   settingsOpen.value = true;
 }
@@ -384,11 +393,29 @@ watch(
   () => requestAnimationFrame(clampAllPanels)
 );
 
+let detachShortcuts: (() => void) | null = null;
+
 onMounted(() => {
   theme.init();
   void game.load();
   void link.init();
   void updates.init();
+
+  // 页面层动作接进快捷键注册表：导入 / 保存 / 摆棋 / 快捷键一览都需要弹窗或页面闭环
+  registerShortcutHandler("game.new", restartGame);
+  registerShortcutHandler("game.import", () => openImport());
+  registerShortcutHandler("game.save", () => openSavePanel());
+  registerShortcutHandler("game.edit", toggleEdit);
+  registerShortcutHandler("help.shortcuts", () => openSettings("shortcuts"));
+  detachShortcuts = attachShortcuts({
+    isActive: () =>
+      page.current === "analysis" &&
+      !settingsOpen.value &&
+      !saveOpen.value &&
+      !importOpen.value &&
+      !updates.open
+  });
+
   const body = document.querySelector<HTMLElement>(".game-body");
   if (body) {
     layoutObserver = new ResizeObserver(() => requestAnimationFrame(clampAllPanels));
@@ -408,6 +435,10 @@ onBeforeUnmount(() => {
   layoutObserver?.disconnect();
   boardObserver?.disconnect();
   endRowResize();
+  detachShortcuts?.();
+  ["game.new", "game.import", "game.save", "game.edit", "help.shortcuts"].forEach(
+    unregisterShortcutHandler
+  );
 });
 </script>
 
@@ -425,6 +456,7 @@ onBeforeUnmount(() => {
         :save-open="saveOpen"
         :import-open="importOpen"
         :editing="edit.active"
+        :pure="view.pure"
         @open-settings="openSettings('board')"
         @open-save="openSavePanel"
         @open-import="openImport"
@@ -446,6 +478,7 @@ onBeforeUnmount(() => {
                 :selected="boardSelected"
                 :last-step="boardLastStep"
                 :flipped="game.flipped"
+                :mirrored="view.mirrored"
                 :tips="edit.active ? [] : boardTips"
                 :editing="edit.active"
                 :animate-speed="prefs.board.animateSpeed"
@@ -455,6 +488,8 @@ onBeforeUnmount(() => {
                 :show-coords="prefs.board.coords"
                 :threatened="edit.active ? [] : threatened"
                 :ring-speed="prefs.board.ringSpeed"
+                :halo-strength="prefs.board.haloStrength"
+                :halo-width="prefs.board.haloWidth"
                 :board-skin="prefs.skin.board"
                 :piece-skin="prefs.skin.piece"
                 @cellClick="onCellClick"

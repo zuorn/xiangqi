@@ -21,14 +21,26 @@ const importing = ref(false);
 const notice = ref("");
 const text = ref("");
 
-/** 面板定位：默认居中；有锚点时贴在按钮下方，宽度与按钮列对齐 */
+/** 面板定位：默认居中；有锚点时贴在按钮下方，宽度与按钮列对齐。
+    按钮靠近窗口底部（纯净模式下工具栏就在棋盘下方最底端）时，改到按钮上方展开，
+    否则面板会跑到窗口外。 */
 const panelStyle = computed(() => {
   const a = props.anchor;
   if (!a) return {};
-  const top = a.bottom + 8;
   const width = Math.max(340, a.width);
   const left = Math.min(a.left, window.innerWidth - width - 16);
-  return { top: `${top}px`, left: `${Math.max(16, left)}px`, width: `${width}px` };
+  const GAP = 8;
+  const below = a.bottom + GAP;
+  const spaceBelow = window.innerHeight - below;
+  const spaceAbove = a.top - GAP;
+  if (spaceBelow < 320 && spaceAbove > spaceBelow) {
+    return {
+      bottom: `${window.innerHeight - a.top + GAP}px`,
+      left: `${Math.max(16, left)}px`,
+      width: `${width}px`
+    };
+  }
+  return { top: `${below}px`, left: `${Math.max(16, left)}px`, width: `${width}px` };
 });
 
 /** 各入口对应的可识别文件扩展名 */

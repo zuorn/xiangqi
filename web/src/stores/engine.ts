@@ -132,6 +132,9 @@ export const useEngineStore = defineStore("engine", {
     engines: [] as EngineConfig[],
     selected: null as string | null,
     lines: [] as EngineLine[],
+    // 最后一次非空的分析输出：引擎停下后仍要留在面板与工具栏上，
+    // 否则用户一停分析，刚算出来的分数/着法就整个消失。
+    lastLines: [] as EngineLine[],
     tips: [] as BoardTip[],
     // 最后一次引擎评分，停止分析后仍保留，用于评估条不回到初始 50/50。
     lastScore: null as number | null,
@@ -152,6 +155,10 @@ export const useEngineStore = defineStore("engine", {
     bound: false
   }),
   getters: {
+    /** 展示用的分析输出：搜索中就是实时结果，停下后保留最后一批 */
+    displayLines(state): EngineLine[] {
+      return state.lines.length ? state.lines : state.lastLines;
+    },
     /** 当前搜索的首选着法（换着时作为要排除的候选） */
     currentCandidate(state): string | null {
       const line = state.lines.find((l) => l.rank === 1);
@@ -380,6 +387,7 @@ export const useEngineStore = defineStore("engine", {
         this.awaitingMove = false;
         this.analyzing = false;
         this.lines = [];
+        this.lastLines = [];
         this.tips = [];
         this.lastScore = null;
         this.error = "引擎超时未响应，请检查引擎配置后重试";
@@ -387,6 +395,7 @@ export const useEngineStore = defineStore("engine", {
     },
     clearLines() {
       this.lines = [];
+      this.lastLines = [];
       this.tips = [];
     },
     clearEvaluation() {
@@ -395,6 +404,7 @@ export const useEngineStore = defineStore("engine", {
     onPositionChanged(fen: string, moves: string[], ctx?: SearchContext) {
       const wasAnalyzing = this.analyzing;
       this.lines = [];
+      this.lastLines = [];
       this.tips = [];
       this.lastScore = null;
       if (wasAnalyzing) {
@@ -408,6 +418,8 @@ export const useEngineStore = defineStore("engine", {
       lines.push({ ...info, rank });
       lines.sort((a, b) => a.rank - b.rank);
       this.lines = lines;
+      // 顺手留一份：停下分析后这一批结果还要继续显示
+      this.lastLines = lines;
       this.tips = lines
         .map((l) => {
           const parsed = parseEngineMove(l.pv[0]);

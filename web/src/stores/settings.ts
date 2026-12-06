@@ -1,7 +1,12 @@
 import { defineStore } from "pinia";
+import {
+  DEFAULT_SHORTCUTS,
+  type KeyCombo
+} from "../services/shortcuts";
 
 const BOARD_KEY = "ui.boardPrefs";
 const SKIN_KEY = "ui.skinPrefs";
+const SHORTCUT_KEY = "ui.shortcuts";
 
 /** 走子动画速度：关 / 快 / 标准 / 慢。"off" 等价于关闭动画。 */
 export type AnimateSpeed = "off" | "fast" | "normal" | "slow";
@@ -41,6 +46,10 @@ export interface BoardPrefs {
   coords: boolean;
   /** 光圈（选中光晕 / 落子流光）旋转速度 */
   ringSpeed: RingSpeed;
+  /** 光晕深浅：0–100，同时控制落子/选中白光晕与受威胁红晕的浓淡 */
+  haloStrength: number;
+  /** 光晕粗细：0–100，控制光晕光带的内外宽度 */
+  haloWidth: number;
 }
 
 export const DEFAULT_BOARD_PREFS: BoardPrefs = {
@@ -50,7 +59,9 @@ export const DEFAULT_BOARD_PREFS: BoardPrefs = {
   selectionStyle: "lift",
   showThreat: true,
   coords: true,
-  ringSpeed: "normal"
+  ringSpeed: "normal",
+  haloStrength: 64,
+  haloWidth: 64
 };
 
 /**
@@ -103,10 +114,48 @@ function loadBoard(): BoardPrefs {
       coords: saved.coords !== false,
       ringSpeed: rings.includes(saved.ringSpeed as RingSpeed)
         ? (saved.ringSpeed as RingSpeed)
-        : "normal"
+        : "normal",
+      haloStrength:
+        typeof saved.haloStrength === "number" &&
+        Number.isFinite(saved.haloStrength)
+          ? Math.min(100, Math.max(0, Math.round(saved.haloStrength)))
+          : 64,
+      haloWidth:
+        typeof saved.haloWidth === "number" &&
+        Number.isFinite(saved.haloWidth)
+          ? Math.min(100, Math.max(0, Math.round(saved.haloWidth)))
+          : 64
     };
   } catch {
     return { ...DEFAULT_BOARD_PREFS };
+  }
+}
+
+/** 快捷键偏好：总开关 + 各动作组合键。键位目前固定为默认值，仅支持整体启停与恢复默认。 */
+export interface ShortcutPrefs {
+  enabled: boolean;
+  bindings: Record<string, KeyCombo>;
+}
+
+function loadShortcuts(): ShortcutPrefs {
+  const fallback: ShortcutPrefs = {
+    enabled: true,
+    bindings: { ...DEFAULT_SHORTCUTS }
+  };
+  try {
+    const raw = localStorage.getItem(SHORTCUT_KEY);
+    if (!raw) return fallback;
+    const saved = JSON.parse(raw) as Partial<ShortcutPrefs>;
+    const bindings: Record<string, KeyCombo> = { ...DEFAULT_SHORTCUTS };
+    if (saved.bindings && typeof saved.bindings === "object") {
+      for (const id of Object.keys(DEFAULT_SHORTCUTS)) {
+        const b = saved.bindings[id];
+        if (b && typeof b.code === "string") bindings[id] = b;
+      }
+    }
+    return { enabled: saved.enabled !== false, bindings };
+  } catch {
+    return fallback;
   }
 }
 
@@ -129,7 +178,8 @@ function loadSkin(): SkinPrefs {
 export const useSettingsStore = defineStore("settings", {
   state: () => ({
     board: loadBoard(),
-    skin: loadSkin()
+    skin: loadSkin(),
+    shortcuts: loadShortcuts()
   }),
   actions: {
     setBoard(patch: Partial<BoardPrefs>) {
@@ -147,6 +197,14 @@ export const useSettingsStore = defineStore("settings", {
     resetSkin() {
       this.skin = { ...DEFAULT_SKIN_PREFS };
       localStorage.setItem(SKIN_KEY, JSON.stringify(this.skin));
+    },
+    setShortcutEnabled(enabled: boolean) {
+      this.shortcuts = { ...this.shortcuts, enabled };
+      localStorage.setItem(SHORTCUT_KEY, JSON.stringify(this.shortcuts));
+    },
+    resetShortcuts() {
+      this.shortcuts = { enabled: true, bindings: { ...DEFAULT_SHORTCUTS } };
+      localStorage.setItem(SHORTCUT_KEY, JSON.stringify(this.shortcuts));
     }
   }
 });

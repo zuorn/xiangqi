@@ -37,6 +37,8 @@ const props = defineProps<{
   selected: CellPoint | null;
   lastStep: StepPair | null;
   flipped?: boolean;
+  /** 左右镜像：仅横轴翻转（与 flipped 的上下+左右同时镜像区分），逻辑局面不变 */
+  mirrored?: boolean;
   tips?: { rank: number; from: CellPoint; to: CellPoint }[];
   /** 走子动画速度：关 / 快 / 标准 / 慢。这是走子动画唯一的开关，"off" 时棋子直接落到目标格 */
   animateSpeed?: AnimateSpeed;
@@ -48,6 +50,10 @@ const props = defineProps<{
   showThreat?: boolean;
   /** 光圈（光晕流光）旋转速度 */
   ringSpeed?: RingSpeed;
+  /** 光晕深浅：0–100，同时控制白光晕与红晕浓淡；缺省按默认档 */
+  haloStrength?: number;
+  /** 光晕粗细：0–100，控制光带内外宽度；缺省按默认档 */
+  haloWidth?: number;
   /** 受威胁棋子坐标集合（由上层按当前行棋方计算） */
   threatened?: CellPoint[];
   /** 棋盘上下两侧是否标出线路编号（九条纵线） */
@@ -107,6 +113,32 @@ function moveDuration(): number {
 /** 光圈流光周期：随「光圈旋转速度」档位变化。 */
 function ringPeriod(): number {
   return RING_PERIOD[props.ringSpeed ?? "normal"];
+}
+
+/**
+ * 光晕深浅系数：0–100 映射到 0.35–1.35。
+ * 0% 仍保留一圈清楚的底光，不会完全消失；100% 比原满强度再亮一档。
+ */
+function haloFactor(): number {
+  const v = Number(props.haloStrength);
+  const t = Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 64;
+  return 0.35 + 1.0 * (t / 100);
+}
+
+/** 光晕粗细档位（0–100）。 */
+function haloWidthT(): number {
+  const v = Number(props.haloWidth);
+  return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 64;
+}
+
+/** 光晕内缘半径（格）：档位越低光带越窄、越贴棋子。 */
+function haloInner(): number {
+  return 0.34 - 0.08 * (haloWidthT() / 100);
+}
+
+/** 光晕外缘半径（格）：档位越高光带向外铺得越宽。 */
+function haloOuter(): number {
+  return 0.54 + 0.12 * (haloWidthT() / 100);
 }
 
 interface MoveAnimation {
@@ -303,7 +335,9 @@ const MAX_SCALE = 2;
 
 // 棋盘坐标 → 屏幕坐标：翻转时左右、上下同时镜像（棋子和标记保持正向）。
 function viewX(x: number): number {
-  return props.flipped ? 8 - x : x;
+  // 翻转与镜像都翻横轴：同时生效时互相抵消，所以用异或
+  const invert = !!props.flipped !== !!props.mirrored;
+  return invert ? 8 - x : x;
 }
 
 function viewY(y: number): number {
@@ -390,8 +424,9 @@ function fit() {
 // 选中则是弹簧放大 + 轻抬 + 冷色光晕。
 const HALO_WHITE = "255, 251, 240";
 const HALO_BLUE_LIGHT = "168, 208, 255";
-/* 受威胁红晕用的红色：与危险色同色系，强度与选中光效一致 */
-const THREAT_RED = "233, 69, 53";
+/* 受威胁红晕：外圈偏暖橙、内圈偏深红，贴合棋子边缘晕开 */
+const THREAT_RED_INNER = "214, 48, 38";
+const THREAT_RED_OUTER = "255, 122, 66";
 // 选中抬起：放大一档（参考示意图里被拿起的棋子明显更大）+ 上浮 + 右下定向投影。
 const SEL_SCALE = 1.22;
 const SEL_KEYS: Array<[number, number]> = [
@@ -500,15 +535,41 @@ function drawLastMoveBox(c: CanvasRenderingContext2D, cx: number, cy: number) {
 }
 
 /**
- * 受威胁红晕：沿用选中棋子的那层柔光（drawSoftHalo）和同样的强度，
- * 只把冷色换成红色——所以两者观感一致，红晕不会压过选中的光效。
+ * 受威胁红晕：紧贴棋子外缘一圈暖红柔光，内深外浅自然淡出，
+ * 不铺大面积雾状底色（参考图：红橙光顺着棋子轮廓晕开）。
  */
 function drawThreatGlow(c: CanvasRenderingContext2D, x: number, y: number) {
-  // 数值比选中光效（0.52）略收一点：同样强度下红色压在暖木底上看着更重。
-  drawSoftHalo(c, x, y, THREAT_RED, 0.46);
+  // 盘面视觉重心偏左上（棋子投影落在右下），光晕中心同步往左上挪一点，
+  // 避免右下光边被投影吃掉、出现一圈缺口。
+  const hx = x - PIECE * 0.028;
+  const hy = y - PIECE * 0.028;
+  const k = haloFactor();
+  const inner = PIECE * haloInner();
+  const outer = PIECE * haloOuter();
+  // 底色柔环：暖红由内向外晕开。
+  const g = c.createRadialGradient(hx, hy, inner, hx, hy, outer);
+  g.addColorStop(0, `rgba(${THREAT_RED_INNER}, 0)`);
+  g.addColorStop(0.2, `rgba(${THREAT_RED_INNER}, ${0.66 * k})`);
+  g.addColorStop(0.55, `rgba(${THREAT_RED_OUTER}, ${0.42 * k})`);
+  g.addColorStop(1, `rgba(${THREAT_RED_OUTER}, 0)`);
+  c.fillStyle = g;
+  c.beginPath();
+  c.arc(hx, hy, outer, 0, Math.PI * 2);
+  c.fill();
+
+  // 透亮高光内环：贴近棋子边缘一道细亮边，做出水晶般的折射感。
+  const ringR = PIECE * (haloInner() + 0.05);
+  const rg = c.createRadialGradient(hx, hy, ringR - PIECE * 0.03, hx, hy, ringR + PIECE * 0.03);
+  rg.addColorStop(0, `rgba(255, 196, 150, ${0.5 * k})`);
+  rg.addColorStop(0.5, `rgba(255, 122, 66, ${0.28 * k})`);
+  rg.addColorStop(1, `rgba(255, 122, 66, 0)`);
+  c.fillStyle = rg;
+  c.beginPath();
+  c.arc(hx, hy, ringR + PIECE * 0.03, 0, Math.PI * 2);
+  c.fill();
 }
 
-// 柔光光环：内缘藏在棋子下，外缘自然淡出，形成截图里那种“绒边”光晕。
+// 贴身柔光：光带集中在棋子外沿一圈，内缘藏进棋子下方，外缘快速淡出。
 function drawSoftHalo(
   c: CanvasRenderingContext2D,
   cx: number,
@@ -517,17 +578,19 @@ function drawSoftHalo(
   alpha: number,
   scale = 1
 ) {
-  const inner = PIECE * 0.445 * scale;
-  const outer = PIECE * 0.63 * scale;
-  const g = c.createRadialGradient(cx, cy, inner, cx, cy, outer);
+  const hx = cx - PIECE * 0.028 * scale;
+  const hy = cy - PIECE * 0.028 * scale;
+  const inner = PIECE * 0.435 * scale;
+  const outer = PIECE * 0.555 * scale;
+  const g = c.createRadialGradient(hx, hy, inner, hx, hy, outer);
   g.addColorStop(0, `rgba(${color}, 0)`);
-  g.addColorStop(0.22, `rgba(${color}, ${0.5 * alpha})`);
-  g.addColorStop(0.48, `rgba(${color}, ${0.92 * alpha})`);
-  g.addColorStop(0.72, `rgba(${color}, ${0.42 * alpha})`);
+  g.addColorStop(0.2, `rgba(${color}, ${0.55 * alpha})`);
+  g.addColorStop(0.45, `rgba(${color}, ${0.72 * alpha})`);
+  g.addColorStop(0.75, `rgba(${color}, ${0.28 * alpha})`);
   g.addColorStop(1, `rgba(${color}, 0)`);
   c.fillStyle = g;
   c.beginPath();
-  c.arc(cx, cy, outer, 0, Math.PI * 2);
+  c.arc(hx, hy, outer, 0, Math.PI * 2);
   c.fill();
 }
 
@@ -545,10 +608,13 @@ function drawHaloSheen(
   const phase = (now / periodMs) * Math.PI * 2;
   const ring = PIECE * 0.545 * scale;
   const r = PIECE * 0.1 * scale;
+  // 跟随柔光一起左上偏移，光斑始终落在光带范围内。
+  const hx = cx - PIECE * 0.028 * scale;
+  const hy = cy - PIECE * 0.028 * scale;
   for (let i = 0; i < 2; i++) {
     const a = phase + i * Math.PI;
-    const bx = cx + Math.cos(a) * ring;
-    const by = cy + Math.sin(a) * ring;
+    const bx = hx + Math.cos(a) * ring;
+    const by = hy + Math.sin(a) * ring;
     const g = c.createRadialGradient(bx, by, 0, bx, by, r);
     g.addColorStop(0, `rgba(${color}, ${0.45 * alpha})`);
     g.addColorStop(0.5, `rgba(${color}, ${0.2 * alpha})`);
@@ -639,7 +705,7 @@ function drawLastMoveMarker(c: CanvasRenderingContext2D, now: number, reduce: bo
   drawOriginSpark(c, step.from, now, reduce);
 }
 
-// 选中标记：冷色柔光 + 弹簧抬起（光环随棋子一起放大、上浮）。
+// 选中标记：弹簧抬起（光环随棋子一起放大、上浮）；抬起效果已足够，不再叠加柔光与流光。
 function drawSelectionHalo(
   c: CanvasRenderingContext2D,
   now: number,
@@ -651,14 +717,11 @@ function drawSelectionHalo(
   const cx = POS + PIECE * viewX(selected.x);
   const cy = POS + PIECE * viewY(selected.y) - vis.lift;
 
-  // 选择框样式：四角括线，不画柔光与流光。
+  // 选择框样式：四角括线。
   if (props.selectionStyle === "box") {
     drawSelectionBox(c, cx, cy, vis.scale);
     return;
   }
-
-  drawSoftHalo(c, cx, cy, HALO_BLUE_LIGHT, 0.52 * vis.pulse, vis.scale);
-  if (!reduce) drawHaloSheen(c, now, cx, cy, HALO_BLUE_LIGHT, 0.45, ringPeriod(), vis.scale);
 }
 // 棋盘底纹（主题纹理 / 自定义底图、格线、河界字）缓存到离屏画布，动画帧只需贴图，
 // 避免每帧重绘上百条纹理曲线。
@@ -1296,7 +1359,7 @@ watch(
   { deep: true }
 );
 watch(
-  () => [props.flipped, props.tips, props.lastMoveMark, props.selectionStyle, props.showThreat, props.threatened, props.ringSpeed, props.showCoords],
+  () => [props.flipped, props.tips, props.lastMoveMark, props.selectionStyle, props.showThreat, props.threatened, props.ringSpeed, props.showCoords, props.haloStrength, props.haloWidth],
   () => draw(),
   { deep: true }
 );

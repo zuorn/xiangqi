@@ -7,6 +7,12 @@ import { useGameStore } from "../stores/game";
 import { useLinkStore, DEFAULT_LINK_SETTINGS } from "../stores/link";
 import { useUpdateStore } from "../stores/update";
 import { inTauri } from "../services/ipc";
+import {
+  SHORTCUT_DEFS,
+  SHORTCUT_GROUPS,
+  comboLabel,
+  type ShortcutDef
+} from "../services/shortcuts";
 import { boardSkinById, boardStyleOf, boardThemeById } from "../services/boardTheme";
 import { pieceSkinById, pieceStyleOf, pieceThemeById } from "../services/pieceTheme";
 import type {
@@ -24,7 +30,7 @@ const PIECE_PREVIEW_PIECES: Array<[string, number, number]> = [
 const emit = defineEmits<{ close: [] }>();
 
 const props = defineProps<{
-  initialTab?: "board" | "engine" | "link" | "about";
+  initialTab?: "board" | "engine" | "link" | "about" | "shortcuts";
 }>();
 
 const prefs = useSettingsStore();
@@ -33,14 +39,26 @@ const game = useGameStore();
 const link = useLinkStore();
 const updates = useUpdateStore();
 
-type TabId = "board" | "engine" | "link" | "about";
+type TabId = "board" | "engine" | "link" | "about" | "shortcuts";
 
 const tabs: { id: TabId; label: string; hint: string; color: string; icon: string }[] = [
   { id: "board", label: "棋盘与棋子", hint: "棋盘、棋子主题", color: "#d9813f", icon: "board" },
   { id: "engine", label: "引擎设置", hint: "引擎、思考时间、深度", color: "#2f7de1", icon: "chip" },
   { id: "link", label: "连线设置", hint: "扫描与点击节奏", color: "#2c8a79", icon: "cursor" },
+  { id: "shortcuts", label: "键盘快捷键", hint: "翻谱、引擎、棋局与显示", color: "#5b6ee1", icon: "keyboard" },
   { id: "about", label: "关于", hint: "版本与更新", color: "#7c5cdb", icon: "info" }
 ];
+
+/** 按分组聚合快捷键定义，供设置列表逐组渲染 */
+const shortcutGroups = SHORTCUT_GROUPS.map((g) => ({
+  ...g,
+  items: SHORTCUT_DEFS.filter((d) => d.group === g.id)
+}));
+
+function shortcutCombo(def: ShortcutDef): string[] {
+  const combo = prefs.shortcuts.bindings[def.id] ?? def.combo;
+  return comboLabel(combo);
+}
 
 const active = ref<TabId>(props.initialTab ?? "board");
 const busy = ref(false);
@@ -71,9 +89,31 @@ function setBoard(patch: {
   animateSpeed?: AnimateSpeed;
   showThreat?: boolean;
   coords?: boolean;
+  haloStrength?: number;
+  haloWidth?: number;
 }) {
   prefs.setBoard(patch);
 }
+
+/** 光晕深浅滑块：0–100，写入即落盘。 */
+function onHaloStrength(e: Event) {
+  const raw = Number((e.target as HTMLInputElement).value);
+  if (!Number.isFinite(raw)) return;
+  setBoard({ haloStrength: Math.min(100, Math.max(0, Math.round(raw))) });
+}
+
+/** 光晕粗细滑块：0–100，写入即落盘。 */
+function onHaloWidth(e: Event) {
+  const raw = Number((e.target as HTMLInputElement).value);
+  if (!Number.isFinite(raw)) return;
+  setBoard({ haloWidth: Math.min(100, Math.max(0, Math.round(raw))) });
+}
+
+/** 光晕预览棋子：左红車配白光晕，右黑馬配红晕，中间隔一格。 */
+const HALO_PREVIEW_PIECES: Array<[string, number, number]> = [
+  ["R", 3, 2],
+  ["n", 5, 2]
+];
 
 function resetBoard() {
   prefs.resetBoard();
@@ -359,6 +399,16 @@ function resetLink() {
   saveLink();
 }
 
+/* ---------------- 快捷键 ---------------- */
+
+function setShortcutEnabled(value: boolean) {
+  prefs.setShortcutEnabled(value);
+}
+
+function resetShortcuts() {
+  prefs.resetShortcuts();
+}
+
 /* ---------------- 关于 ---------------- */
 
 const version = computed(() => updates.version || "—");
@@ -448,6 +498,10 @@ function openIssues() {
             </svg>
             <svg v-else-if="tab.icon === 'cursor'" viewBox="0 0 24 24" aria-hidden="true">
               <path d="m6 3 12 9-6 1.5L8.5 19 6 3Z" />
+            </svg>
+            <svg v-else-if="tab.icon === 'keyboard'" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="6" width="18" height="12" rx="2" />
+              <path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M6.5 13.5h.01M10 13.5h.01M13.5 13.5h.01M17 13.5h.01M9 15.5h6" />
             </svg>
             <svg v-else viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="9" />
@@ -588,6 +642,53 @@ function openIssues() {
                 <span class="switch-track"><span class="switch-thumb"></span></span>
               </label>
             </div>
+          </div>
+
+          <div class="card block halo-card">
+            <div class="block-head">
+              <span class="block-title">光晕深浅</span>
+            </div>
+            <div class="preview-strip">
+              <BoardPreviewCanvas
+                :board-skin="prefs.skin.board"
+                :piece-skin="prefs.skin.piece"
+                :band="{ top: 0.8, bottom: 3.2 }"
+                :band-x="{ left: 1.8, right: 6.2 }"
+                :preview-pieces="HALO_PREVIEW_PIECES"
+                :halo-strength="prefs.board.haloStrength"
+                :halo-width="prefs.board.haloWidth"
+                fit="cover"
+              />
+            </div>
+            <div class="slider-row">
+              <span class="slider-label">深浅</span>
+              <input
+                class="slider"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                :value="prefs.board.haloStrength"
+                @input="onHaloStrength"
+              />
+              <span class="slider-value">{{ prefs.board.haloStrength }}%</span>
+            </div>
+            <div class="slider-row">
+              <span class="slider-label">粗细</span>
+              <input
+                class="slider"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                :value="prefs.board.haloWidth"
+                @input="onHaloWidth"
+              />
+              <span class="slider-value">{{ prefs.board.haloWidth }}%</span>
+            </div>
+            <p class="block-note">
+              「深浅」调节光晕浓淡，「粗细」调节光带内外宽度；左侧白光晕对应选中 / 落子，右侧红晕对应受威胁棋子。
+            </p>
           </div>
 
           <div class="card">
@@ -1029,6 +1130,53 @@ function openIssues() {
           <footer class="panel-foot">
             <button class="btn ghost" type="button" @click="resetLink">恢复默认</button>
             <span class="panel-tip">默认：扫描 / 点击 / 走法 / 确认 均为 200ms</span>
+          </footer>
+        </div>
+
+        <!-- 键盘快捷键 -->
+        <div v-else-if="active === 'shortcuts'" class="panel">
+          <header class="panel-head">
+            <h2>键盘快捷键</h2>
+            <p class="panel-desc">在对弈与分析页面直接用键盘操作；输入框聚焦时快捷键不会触发。</p>
+          </header>
+
+          <div class="card">
+            <div class="row last">
+              <div class="row-text">
+                <span class="row-label">使用键盘快捷键</span>
+                <span class="row-hint">关闭后下列组合键一律不响应</span>
+              </div>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  :checked="prefs.shortcuts.enabled"
+                  @change="setShortcutEnabled(($event.target as HTMLInputElement).checked)"
+                />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+
+          <div v-for="group in shortcutGroups" :key="group.id" class="card block shortcut-group">
+            <div class="block-head">
+              <span class="block-title">{{ group.title }}</span>
+            </div>
+            <div
+              v-for="def in group.items"
+              :key="def.id"
+              class="shortcut-row"
+              :class="{ last: def === group.items[group.items.length - 1] }"
+            >
+              <span class="shortcut-label">{{ def.label }}</span>
+              <span class="shortcut-keys">
+                <span v-for="key in shortcutCombo(def)" :key="key" class="key-chip">{{ key }}</span>
+              </span>
+            </div>
+          </div>
+
+          <footer class="panel-foot">
+            <button class="btn ghost" type="button" @click="resetShortcuts">全部恢复默认</button>
+            <span class="panel-tip">默认组合键与本页列出的一致</span>
           </footer>
         </div>
 
@@ -2159,6 +2307,125 @@ function openIssues() {
 
 .panel-tip {
   font-size: 11px;
+  color: var(--fg-dim);
+}
+
+/* 快捷键列表：左文右按键胶囊，与参考设置页一致 */
+.shortcut-group {
+  gap: 0;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--divider);
+}
+
+.shortcut-row.last {
+  border-bottom: none;
+}
+
+.shortcut-label {
+  font-size: 13px;
+}
+
+.shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.key-chip {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 光晕深浅：预览条 + 滑块 + 右侧百分比 */
+.halo-card .preview-strip {
+  height: 176px;
+}
+
+.slider-label {
+  flex: none;
+  width: 36px;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.slider {
+  flex: 1 1 auto;
+  height: 24px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-sunken);
+}
+
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--link-fg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-sunken);
+}
+
+.slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--link-fg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.slider:focus-visible {
+  outline: none;
+}
+
+.slider-value {
+  flex: none;
+  min-width: 44px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--fg-dim);
 }
 

@@ -344,10 +344,36 @@ body.resizing-row * {
   display: none;
 }
 
-/* 面板收起后棋盘列变宽：棋盘在剩余空间里居中，不贴左上角留一大片空白 */
-.game-shell.pure .board-col,
+/* 纯净模式下工具栏挪到棋盘正下方：正文与左侧导航栏之间不再留 8px 缝，
+   工具栏左缘直接贴住导航栏；右侧也不再留 10px 外留白，
+   棋盘右缘直接顶到窗口右边。 */
+.game-shell.pure {
+  gap: 0;
+  padding-right: 0;
+}
+
+/* 面板收起后棋盘列变宽：棋盘往右上角靠——上边直接顶到标题栏下沿、
+   右边直接顶到窗口右边，纵向留白不再上下平分。
+   工具栏同样贴到底边，所以棋盘列与正文的下边距一并收掉。 */
+.game-shell.pure .game-main {
+  padding-bottom: 0;
+}
+
 .game-shell.pure .board-area {
-  justify-content: center;
+  justify-content: flex-end;
+  padding-top: 0;
+}
+
+.game-shell.pure .board-col {
+  justify-content: flex-start;
+  /* 列内只剩棋盘一块，行间距也收掉，棋盘上沿才能完全贴住窗口顶部 */
+  gap: 0;
+}
+
+/* 棋盘右缘、上缘直接贴着窗口边缘时，棋盘自身的圆角会在角落露出底色，
+   看起来仍像留了缝：纯净模式下把棋盘四角改成直角。 */
+.game-shell.pure .board-canvas {
+  border-radius: 0;
 }
 
 .title {

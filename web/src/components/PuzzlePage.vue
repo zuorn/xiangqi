@@ -136,6 +136,8 @@ function tagLine(tags: string[]): string {
               :show-coords="prefs.board.coords"
               :threatened="[]"
               :ring-speed="prefs.board.ringSpeed"
+              :halo-strength="prefs.board.haloStrength"
+              :halo-width="prefs.board.haloWidth"
               :board-skin="prefs.skin.board"
               :piece-skin="prefs.skin.piece"
               @cellClick="onCell"

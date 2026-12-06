@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { invoke } from "@tauri-apps/api/core";
-import { inTauri } from "../services/ipc";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
 import { useLinkStore } from "../stores/link";
 import { useManualStore } from "../stores/manual";
-
-/** 源码仓库地址，顶部栏 GitHub 按钮打开这里 */
-const GITHUB_URL = "https://github.com/zuorn/xiangqi";
+import { toChineseNumerals } from "../utils/notation";
 
 const emit = defineEmits<{
   (e: "open-settings"): void;
@@ -17,9 +13,16 @@ const emit = defineEmits<{
   (e: "toggle-edit"): void;
 }>();
 
-/** 保存 / 导入弹窗是否打开：按钮右侧的小箭头跟着展开、收起；editing 表示正在摆棋 */
-const props = defineProps<{ saveOpen?: boolean; importOpen?: boolean; editing?: boolean }>();
+/** 保存 / 导入弹窗是否打开：按钮右侧的小箭头跟着展开、收起；
+    editing 表示正在摆棋；pure 表示纯净模式（工具栏挪到棋盘下方，只留图标） */
+const props = defineProps<{
+  saveOpen?: boolean;
+  importOpen?: boolean;
+  editing?: boolean;
+  pure?: boolean;
+}>();
 const editing = computed(() => !!props.editing);
+const pureMode = computed(() => !!props.pure);
 
 const game = useGameStore();
 const engine = useEngineStore();
@@ -30,6 +33,53 @@ const saveBtnRef = ref<HTMLButtonElement | null>(null);
 const importBtnRef = ref<HTMLButtonElement | null>(null);
 const compact = ref(false);
 let toolbarObserver: ResizeObserver | null = null;
+
+/** 首选变例：停下分析后仍用最后一批结果，面板与工具栏都不清零 */
+const engineLine = computed(() => engine.displayLines.find((l) => l.rank === 1) ?? null);
+
+/** 首选变例的分数：口径与引擎面板一致，统一换算成红方视角 */
+const engineScore = computed(() => {
+  const line = engineLine.value;
+  if (!line) return null;
+  const sign = engine.searchRedToMove ? 1 : -1;
+  if (line.scoreMate != null) {
+    const mate = line.scoreMate * sign;
+    return mate >= 0
+      ? { text: `红杀 ${mate} 步`, tone: "red" as const }
+      : { text: `黑杀 ${-mate} 步`, tone: "black" as const };
+  }
+  if (line.scoreCp != null) {
+    const cp = (line.scoreCp * sign) / 100;
+    if (cp > 0) return { text: `+${cp.toFixed(2)}`, tone: "red" as const };
+    if (cp < 0) return { text: cp.toFixed(2), tone: "black" as const };
+    return { text: "0.00", tone: "even" as const };
+  }
+  return { text: "—", tone: "even" as const };
+});
+
+/** 搜索深度 */
+const engineDepth = computed(() => {
+  const d = engineLine.value?.depth ?? null;
+  return d == null ? null : `深 ${d}`;
+});
+
+/** 首选变例的第一个着法（中文记谱，按行棋方着色） */
+const engineFirstMove = computed(() => {
+  const line = engineLine.value;
+  if (!line) return null;
+  // 引擎给的是中文记谱（黑方为全角数字），显示时统一转成汉字；没有时退回坐标着法
+  const source = (line.cn ? toChineseNumerals(line.cn) : line.pv.join("  ")).trim();
+  const first = source.split(/\s+/).filter(Boolean)[0];
+  if (!first) return null;
+  return { text: first, red: engine.searchRedToMove };
+});
+
+/** 悬浮提示：分数 · 深度 · 完整着法串 */
+const engineEchoTitle = computed(() => {
+  const line = engineLine.value;
+  const pv = line ? (line.cn ? toChineseNumerals(line.cn) : line.pv.join(" ")).trim() : "";
+  return [engineScore.value?.text, engineDepth.value, pv].filter(Boolean).join("  ");
+});
 
 function openSavePanel() {
   const rect = saveBtnRef.value?.getBoundingClientRect();
@@ -45,6 +95,12 @@ function openImportPanel() {
 function measureToolbar() {
   const el = toolbarRef.value;
   if (!el) return;
+  // 纯净模式的工具栏固定是「纯图标 + 靠右 + 窄条」，与剩余宽度无关，
+  // 不需要也不应该再按文字宽度去判定紧凑模式。
+  if (pureMode.value) {
+    compact.value = false;
+    return;
+  }
   el.classList.add("measuring");
   const style = getComputedStyle(el);
   const gap = Number.parseFloat(style.columnGap) || 0;
@@ -65,6 +121,9 @@ function scheduleMeasure() {
   requestAnimationFrame(measureToolbar);
 }
 
+// 进出纯净模式时布局整体变了（按钮尺寸、换行规则都不同）：重新判定一次紧凑模式
+watch(pureMode, scheduleMeasure);
+
 onMounted(() => {
   window.addEventListener("resize", scheduleMeasure);
   if (toolbarRef.value) {
@@ -77,26 +136,6 @@ onBeforeUnmount(() => {
   window.removeEventListener("resize", scheduleMeasure);
   toolbarObserver?.disconnect();
 });
-
-/** 连线模式：观战 / 走子，和左侧栏那颗按钮共用同一份状态 */
-const linkModeLabel = computed(() => (link.mode === "watch" ? "观战" : "走子"));
-
-function toggleLinkMode() {
-  link.setMode(link.mode === "watch" ? "auto" : "watch");
-}
-
-/** 打开源码仓库：桌面端走 Rust 的 open_external（默认浏览器），浏览器预览时直接开新页 */
-async function openGithub() {
-  try {
-    if (inTauri()) {
-      await invoke("open_external", { url: GITHUB_URL });
-    } else {
-      window.open(GITHUB_URL, "_blank", "noopener");
-    }
-  } catch {
-    /* 打不开浏览器不影响棋局 */
-  }
-}
 
 const canSave = computed(
   () => game.history.length > 0 && !manual.open && !manual.saving && !editing.value
@@ -177,8 +216,30 @@ function swapMove() {
   <div
     ref="toolbarRef"
     class="tool-buttons-container tool-buttons-container--labels"
-    :class="{ compact }"
+    :class="{ compact, pure: pureMode }"
   >
+    <!-- 纯净模式：左侧只显示引擎分数、深度和首选着法；停下分析后保留最后结果 -->
+    <span
+      v-if="pureMode && (engineScore || engineDepth || engineFirstMove)"
+      class="tool-engine-echo"
+      :title="engineEchoTitle || undefined"
+    >
+      <span
+        v-if="engineScore"
+        class="echo-score"
+        :class="engineScore.tone"
+      >{{ engineScore.text }}</span>
+      <span
+        v-if="engineDepth"
+        class="echo-depth"
+      >{{ engineDepth }}</span>
+      <span
+        v-if="engineFirstMove"
+        class="echo-move"
+        :class="{ red: engineFirstMove.red }"
+      >{{ engineFirstMove.text }}</span>
+    </span>
+
     <button
       class="tool-btn-outer"
       type="button"
@@ -351,39 +412,6 @@ function swapMove() {
       <span class="tool-btn-label">{{ editing ? "完成" : "编辑" }}</span>
     </button>
 
-    <span class="tool-btn-divider" aria-hidden="true">|</span>
-
-    <button
-      class="tool-btn-outer"
-      type="button"
-      :class="{ 'mode-auto': link.mode === 'auto' }"
-      :title="`连线模式：${link.mode === 'watch' ? '观战分析' : '自动走子'}（点击切换）`"
-      @click="toggleLinkMode"
-    >
-      <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-      </svg>
-      <span class="tool-btn-label">{{ linkModeLabel }}</span>
-    </button>
-
-    <button
-      class="tool-btn-outer tool-icon-btn"
-      type="button"
-      title="在 GitHub 上查看源码"
-      aria-label="GitHub"
-      @click="openGithub"
-    >
-      <svg
-        class="tool-btn-icon tool-btn-icon--brand"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <path
-          d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"
-        />
-      </svg>
-    </button>
   </div>
 </template>
 
@@ -460,16 +488,9 @@ function swapMove() {
 }
 
 /* 选中态：柔光渐变 + 内高光 + 底部指示线，按语义区分颜色 */
-.tool-btn-outer.active,
-.tool-btn-outer.mode-auto {
+.tool-btn-outer.active {
   --state-rgb: var(--state-blue-rgb);
   --state-fg: var(--state-blue-fg);
-}
-
-/* 连线「自动走子」用青色，和普通选中态区分 */
-.tool-btn-outer.mode-auto {
-  --state-rgb: var(--state-cyan-rgb);
-  --state-fg: var(--state-cyan-fg);
 }
 
 .tool-btn-outer.tool-btn-red.active {
@@ -477,8 +498,7 @@ function swapMove() {
   --state-fg: var(--state-red-fg);
 }
 
-.tool-btn-outer.active:not(:disabled),
-.tool-btn-outer.mode-auto:not(:disabled) {
+.tool-btn-outer.active:not(:disabled) {
   border-color: rgba(var(--state-rgb), 0.5);
   background: linear-gradient(
     180deg,
@@ -492,8 +512,7 @@ function swapMove() {
   color: var(--state-fg);
 }
 
-.tool-btn-outer.active:not(:disabled):hover,
-.tool-btn-outer.mode-auto:not(:disabled):hover {
+.tool-btn-outer.active:not(:disabled):hover {
   background: linear-gradient(
     180deg,
     rgba(var(--state-rgb), 0.3),
@@ -501,8 +520,7 @@ function swapMove() {
   );
 }
 
-.tool-btn-outer.active:not(:disabled)::after,
-.tool-btn-outer.mode-auto:not(:disabled)::after {
+.tool-btn-outer.active:not(:disabled)::after {
   content: "";
   position: absolute;
   bottom: 3px;
@@ -542,15 +560,6 @@ function swapMove() {
   width: 19px;
   height: 19px;
   stroke-width: 1.85;
-}
-
-/* 品牌图标（GitHub）：官方标志本身是实心轮廓，改成填充并略收尺寸，
-   避免实心块在 19px 的描边图标旁显得过重 */
-.tool-btn-icon--brand {
-  width: 16px;
-  height: 16px;
-  fill: currentColor;
-  stroke: none;
 }
 
 .tool-btn-label {
@@ -597,8 +606,7 @@ function swapMove() {
   color: var(--danger);
 }
 
-.tool-btn-outer.active:not(:disabled) .tool-btn-label,
-.tool-btn-outer.mode-auto:not(:disabled) .tool-btn-label {
+.tool-btn-outer.active:not(:disabled) .tool-btn-label {
   color: var(--state-fg);
 }
 
@@ -607,14 +615,6 @@ function swapMove() {
   display: inline-flex;
   flex: none;
   align-items: center;
-}
-
-/* 纯图标小按钮（主题 / 音效 / GitHub），避免占满一整格宽度 */
-.tool-icon-btn {
-  width: 27px;
-  min-width: 27px;
-  padding: 0;
-  gap: 0;
 }
 
 /* 宽度不足：只保留图标，仍用 title 显示名称 */
@@ -647,5 +647,127 @@ function swapMove() {
 
 .tool-buttons-container.measuring .tool-btn-divider {
   width: 12px !important;
+}
+
+/* —— 纯净模式 ——
+   工具栏不再停在窗口顶部，而是挪到棋盘下方的一条窄横条：
+   只留图标、整体靠右、尺寸比常规工具栏小一圈；
+   上边直接贴住棋盘，左边直接贴住左侧导航栏，中间不留任何空隙。 */
+.tool-buttons-container.pure {
+  /* .game-main 是纵向 flex：排到棋盘正文之后，就落在棋盘下边 */
+  order: 1;
+  /* 高度只由内容（28px 按钮 + 上下 2px 内边距）决定，不被上下挤压 */
+  flex: 0 0 auto;
+  min-height: 0;
+  /* 图标靠右对齐 */
+  justify-content: flex-end;
+  /* 左侧多了引擎输出，窄窗口下只压窄它，不让图标折到第二行 */
+  flex-wrap: nowrap;
+  column-gap: 2px;
+  row-gap: 2px;
+  padding: 2px 6px;
+  /* 上边接棋盘、左边接导航栏、右边和下边接窗口边缘：四角不再收圆 */
+  border-left: 0;
+  border-radius: 0;
+}
+
+/* 按钮 32px→28px、图标 17px→19px：图标更清楚，整条仍比常规工具栏（42px 起）矮一截 */
+.tool-buttons-container.pure .tool-btn-outer {
+  width: 30px;
+  min-width: 30px;
+  height: 28px;
+  padding: 0;
+  gap: 0;
+}
+
+/* 纯净模式只显示图标：文字与下拉箭头一律收起，说明靠 title 悬浮提示 */
+.tool-buttons-container.pure .tool-btn-label,
+.tool-buttons-container.pure .tool-btn-caret {
+  display: none;
+}
+
+.tool-buttons-container.pure .tool-btn-icon {
+  width: 19px;
+  height: 19px;
+}
+
+.tool-buttons-container.pure .tool-btn-icon--import {
+  width: 20px;
+  height: 20px;
+}
+
+/* 分隔符换成 1px 细线：图标行里「|」字符太抢眼，也占宽度 */
+.tool-buttons-container.pure .tool-btn-divider {
+  width: 1px;
+  min-width: 1px;
+  height: 16px;
+  font-size: 0;
+  color: transparent;
+  background: var(--divider);
+}
+
+/* 选中态底部那条指示线跟着按钮缩小 */
+.tool-buttons-container.pure .tool-btn-outer.active:not(:disabled)::after {
+  bottom: 2px;
+  width: 12px;
+  height: 1.5px;
+}
+
+.tool-buttons-container.pure .tool-engine-echo {
+  flex: 0 1 auto;
+  min-width: 0;
+  /* 最多占工具栏一半，超出部分省略 */
+  max-width: 50%;
+  /* 把右侧图标组继续顶到最右，本行贴住工具栏左缘 */
+  margin-right: auto;
+  padding-left: 2px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+/* 最前面的分数：红方占优用红、黑方占优用亮音、均势用灰，与引擎面板同色 */
+.tool-buttons-container.pure .echo-score {
+  margin-right: 9px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-buttons-container.pure .echo-score.red {
+  color: var(--side-red);
+}
+
+.tool-buttons-container.pure .echo-score.black {
+  color: var(--fg);
+}
+
+.tool-buttons-container.pure .echo-score.even {
+  color: var(--fg-dim);
+}
+
+/* 深度：比分数弱一档的辅助信息 */
+.tool-buttons-container.pure .echo-depth {
+  margin-right: 9px;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-buttons-container.pure .echo-move {
+  margin-right: 7px;
+  font-weight: 600;
+}
+
+.tool-buttons-container.pure .echo-move:last-child {
+  margin-right: 0;
+}
+
+/* 和引擎面板一致：红方走子用红方色，黑方保持中性灰 */
+.tool-buttons-container.pure .echo-move.red {
+  color: var(--side-red);
 }
 </style>

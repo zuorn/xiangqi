@@ -23,13 +23,18 @@ export { boardSkinById, BOARD_SKINS, DEFAULT_BOARD_SKIN_ID } from "./skins";
 
 export type Ctx = CanvasRenderingContext2D;
 
-/** 棋盘基准坐标（72px 一格），所有绘制都在这个坐标系里进行。 */
+/**
+ * 棋盘基准坐标（72px 一格），所有绘制都在这个坐标系里进行。
+ * PADDING 是格线到画布外沿的留白：棋子直径 0.89 格，会伸进留白 0.445 格，
+ * 所以这里留 40px（约 0.56 格），让棋子之外还剩一条约 8px 的净空，
+ * 线路编号就贴在这条净空里，既不压到棋子，也不会贴着最外圈的边框。
+ */
 export const BOARD = {
   PIECE: 72,
-  PADDING: 72 / 6,
-  POS: 72 / 6 + 36,
-  W: 2 * (72 / 6) + 72 * 9,
-  H: 2 * (72 / 6) + 72 * 10
+  PADDING: 12,
+  POS: 48,
+  W: 2 * 12 + 72 * 9,
+  H: 2 * 12 + 72 * 10
 } as const;
 
 const PIECE = BOARD.PIECE;
@@ -786,6 +791,7 @@ const CN_DIGITS = ["", "一", "二", "三", "四", "五", "六", "七", "八", "
  */
 function drawFileLabels(c: Ctx, color: string, alpha: number, flipped: boolean) {
   const size = PIECE * 0.36;
+  // 编号排在棋盘外圈留白里：上下各一排，居留白带的中间
   const topY = POS * 0.5;
   const bottomY = (H + POS + PIECE * 9) / 2;
   // 红方在下方时红排落脚边，翻转后换到上边

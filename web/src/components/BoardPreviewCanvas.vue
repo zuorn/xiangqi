@@ -28,6 +28,8 @@ const props = defineProps({
   fit: { type: String, default: "cover" },
   /** 自定义裁剪条带（按行号计）；默认取黑卒行—红兵行这一整段 */
   band: { type: Object as () => { top: number; bottom: number } | undefined, default: undefined },
+  /** 自定义横向裁剪范围（按列号计）；不传则保留整宽 */
+  bandX: { type: Object as () => { left: number; right: number } | undefined, default: undefined },
   /** 自定义演示棋子：[棋子字符, 列, 行]；默认使用内置排布 */
   previewPieces: {
     type: Array as () => Array<[string, number, number]>,
@@ -38,7 +40,11 @@ const props = defineProps({
   /** 河界文字；传空串不画（皮肤图的河界字是烘焙在图里的） */
   riverText: { type: String, default: "RCHESS" },
   /** 直角画布：整盘预览时去掉圆角，避免棋盘四角被切掉 */
-  square: { type: Boolean, default: false }
+  square: { type: Boolean, default: false },
+  /** 光晕深浅（0–100）；传入后按「左白右红」画两圈预览光晕 */
+  haloStrength: { type: Number, default: undefined },
+  /** 光晕粗细（0–100）；与深浅分开控制光带宽度 */
+  haloWidth: { type: Number, default: undefined }
 });
 
 const { PIECE, POS, W, H } = BOARD;
@@ -57,6 +63,16 @@ function cropBottom(): number {
 function cropH(): number {
   return cropBottom() - cropTop();
 }
+/** 当前横向裁剪窗口左右界（棋盘坐标 x）；不传取整宽。 */
+function cropLeft(): number {
+  return props.bandX ? POS + PIECE * props.bandX.left : 0;
+}
+function cropRight(): number {
+  return props.bandX ? POS + PIECE * props.bandX.right : W;
+}
+function cropW(): number {
+  return cropRight() - cropLeft();
+}
 
 const WORDS: Record<string, string> = {
   r: "車", n: "馬", b: "象", a: "士", k: "將", c: "炮", p: "卒",
@@ -68,6 +84,79 @@ const PREVIEW_PIECES: Array<[string, number, number]> = [
   ["p", 0, 3], ["p", 2, 3], ["p", 4, 3], ["p", 6, 3], ["n", 7, 3], ["p", 8, 3],
   ["P", 0, 6], ["C", 1, 6], ["P", 2, 6], ["P", 4, 6], ["P", 6, 6], ["P", 8, 6]
 ];
+
+/** 白光晕与红晕的配色（与主棋盘 ChessBoardCanvas 保持一致）。 */
+const HALO_WHITE = "255, 251, 240";
+const THREAT_RED_INNER = "214, 48, 38";
+const THREAT_RED_OUTER = "255, 122, 66";
+
+/** 0–100 → 0.35–1.35 系数，与主棋盘口径一致；粗细由 haloWidth 单独控制。 */
+function haloFactor(): number {
+  const v = Number(props.haloStrength);
+  const t = Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 64;
+  return 0.35 + 1.0 * (t / 100);
+}
+
+function haloWidthT(): number {
+  const v = Number(props.haloWidth);
+  return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 64;
+}
+
+function haloInner(): number {
+  return 0.34 - 0.08 * (haloWidthT() / 100);
+}
+
+function haloOuter(): number {
+  return 0.54 + 0.12 * (haloWidthT() / 100);
+}
+
+/** 在指定棋子外沿画一圈贴身柔光（左白 / 右红两种配色）。 */
+function drawPreviewHalo(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  kind: "white" | "red"
+) {
+  const k = haloFactor();
+  // 与主棋盘一致的左上重心偏移与光带范围。
+  const hx = x - PIECE * 0.028;
+  const hy = y - PIECE * 0.028;
+  const inner = PIECE * haloInner();
+  const outer = PIECE * haloOuter();
+  const g = c.createRadialGradient(hx, hy, inner, hx, hy, outer);
+  if (kind === "white") {
+    g.addColorStop(0, `rgba(${HALO_WHITE}, 0)`);
+    g.addColorStop(0.22, `rgba(${HALO_WHITE}, ${0.66 * k})`);
+    g.addColorStop(0.45, `rgba(${HALO_WHITE}, ${0.85 * k})`);
+    g.addColorStop(0.75, `rgba(${HALO_WHITE}, ${0.36 * k})`);
+    g.addColorStop(1, `rgba(${HALO_WHITE}, 0)`);
+  } else {
+    g.addColorStop(0, `rgba(${THREAT_RED_INNER}, 0)`);
+    g.addColorStop(0.2, `rgba(${THREAT_RED_INNER}, ${0.66 * k})`);
+    g.addColorStop(0.55, `rgba(${THREAT_RED_OUTER}, ${0.42 * k})`);
+    g.addColorStop(1, `rgba(${THREAT_RED_OUTER}, 0)`);
+  }
+  c.fillStyle = g;
+  c.beginPath();
+  c.arc(hx, hy, outer, 0, Math.PI * 2);
+  c.fill();
+
+  // 透亮高光内环：贴近棋子边缘一道细亮边，与主棋盘一致。
+  const ringR = PIECE * (haloInner() + 0.05);
+  const rg = c.createRadialGradient(hx, hy, ringR - PIECE * 0.03, hx, hy, ringR + PIECE * 0.03);
+  if (kind === "white") {
+    rg.addColorStop(0, `rgba(255, 255, 255, ${0.55 * k})`);
+    rg.addColorStop(0.5, `rgba(${HALO_WHITE}, ${0.3 * k})`);
+  } else {
+    rg.addColorStop(0, `rgba(255, 196, 150, ${0.5 * k})`);
+    rg.addColorStop(0.5, `rgba(${THREAT_RED_OUTER}, ${0.28 * k})`);
+  }
+  rg.addColorStop(1, `rgba(255, 255, 255, 0)`);
+  c.fillStyle = rg;
+  c.beginPath();
+  c.arc(hx, hy, ringR + PIECE * 0.03, 0, Math.PI * 2);
+  c.fill();
+}
 
 function previewList(): Array<[string, number, number]> {
   return props.previewPieces ?? PREVIEW_PIECES;
@@ -93,12 +182,11 @@ function easeInOutCubic(k: number): number {
 let rafId = 0;
 let cycleStart = 0;
 
-/** 计算演示棋子当前位置（棋盘逻辑坐标，已减去条带上界）；无演示模式返回 null。 */
+/** 计算演示棋子当前位置（棋盘整盘坐标）；无演示模式返回 null。 */
 function demoPiece(): { ch: string; x: number; y: number } | null {
   if (!props.animateSpeed) return null;
   const [ch, , row] = previewList()[0] ?? ["C", DEMO_ROUTE.fromCol, DEMO_ROUTE.row];
-  const top = cropTop();
-  const y = POS + PIECE * row - top;
+  const y = POS + PIECE * row;
   const dur = demoDuration();
   const { fromCol, toCol } = DEMO_ROUTE;
 
@@ -223,6 +311,7 @@ let ro: ResizeObserver | null = null;
 
 function draw() {
   if (!ctx) return;
+  const c = ctx;
   const dpr = window.devicePixelRatio || 1;
   // 容器 CSS 尺寸；画布按 cover 等比放大并居中，超出部分裁掉。
   const cw = canvas.value!.clientWidth;
@@ -232,14 +321,16 @@ function draw() {
 
   const top = cropTop();
   const h = cropH();
+  const left = cropLeft();
+  const w = cropW();
   const contain = props.fit === "contain";
   const scale = contain
-    ? Math.min(cw / W, chh / h)
-    : Math.max(cw / W, chh / h);
-  const offX = (cw - W * scale) / 2;
+    ? Math.min(cw / w, chh / h)
+    : Math.max(cw / w, chh / h);
+  const offX = (cw - w * scale) / 2;
   const offY = (chh - h * scale) / 2;
   ctx.save();
-  ctx.translate(offX, offY);
+  ctx.translate(offX - left * scale, offY - top * scale);
   ctx.scale(scale, scale);
 
   // 先在完整坐标系里铺底，再裁出中部条带。
@@ -249,10 +340,10 @@ function draw() {
     ctx.imageSmoothingQuality = "high";
     // 离屏画布按 dpr 放大，源裁剪矩形需同步乘 dpr，避免背景与棋子错位。
     // 整盘预览时条带即整块画布，直接整张铺上，避免源矩形越界被截断。
-    if (top <= 0.5 && h >= H - 0.5) {
+    if (top <= 0.5 && left <= 0.5 && h >= H - 0.5 && w >= W - 0.5) {
       ctx.drawImage(bg, 0, 0, W * dpr, H * dpr, 0, 0, W, H);
     } else {
-      ctx.drawImage(bg, 0, top * dpr, W * dpr, h * dpr, 0, 0, W, h);
+      ctx.drawImage(bg, left * dpr, top * dpr, w * dpr, h * dpr, left, top, w, h);
     }
   } else {
     paintBoard(ctx, {
@@ -265,13 +356,18 @@ function draw() {
 
   const demo = demoPiece();
   if (demo) {
-    drawPiece(ctx, demo.x, demo.y, demo.ch);
+    drawPiece(c, demo.x, demo.y, demo.ch);
   } else if (props.showPieces) {
-    for (const [ch, col, row] of previewList()) {
+    const list = previewList();
+    const haloPreview = props.haloStrength !== undefined;
+    list.forEach(([ch, col, row], i) => {
       const x = POS + PIECE * col;
-      const y = POS + PIECE * row - top;
-      drawPiece(ctx, x, y, ch);
-    }
+      const y = POS + PIECE * row;
+      // 光晕预览：左起第一枚配白光晕、第二枚配红晕。
+      if (haloPreview && i === 0) drawPreviewHalo(c, x, y, "white");
+      if (haloPreview && i === 1) drawPreviewHalo(c, x, y, "red");
+      drawPiece(c, x, y, ch);
+    });
   }
   ctx.restore();
 }
@@ -312,7 +408,7 @@ onBeforeUnmount(() => {
 });
 
 watch(
-  () => [props.band, props.previewPieces],
+  () => [props.band, props.bandX, props.previewPieces, props.haloStrength, props.haloWidth],
   () => draw(),
   { deep: true }
 );
