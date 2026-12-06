@@ -5,6 +5,7 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::OnceLock;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,90 @@ use crate::protocol::{parse_option, EngineOption, Protocol};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// 引擎通信日志是否开启：`npm run tauri dev` / debug 构建默认打到终端，
+/// release 默认静默；环境变量 `RCHESS_ENGINE_LOG=1`（或 `0`）可强制开关。
+fn engine_log() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| match std::env::var("RCHESS_ENGINE_LOG") {
+        Ok(v) => {
+            let v = v.trim();
+            !(v == "0" || v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("false"))
+        }
+        Err(_) => cfg!(debug_assertions),
+    })
+}
+
+// 终端高亮的 ANSI 片段：改颜色只动这里。
+const RESET: &str = "\x1b[0m";
+const COL_CMD: &str = "\x1b[36m"; // 发给引擎的命令：青
+const COL_INFO: &str = "\x1b[2m"; // 刷屏的 info：压暗
+const COL_MOVE: &str = "\x1b[1;32m"; // bestmove：亮绿加粗
+const COL_READY: &str = "\x1b[32m"; // uciok / readyok：绿
+const COL_HANDSHAKE: &str = "\x1b[34m"; // id / option：蓝
+const COL_OTHER: &str = "\x1b[37m"; // 其余：浅灰
+const COL_NOTE: &str = "\x1b[33m"; // spawn / 关闭等提示：黄
+
+/// 是否上色：dev（debug）默认开；`RCHESS_ENGINE_LOG_COLOR=0` 或标准 `NO_COLOR` 关掉，
+/// `=1` 强制开（release 里重定向到文件也能保留颜色）。
+/// 之所以不靠「stderr 是不是 TTY」判断：tauri dev 会把 app 输出接管转发一层，
+/// 终端明明支持颜色，进程侧却可能探测不到 TTY。
+fn engine_color() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        if std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()) {
+            return false;
+        }
+        match std::env::var("RCHESS_ENGINE_LOG_COLOR") {
+            Ok(v) => {
+                let v = v.trim();
+                !(v == "0" || v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("false"))
+            }
+            Err(_) => cfg!(debug_assertions),
+        }
+    })
+}
+
+fn paint(color: &str, text: std::fmt::Arguments<'_>) {
+    if engine_color() {
+        eprintln!("{color}[engine] {text}{RESET}");
+    } else {
+        eprintln!("[engine] {text}");
+    }
+}
+
+/// 按行内容挑颜色：命令与引擎回包分色，重点行（bestmove / 握手完成）提亮。
+fn engine_log_line(dir: char, line: &str) {
+    if !engine_log() {
+        return;
+    }
+    let color = if dir == '>' {
+        COL_CMD
+    } else if line.starts_with("info ") {
+        COL_INFO
+    } else if line.starts_with("bestmove") {
+        COL_MOVE
+    } else if line.starts_with("uciok") || line.starts_with("ucciok") || line.starts_with("readyok") {
+        COL_READY
+    } else if line.starts_with("id ") || line.starts_with("option ") {
+        COL_HANDSHAKE
+    } else {
+        COL_OTHER
+    };
+    paint(color, format_args!("{dir} {line}"));
+}
+
+/// spawn / 退出这类旁注，统一用提示色。
+fn engine_note(text: &str) {
+    if engine_log() {
+        paint(COL_NOTE, format_args!("{text}"));
+    }
+}
+
+/// 给上层（tauri dev 启动时）用来提示「引擎日志已开」，避免怀疑日志没生效。
+pub fn engine_log_enabled() -> bool {
+    engine_log()
+}
 
 pub struct EngineSession {
     child: Child,
@@ -28,6 +113,18 @@ impl EngineSession {
             if !dir.as_os_str().is_empty() {
                 command.current_dir(dir);
             }
+        }
+        if engine_log() {
+            let cwd = Path::new(program)
+                .parent()
+                .map(|d| d.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let cwd = if cwd.is_empty() { "." } else { cwd.as_str() };
+            engine_note(&format!(
+                "+ spawn {} (cwd {})",
+                Path::new(program).display(),
+                cwd
+            ));
         }
         command
             .stdin(Stdio::piped())
@@ -57,12 +154,16 @@ impl EngineSession {
                 for line in BufReader::new(stdout).lines() {
                     match line {
                         Ok(l) => {
+                            engine_log_line('<', &l);
                             if tx.send(l).is_err() {
                                 break;
                             }
                         }
                         Err(_) => break,
                     }
+                }
+                if engine_log() {
+                    engine_note("- stdout closed");
                 }
             })?;
 
@@ -77,6 +178,7 @@ impl EngineSession {
     }
 
     pub fn send(&mut self, cmd: &str) -> io::Result<()> {
+        engine_log_line('>', cmd);
         writeln!(self.stdin, "{cmd}")?;
         self.stdin.flush()
     }

@@ -6,4 +6,4 @@ pub mod session;
 pub use protocol::{
     parse_bestmove, parse_info, parse_option, valid_move, BestMove, EngineOption, Info, Protocol,
 };
-pub use session::{probe, EngineSession, Probe};
+pub use session::{engine_log_enabled, probe, EngineSession, Probe};

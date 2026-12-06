@@ -33,6 +33,10 @@ pub fn run() {
         .manage(link::LinkManager::new())
         .setup(|app| {
             use tauri::Manager;
+            if xq_engine::engine_log_enabled() {
+                // dev 下把引擎收发日志打到终端：> 是发给引擎的命令，< 是引擎返回的行
+                eprintln!("[engine] 引擎日志已开启（RCHESS_ENGINE_LOG=0 可关闭）");
+            }
             books::init(app.handle());
             app.manage(recognition::RecognitionManager::new(app.handle()));
             Ok(())
