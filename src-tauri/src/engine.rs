@@ -9,9 +9,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use xq_core::{
-    fen_to_board, step_for_board, step_for_engine, tactic_list, translate_pv, try_move, Grid,
+    fen_to_board, is_red, step_for_board, step_for_engine, tactic_list, translate_pv, try_move,
+    Grid,
 };
-use xq_engine::{parse_bestmove, parse_info, probe, EngineSession};
+use xq_engine::{engine_log_enabled, parse_bestmove, parse_info, probe, EngineSession};
 
 use crate::books::{load_settings as load_book_settings, rule_of as book_rule_of, BookManager};
 
@@ -161,24 +162,22 @@ fn go_command(model: Option<&str>, value: Option<u64>, max_depth: Option<u32>) -
     }
 }
 
-/// 依次执行 `moves`，返回走完这些着法后的棋盘与行棋方；用于「换着」时枚举根节点着法。
+/// FEN 里的行棋方：`b` 为黑走，其余（含缺省）按红走处理。
+fn red_to_move(fen: &str) -> bool {
+    !matches!(fen.split_whitespace().nth(1), Some("b"))
+}
+
+/// 某个历史着法在当前局面里是否「仍然可走」（起点棋子属于行棋方且不送将）。
 ///
-/// 与引擎解析 `position fen … moves …` 的口径保持一致：走不动（非法）的着法直接跳过，
-/// 引擎侧同样会忽略它。前端传的是「当前局面 + 历史着法」，历史着法大多已不合法，
-/// 跳过之后正好落在当前局面上。
-fn position_after(fen: &str, moves: &[String]) -> Option<(Grid, bool)> {
-    let mut grid = fen_to_board(fen)?;
-    let mut red_go = !matches!(fen.split_whitespace().nth(1), Some("b"));
-    for mv in moves {
-        let Some(step) = step_for_board(mv) else {
-            continue;
-        };
-        if let Ok((next, _)) = try_move(&grid, step.start, step.end) {
-            grid = next;
-            red_go = !red_go;
-        }
-    }
-    Some((grid, red_go))
+/// 前端传的是「走完之后的局面 + 全部历史」，历史只在全部失效时才和当前局面自洽。
+/// 棋子绕回原位（车退到 c3、炮回 b2…）会让旧着法重新变得可走，引擎会真的执行它，
+/// 根局面与行棋方一起错位。这个函数只用于诊断日志，不会把这些着法转发给引擎。
+fn history_move_plays(grid: &Grid, red_go: bool, mv: &str) -> bool {
+    let Some(step) = step_for_board(mv) else {
+        return false;
+    };
+    let piece = grid[step.start.y as usize][step.start.x as usize];
+    is_red(piece) == red_go && try_move(grid, step.start, step.end).is_ok()
 }
 
 /// 换着：枚举当前局面里除被排除着法外的全部合法着法，交给 `go searchmoves` 限定根节点，
@@ -437,16 +436,24 @@ pub fn engine_analyze(
     exclude: Option<Vec<String>>,
 ) -> Result<(), String> {
     let grid = fen_to_board(&fen).ok_or_else(|| "bad_fen".to_string())?;
+    let red_go = red_to_move(&fen);
     *manager.grid.lock().unwrap() = Some(grid);
     let generation = manager.search_gen.fetch_add(1, Ordering::SeqCst) + 1;
 
+    // 历史着法只做诊断，不再转发给引擎（原因见下方拼 position 的注释）。
+    if engine_log_enabled() {
+        if let Some(ghost) = moves.iter().find(|m| history_move_plays(&grid, red_go, m)) {
+            eprintln!("[engine] ! 历史着法 {ghost} 在当前局面仍可走，已忽略整段历史");
+        }
+    }
+
     // 「换着」要排除的着法：空列表表示普通分析/出着，不受开局库限制。
+    // 枚举根节点只用当前局面：若沿用历史重放出来的局面，和引擎真正搜索的根节点就不一致了。
     let exclude = exclude.unwrap_or_default();
     let search_moves = if exclude.is_empty() {
         None
     } else {
-        let (pos, red_go) = position_after(&fen, &moves).ok_or_else(|| "bad_fen".to_string())?;
-        let list = search_moves_except(&pos, red_go, &exclude);
+        let list = search_moves_except(&grid, red_go, &exclude);
         if list.is_empty() {
             // 除了被排掉的着法已经没有别的选择：顺手收掉在跑的分析，
             // 交给前端提示，不再空跑一次搜索。
@@ -465,7 +472,6 @@ pub fn engine_analyze(
     if exclude.is_empty() && matches!(model.as_deref(), Some(m) if m != "infinite") {
         let bsettings = load_book_settings(&app);
         if bsettings.enabled {
-            let red_go = !matches!(fen.split_whitespace().nth(1), Some("b"));
             let off_manual = moves.len() / 2 >= bsettings.off_manual_steps as usize;
             let hit = book_manager
                 .query(&grid, red_go, off_manual, book_rule_of(&bsettings))
@@ -550,14 +556,13 @@ pub fn engine_analyze(
         // 没有在跑的搜索，就没有残留 info 需要丢弃（防止上一次收尾没清干净）
         manager.draining.store(false, Ordering::SeqCst);
     }
-    let mut pos = format!("position fen {fen}");
-    if !moves.is_empty() {
-        pos.push_str(" moves");
-        for m in &moves {
-            pos.push(' ');
-            pos.push_str(m);
-        }
-    }
+    // 只发当前局面，绝不把 `moves` 拼进去。
+    // history 记录的是「当前局面之前」的着法，和这个 FEN 只在历史全部失效时才自洽；
+    // 一旦某步历史在当前局面仍合法（车马炮绕回原位，例如局面 .../P1r1P3P/... 里
+    // 历史第一步 c3c4 恰好是 c3 黑车的可走着法），引擎就会执行它：
+    // 根局面被改成「黑车已走到 c4」且行棋方翻转成红，返回的着法在前端属于对方棋子，
+    // 被「着法归属预检」判为错位 → selfHeal 重发同一局面 → 日志刷屏而棋盘不动。
+    let pos = format!("position fen {fen}");
     if let Err(_e) = running.session.send(&pos) {
         return Err("engine_dead".to_string());
     }
@@ -598,7 +603,7 @@ pub fn engine_shutdown(manager: State<EngineManager>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{book_delay, go_command, position_after, search_moves_except};
+    use super::{book_delay, go_command, history_move_plays, red_to_move, search_moves_except};
     use xq_core::{fen_to_board, INIT_FEN};
 
     #[test]
@@ -674,23 +679,43 @@ mod tests {
     }
 
     #[test]
-    fn position_after_replays_moves() {
-        let (grid, red_go) = position_after(INIT_FEN, &["h2e2".to_string()]).unwrap();
-        assert!(!red_go);
-        assert_eq!(grid[7][7], ' ');
-        assert_eq!(grid[7][4], 'C');
-        // 解析不了 / 不合法的着法照引擎的做法跳过，不影响后续
-        let (grid2, _) = position_after(INIT_FEN, &["h2e2".into(), "z9z8".into()]).unwrap();
-        assert_eq!(grid2, grid);
+    fn red_to_move_reads_fen_side() {
+        assert!(red_to_move(INIT_FEN));
+        // 实测出问题的那局：轮黑，且 c3 站着一只黑车
+        let ghost = "3akab2/3n1r3/1c2b2C1/p3p3p/7n1/3N2R2/P1r1P3P/3CB4/1R3N3/2BAKA3 b - - 0 1";
+        assert!(!red_to_move(ghost));
+        // 没有行棋方字段时按红走处理
+        assert!(red_to_move("rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR"));
     }
 
     #[test]
-    fn position_after_matches_engine_on_current_fen_with_history() {
-        // 前端传的是「当前局面 + 全部历史着法」：历史着法从当前局面已经走不动，
-        // 跳过之后必须仍然是当前局面，才能和引擎算的是同一个根节点。
-        let after = "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C4/9/RNBAKABNR b - - 0 1";
-        let (grid, red_go) = position_after(after, &["h2e2".to_string()]).unwrap();
+    fn history_move_plays_detects_the_ghost_move() {
+        // 前端传的是「当前局面 + 全部历史」。这局里历史第一步 c3c4 在当前局面仍然合法：
+        // c3 是黑车、c4 是空点、轮黑走。引擎会真的执行它，行棋方翻转成红，
+        // 于是返回 h7b7 这类红方着法，前端按「轮黑」判定错位后无限重发。
+        let ghost = "3akab2/3n1r3/1c2b2C1/p3p3p/7n1/3N2R2/P1r1P3P/3CB4/1R3N3/2BAKA3 b - - 0 1";
+        let grid = fen_to_board(ghost).unwrap();
+        let red_go = red_to_move(ghost);
         assert!(!red_go);
-        assert_eq!(grid, fen_to_board(after).unwrap());
+        assert!(history_move_plays(&grid, red_go, "c3c4"));
+        // 起点已经没有棋子的旧着法不会被引擎执行
+        assert!(!history_move_plays(&grid, red_go, "b0c2"));
+        // 起点是红子但轮黑走：引擎同样跳过（它认为棋子归属不对）
+        assert!(!history_move_plays(&grid, red_go, "h7b7"));
+        // 同一着法换到红方回合才算可走
+        let mut flipped = grid;
+        assert!(history_move_plays(&flipped, true, "h7b7"));
+        flipped[2][7] = ' ';
+        assert!(!history_move_plays(&flipped, true, "h7b7"));
+    }
+
+    #[test]
+    fn search_moves_except_on_ghost_position_uses_black_moves_only() {
+        // 换着枚举也必须以当前局面为根：这里是黑方回合，候选里不该出现红方起点着法
+        let ghost = "3akab2/3n1r3/1c2b2C1/p3p3p/7n1/3N2R2/P1r1P3P/3CB4/1R3N3/2BAKA3 b - - 0 1";
+        let grid = fen_to_board(ghost).unwrap();
+        let list = search_moves_except(&grid, false, &[]);
+        assert!(!list.is_empty());
+        assert!(!list.iter().any(|m| m == "h7b7"));
     }
 }

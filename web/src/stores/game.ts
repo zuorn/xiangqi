@@ -574,8 +574,15 @@ export const useGameStore = defineStore("game", {
       if (!this.ready || this.gameOver || !this.autoPlaying) return;
       if (!this.enginePlays(this.turn)) return;
       const engine = useEngineStore();
-      // 已经在思考或等待着法，不重复下发搜索。
-      if (engine.awaitingMove || engine.analyzing) return;
+      // 已经在为「要走的这一步」等待着法，不重复下发搜索。
+      // 这里只挡「当前局面」的 pending 搜索：
+      // 1) 轮到出着时引擎可能正跑着后台分析（backgroundThink 开的是无限搜索，
+      //    永远不会回 bestmove），连 analyzing 一起挡的话，连线自动走子会在
+      //    引擎走完第一步后卡死；
+      // 2) 手上那条 awaitingMove 若属于更早的局面（着法被 suppress 或超时丢掉后
+      //    状态残留），也不该继续挡着。
+      // 这两种情况都直接下发 move()，由后端顶掉旧搜索并 suppress 它的 bestmove。
+      if (engine.awaitingMove && engine.searchFen === this.fen) return;
       this.message = "引擎思考中…";
       void engine.move(this.fen, this.history, {
         ply: this.history.length,
