@@ -1,0 +1,16 @@
+[package]
+name = "xq-puzzles"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "题库数据生成与校验：从随机对局中搜索“唯一解”的连将杀局，输出前端使用的 JSON"
+publish = false
+
+[dependencies]
+xq-core = { path = "../xq-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[[bin]]
+name = "gen-puzzles"
+path = "src/main.rs"

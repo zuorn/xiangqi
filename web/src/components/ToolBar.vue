@@ -14,10 +14,12 @@ const emit = defineEmits<{
   (e: "open-settings"): void;
   (e: "open-save", anchor?: DOMRect): void;
   (e: "open-import", anchor?: DOMRect): void;
+  (e: "toggle-edit"): void;
 }>();
 
-/** 保存 / 导入弹窗是否打开：按钮右侧的小箭头跟着展开、收起 */
-defineProps<{ saveOpen?: boolean; importOpen?: boolean }>();
+/** 保存 / 导入弹窗是否打开：按钮右侧的小箭头跟着展开、收起；editing 表示正在摆棋 */
+const props = defineProps<{ saveOpen?: boolean; importOpen?: boolean; editing?: boolean }>();
+const editing = computed(() => !!props.editing);
 
 const game = useGameStore();
 const engine = useEngineStore();
@@ -97,10 +99,12 @@ async function openGithub() {
 }
 
 const canSave = computed(
-  () => game.history.length > 0 && !manual.open && !manual.saving
+  () => game.history.length > 0 && !manual.open && !manual.saving && !editing.value
 );
+// 摆棋时棋局本身被冻结：执红/执黑、分析、出着、换着、新局一律不可用，
+// 避免摆到一半被引擎或新局覆盖。
 const sideDisabled = computed(
-  () => !game.ready || !engine.selected || manual.open || link.running
+  () => !game.ready || !engine.selected || manual.open || link.running || editing.value
 );
 const canPlayNow = computed(
   () =>
@@ -108,7 +112,8 @@ const canPlayNow = computed(
     !game.gameOver &&
     !game.replayMode &&
     !manual.open &&
-    !link.running
+    !link.running &&
+    !editing.value
 );
 
 async function stopLink() {
@@ -148,6 +153,7 @@ const canSwap = computed(() => {
     game.replayMode ||
     manual.open ||
     link.running ||
+    editing.value ||
     !engine.selected
   ) {
     return false;
@@ -177,6 +183,7 @@ function swapMove() {
       class="tool-btn-outer"
       type="button"
       title="新建棋谱"
+      :disabled="editing"
       @click="restart"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -226,7 +233,7 @@ function swapMove() {
       type="button"
       title="局面分析"
       :class="{ active: engine.analyzing }"
-      :disabled="!game.ready || game.autoPlaying || link.running"
+      :disabled="!game.ready || game.autoPlaying || link.running || editing"
       @click="toggleAnalyze"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -329,13 +336,19 @@ function swapMove() {
       </button>
     </div>
 
-    <button class="tool-btn-outer" type="button" title="编辑棋谱（功能开发中）">
+    <button
+      class="tool-btn-outer"
+      type="button"
+      :class="{ active: editing }"
+      :title="editing ? '退出摆棋，把摆好的局面载入棋局' : '编辑局面（摆棋后载入棋局）'"
+      @click="emit('toggle-edit')"
+    >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M5.5 14 15 4.5l3 3L8.5 17.5l-3.8.8.8-3.8z" />
         <path d="M13 5.5 16 8.5" />
         <path d="M4 20h16" />
       </svg>
-      <span class="tool-btn-label">编辑</span>
+      <span class="tool-btn-label">{{ editing ? "完成" : "编辑" }}</span>
     </button>
 
     <span class="tool-btn-divider" aria-hidden="true">|</span>

@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "tauri": "pwsh -NoProfile -File scripts/tauri.ps1",
     "version:sync": "pwsh -NoProfile -File scripts/sync-version.ps1",
-    "ort": "bash tools/fetch-ort.sh",
+    "ort": "node scripts/ensure-ort.mjs",
     "pack:installer": "pwsh -NoProfile -File scripts/pack.ps1 installer",
     "pack:portable": "pwsh -NoProfile -File scripts/pack.ps1 portable",
     "pack": "pwsh -NoProfile -File scripts/pack.ps1 all"

@@ -27,8 +27,6 @@ export const RING_PERIOD: Record<RingSpeed, number> = {
 };
 
 export interface BoardPrefs {
-  /** 走子动画（抬子—移动—落子），关闭后棋子直接跳到目标格 */
-  animate: boolean;
   /** 引擎提示箭头（最佳着法与其它着法） */
   tips: boolean;
   /** 走子动画速度；"off" 时棋子直接跳到目标格 */
@@ -39,17 +37,19 @@ export interface BoardPrefs {
   selectionStyle: SelectionStyle;
   /** 受威胁且无保护的己方棋子标红晕 */
   showThreat: boolean;
+  /** 棋盘上下两侧标出九条纵线的线路编号（红/黑各按自己的从右到左一~九） */
+  coords: boolean;
   /** 光圈（选中光晕 / 落子流光）旋转速度 */
   ringSpeed: RingSpeed;
 }
 
 export const DEFAULT_BOARD_PREFS: BoardPrefs = {
-  animate: true,
   tips: true,
   animateSpeed: "normal",
   lastMoveMark: "ring",
   selectionStyle: "lift",
   showThreat: true,
+  coords: true,
   ringSpeed: "normal"
 };
 
@@ -80,17 +80,19 @@ function loadBoard(): BoardPrefs {
   try {
     const raw = localStorage.getItem(BOARD_KEY);
     if (!raw) return { ...DEFAULT_BOARD_PREFS };
-    const saved = JSON.parse(raw) as Partial<BoardPrefs>;
+    // 旧存档里还有单独的 animate 开关：读进来只用于迁移到 animateSpeed。
+    const saved = JSON.parse(raw) as Partial<BoardPrefs> & { animate?: boolean };
     const speeds: AnimateSpeed[] = ["off", "fast", "normal", "slow"];
     const marks: LastMoveMark[] = ["ring", "box"];
     const styles: SelectionStyle[] = ["lift", "box"];
     const rings: RingSpeed[] = ["slow", "normal", "fast"];
     return {
-      animate: saved.animate !== false,
       tips: saved.tips !== false,
       animateSpeed: speeds.includes(saved.animateSpeed as AnimateSpeed)
         ? (saved.animateSpeed as AnimateSpeed)
-        : "normal",
+        : saved.animate === false
+          ? "off"
+          : "normal",
       lastMoveMark: marks.includes(saved.lastMoveMark as LastMoveMark)
         ? (saved.lastMoveMark as LastMoveMark)
         : "ring",
@@ -98,6 +100,7 @@ function loadBoard(): BoardPrefs {
         ? (saved.selectionStyle as SelectionStyle)
         : "lift",
       showThreat: saved.showThreat !== false,
+      coords: saved.coords !== false,
       ringSpeed: rings.includes(saved.ringSpeed as RingSpeed)
         ? (saved.ringSpeed as RingSpeed)
         : "normal"

@@ -6,7 +6,8 @@
 let busyUntil = 0;
 
 // 异常情况下等待的上限，避免阻塞过久。
-const WAIT_CAP_MS = 450;
+// 需大于「慢」档的走子时长（500ms），否则慢速动画会被下一着截断。
+const WAIT_CAP_MS = 600;
 
 export function noteBoardBusy(durationMs: number): void {
   if (typeof performance === "undefined") return;

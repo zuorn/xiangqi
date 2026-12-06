@@ -75,9 +75,6 @@ export interface SwapSnapshot {
   lastEngineMove: string | null;
 }
 
-/** 三次重复自动换着时，同一局面最多连续排掉的着法数；排到上限仍重复就照常走 */
-const REPEAT_SWAP_LIMIT = 6;
-
 export const useGameStore = defineStore("game", {
   state: () => ({
     fen: "",
@@ -624,15 +621,6 @@ export const useGameStore = defineStore("game", {
       if (!parsed) return false;
       return await this.play(parsed.from, parsed.to);
     },
-    /** 走完 mv 后，同一局面（棋盘 + 行棋方）在这一局里出现过几次；失败按 0 处理。 */
-    async countRepetition(mv: string): Promise<number> {
-      if (!inTauri() || !this.startFen) return 0;
-      try {
-        return await manualIpc.repetition(this.startFen, [...this.history, mv]);
-      } catch {
-        return 0;
-      }
-    },
     async onEngineBestMove(mv: string | null) {
       const engine = useEngineStore();
       const wasOneShot = this.oneShotSide === this.turn;
@@ -709,42 +697,6 @@ export const useGameStore = defineStore("game", {
       if (origin === " " || isRedChar(origin) !== this.redGo) {
         releaseOneShot();
         selfHeal();
-        return;
-      }
-
-      // 三次重复自动换着：这一步落地会让同一局面第三次出现时，不落子，
-      // 直接把这一步排掉重算（连续排到上限仍重复才照常走，避免卡死）。
-      const fenBefore = this.fen;
-      const repeats =
-        banned.length < REPEAT_SWAP_LIMIT
-          ? await this.countRepetition(chosen)
-          : 0;
-      if (this.gameOver || !this.ready || this.fen !== fenBefore || engine.awaitingMove) {
-        releaseOneShot();
-        return;
-      }
-      if (repeats >= 3) {
-        engine.addBan(fenBefore, chosen);
-        this.oneShotSide = oneShot ? this.turn : null;
-        this.message = "换着：避开三次重复…";
-        const started = await engine.move(
-          fenBefore,
-          this.history,
-          { ply: this.history.length, redToMove: this.redGo },
-          engine.bansFor(fenBefore)
-        );
-        if (!started) {
-          // 没有别的着法可换（或引擎不可用）：退回原来这一步，别把对局卡住
-          engine.clearBans();
-          this.oneShotSide = oneShot ? this.turn : null;
-          const ok = await this.play(parsed.from, parsed.to);
-          if (ok) {
-            this.lastEngineMove = chosen;
-          } else {
-            selfHeal();
-          }
-          this.oneShotSide = null;
-        }
         return;
       }
 

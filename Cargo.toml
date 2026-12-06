@@ -1,6 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["crates/xq-core", "crates/xq-engine", "crates/xq-formats", "crates/xq-recognition", "src-tauri"]
+members = [
+    "crates/xq-core",
+    "crates/xq-engine",
+    "crates/xq-formats",
+    "crates/xq-puzzles",
+    "crates/xq-recognition",
+    "src-tauri",
+]
 
 [workspace.package]
 version = "0.0.3"

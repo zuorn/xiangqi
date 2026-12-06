@@ -1,0 +1,1109 @@
+{
+  "note": "由 xq-core 穷举校验生成的杀法题库：首着唯一、每位防守方应着唯一、末着为绝杀。",
+  "generated": "2026-12-05",
+  "seed": 11,
+  "games": 6000,
+  "puzzles": [
+    {
+      "id": "p001",
+      "fen": "9/9/5k2b/4P4/9/9/5C3/9/9/4K2n1 w - - 0 1",
+      "side": "red",
+      "mate": 1,
+      "moves": [
+        "e6f6"
+      ],
+      "tags": [
+        "双将",
+        "兵杀"
+      ],
+      "pieces": 6
+    },
+    {
+      "id": "p002",
+      "fen": "5k3/9/5P3/9/2c5C/9/9/1p7/4K4/9 w - - 0 1",
+      "side": "red",
+      "mate": 1,
+      "moves": [
+        "i5f5"
+      ],
+      "tags": [
+        "炮杀"
+      ],
+      "pieces": 6
+    },
+    {
+      "id": "p003",
+      "fen": "2b2a3/5k3/9/9/9/9/8p/3Kn1r2/9/9 b - - 0 1",
+      "side": "black",
+      "mate": 1,
+      "moves": [
+        "e2f0"
+      ],
+      "tags": [
+        "挂角马"
+      ],
+      "pieces": 7
+    },
+    {
+      "id": "p004",
+      "fen": "3k5/3c5/4P4/9/2r6/p7P/9/3KB4/9/9 b - - 0 1",
+      "side": "black",
+      "mate": 1,
+      "moves": [
+        "c5d5"
+      ],
+      "tags": [
+        "双将",
+        "单车"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p005",
+      "fen": "9/4a4/2C1k4/3R5/9/9/9/5c3/4A4/p2K4p w - - 0 1",
+      "side": "red",
+      "mate": 1,
+      "moves": [
+        "d6d7"
+      ],
+      "tags": [
+        "双将",
+        "单车"
+      ],
+      "pieces": 9
+    },
+    {
+      "id": "p006",
+      "fen": "2b2k3/9/3N4b/5C3/8C/9/8P/5A3/5K3/2B6 w - - 0 1",
+      "side": "red",
+      "mate": 1,
+      "moves": [
+        "i5f5"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 10
+    },
+    {
+      "id": "p007",
+      "fen": "9/9/3aka3/4n4/2b1P4/8P/9/9/4C4/2BK5 w - - 0 1",
+      "side": "red",
+      "mate": 1,
+      "moves": [
+        "e5e6"
+      ],
+      "tags": [
+        "双将",
+        "兵杀"
+      ],
+      "pieces": 10
+    },
+    {
+      "id": "p008",
+      "fen": "5k3/9/b2N4b/9/8C/5C3/8P/5A3/5K3/2B6 w - - 0 1",
+      "side": "red",
+      "mate": 1,
+      "moves": [
+        "i5f5"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 10
+    },
+    {
+      "id": "p009",
+      "fen": "2bc5/4k4/4c4/8P/1P7/2B1pnP2/9/9/9/5KB2 b - - 0 1",
+      "side": "black",
+      "mate": 1,
+      "moves": [
+        "d9f9"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 12
+    },
+    {
+      "id": "p010",
+      "fen": "6n2/3k5/4c4/9/9/1p4p2/7r1/3NB3c/4A4/4KA3 b - - 0 1",
+      "side": "black",
+      "mate": 1,
+      "moves": [
+        "i2i0"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 12
+    },
+    {
+      "id": "p011",
+      "fen": "2b6/4kc3/5R2n/9/2p3P2/5c3/2P4r1/2rA1K3/9/9 b - - 0 1",
+      "side": "black",
+      "mate": 1,
+      "moves": [
+        "h3f3"
+      ],
+      "tags": [
+        "双将",
+        "双车"
+      ],
+      "pieces": 13
+    },
+    {
+      "id": "p012",
+      "fen": "2crka3/9/Rr1aN4/4p1p2/9/9/4C1P1P/9/9/c1BAKAB1R w - - 0 1",
+      "side": "red",
+      "mate": 1,
+      "moves": [
+        "e7g8"
+      ],
+      "tags": [
+        "双将",
+        "马杀"
+      ],
+      "pieces": 20
+    },
+    {
+      "id": "p013",
+      "fen": "1N3k3/9/6P2/9/9/9/9/5A3/9/4K4 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "b9d8",
+        "f9f8",
+        "g7g8"
+      ],
+      "tags": [
+        "兵杀"
+      ],
+      "pieces": 5
+    },
+    {
+      "id": "p014",
+      "fen": "5a3/9/2N2k3/6N2/9/P8/9/9/4K4/9 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "g6h8",
+        "f7f8",
+        "c7d9"
+      ],
+      "tags": [
+        "挂角马"
+      ],
+      "pieces": 6
+    },
+    {
+      "id": "p015",
+      "fen": "4P4/5k3/4R4/6P2/9/9/9/9/3p5/4K1B2 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "e7e8",
+        "f8f7",
+        "g6g7"
+      ],
+      "tags": [
+        "兵杀"
+      ],
+      "pieces": 7
+    },
+    {
+      "id": "p016",
+      "fen": "9/4a4/4k4/1N1R5/2N6/9/6P2/9/9/3K5 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "b6c8",
+        "e7f7",
+        "d6f6"
+      ],
+      "tags": [
+        "单车"
+      ],
+      "pieces": 7
+    },
+    {
+      "id": "p017",
+      "fen": "9/3ka4/9/9/1P6P/3CN4/9/4KN3/9/9 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "e4d6",
+        "e8d7",
+        "d6b7"
+      ],
+      "tags": [
+        "双将",
+        "马杀"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p018",
+      "fen": "9/3ka4/9/9/1P6P/3CN4/8N/4K4/9/9 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "e4d6",
+        "e8d7",
+        "d6b7"
+      ],
+      "tags": [
+        "双将",
+        "马杀"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p019",
+      "fen": "3a2P2/3k1r3/5ar2/9/9/6p2/9/5K3/9/9 b - - 0 1",
+      "side": "black",
+      "mate": 2,
+      "moves": [
+        "f7e8",
+        "f2e2",
+        "g7e7"
+      ],
+      "tags": [
+        "双车"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p020",
+      "fen": "9/4k4/5R3/9/3P5/5C3/9/B2K5/7R1/3A5 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "h1e1",
+        "e8d8",
+        "f4d4"
+      ],
+      "tags": [
+        "炮杀"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p021",
+      "fen": "9/4k4/b4a3/9/3n5/9/9/4Br3/3p5/4K4 b - - 0 1",
+      "side": "black",
+      "mate": 2,
+      "moves": [
+        "f2e2",
+        "e0f0",
+        "e2f2"
+      ],
+      "tags": [
+        "单车"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p022",
+      "fen": "5ab2/9/4k4/8P/9/5p3/9/9/5K3/5A2n b - - 0 1",
+      "side": "black",
+      "mate": 2,
+      "moves": [
+        "i0h2",
+        "f1f2",
+        "f4f3"
+      ],
+      "tags": [
+        "兵杀"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p023",
+      "fen": "5Rb2/3k5/4b4/1R7/9/2B6/9/9/5K3/1N7 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "b6b8",
+        "d8d7",
+        "f9d9"
+      ],
+      "tags": [
+        "双车"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p024",
+      "fen": "5a3/5k3/3a5/5N2N/2n6/9/9/4K4/9/2B6 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "f6h7",
+        "f8f7",
+        "i6h8"
+      ],
+      "tags": [
+        "马杀"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p025",
+      "fen": "3a5/4a4/3k5/2c2P3/3P5/9/5C3/5A3/9/4K4 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "f3d3",
+        "c6d6",
+        "d5d6"
+      ],
+      "tags": [
+        "双将",
+        "兵杀"
+      ],
+      "pieces": 9
+    },
+    {
+      "id": "p026",
+      "fen": "9/9/3k1a3/9/c5b1p/9/3n5/3K5/9/5A2n b - - 0 1",
+      "side": "black",
+      "mate": 2,
+      "moves": [
+        "a5d5",
+        "d2e2",
+        "i0g1"
+      ],
+      "tags": [
+        "马杀"
+      ],
+      "pieces": 9
+    },
+    {
+      "id": "p027",
+      "fen": "2bk1P3/9/9/9/6n2/p7p/6n2/9/4K4/3r5 b - - 0 1",
+      "side": "black",
+      "mate": 2,
+      "moves": [
+        "g5f3",
+        "e1e2",
+        "d0d2"
+      ],
+      "tags": [
+        "单车"
+      ],
+      "pieces": 9
+    },
+    {
+      "id": "p028",
+      "fen": "8R/5k3/9/4P4/1R7/9/9/4B3N/3KA4/6C2 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "b5b8",
+        "f8f7",
+        "i9f9"
+      ],
+      "tags": [
+        "双车"
+      ],
+      "pieces": 9
+    },
+    {
+      "id": "p029",
+      "fen": "5P3/2P6/4k4/9/9/2P2NP2/3C5/5K3/9/6B2 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "f4d5",
+        "e7e8",
+        "c8d8"
+      ],
+      "tags": [
+        "兵杀"
+      ],
+      "pieces": 9
+    },
+    {
+      "id": "p030",
+      "fen": "3a1a3/9/P2k5/4P3R/9/6nNP/9/9/4K4/9 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "e6e7",
+        "d7d8",
+        "i6d6"
+      ],
+      "tags": [
+        "单车"
+      ],
+      "pieces": 10
+    },
+    {
+      "id": "p031",
+      "fen": "2bk5/9/4P1r2/p8/r7p/9/9/3A1A3/9/3K5 b - - 0 1",
+      "side": "black",
+      "mate": 2,
+      "moves": [
+        "g7g0",
+        "d0d1",
+        "a5a1"
+      ],
+      "tags": [
+        "双车"
+      ],
+      "pieces": 10
+    },
+    {
+      "id": "p032",
+      "fen": "2bk5/5P3/3ab4/3c5/1r7/4p4/9/3A1K3/4A4/9 b - - 0 1",
+      "side": "black",
+      "mate": 2,
+      "moves": [
+        "b5f5",
+        "f2e2",
+        "d6e6"
+      ],
+      "tags": [
+        "炮杀"
+      ],
+      "pieces": 11
+    },
+    {
+      "id": "p033",
+      "fen": "1R1a5/9/4k4/9/4C1N2/P5P2/9/4B4/9/2B1KA3 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "b9b7",
+        "e7e8",
+        "g5e6"
+      ],
+      "tags": [
+        "马杀"
+      ],
+      "pieces": 11
+    },
+    {
+      "id": "p034",
+      "fen": "9/9/3k1a3/2NN5/9/9/9/4nK1CB/4A4/3A2B2 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "h2h7",
+        "f7e8",
+        "d6f7"
+      ],
+      "tags": [
+        "马杀"
+      ],
+      "pieces": 11
+    },
+    {
+      "id": "p035",
+      "fen": "2P2kb2/1N7/9/2P3N2/6p2/2B3P2/9/4K4/4A4/5A3 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "g6h8",
+        "f9f8",
+        "b8d9"
+      ],
+      "tags": [
+        "挂角马"
+      ],
+      "pieces": 12
+    },
+    {
+      "id": "p036",
+      "fen": "r4a3/9/4bk3/8c/4p1p2/p5B2/9/3K1A3/9/7N1 b - - 0 1",
+      "side": "black",
+      "mate": 2,
+      "moves": [
+        "a9d9",
+        "d2e2",
+        "i6e6"
+      ],
+      "tags": [
+        "炮杀"
+      ],
+      "pieces": 12
+    },
+    {
+      "id": "p037",
+      "fen": "9/4C3n/4k4/3R5/9/P8/2P5p/B1N2A3/N8/2BK3C1 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "d6e6",
+        "e7f7",
+        "h0f0"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 14
+    },
+    {
+      "id": "p038",
+      "fen": "6n2/4C4/4k4/9/9/P8/2P5p/B1NR1A3/N8/2BK3C1 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "d2e2",
+        "e7f7",
+        "h0f0"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 14
+    },
+    {
+      "id": "p039",
+      "fen": "2ba5/5k3/5r3/2P6/8P/3nc1pN1/9/7c1/4K4/2BA5 b - - 0 1",
+      "side": "black",
+      "mate": 2,
+      "moves": [
+        "f7f1",
+        "e1e0",
+        "h2e2"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 14
+    },
+    {
+      "id": "p040",
+      "fen": "2bCk1b2/5n3/9/3c5/1P5P1/2P4r1/1R7/5A3/3K5/2BA2B2 b - - 0 1",
+      "side": "black",
+      "mate": 2,
+      "moves": [
+        "h4d4",
+        "b3d3",
+        "d4d3"
+      ],
+      "tags": [
+        "双将",
+        "单车"
+      ],
+      "pieces": 16
+    },
+    {
+      "id": "p041",
+      "fen": "1nba5/9/4bk3/2r3p2/9/6P2/3p4R/5C2B/4A4/2BA1KN2 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "i3f3",
+        "c6f6",
+        "f3f6"
+      ],
+      "tags": [
+        "双将",
+        "单车"
+      ],
+      "pieces": 17
+    },
+    {
+      "id": "p042",
+      "fen": "5a3/3ka3n/b3R4/6p1P/2p3R2/1c7/2P3P2/3C5/9/2BN1KBN1 w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "g5d5",
+        "e8d7",
+        "d5d7"
+      ],
+      "tags": [
+        "双将",
+        "双车"
+      ],
+      "pieces": 19
+    },
+    {
+      "id": "p043",
+      "fen": "1nba2b2/5k3/5c3/2p5c/P5p2/2P6/1r2P1PC1/3K5/4A4/2BN4R b - - 0 1",
+      "side": "black",
+      "mate": 2,
+      "moves": [
+        "b3d3",
+        "d2e2",
+        "f7e7"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 20
+    },
+    {
+      "id": "p044",
+      "fen": "3a1ab2/2c6/3kN3r/1rC1P1p1p/9/9/2R3P1P/8B/5N3/2BAKA2R w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "e6d6",
+        "d7d8",
+        "e7f9"
+      ],
+      "tags": [
+        "挂角马"
+      ],
+      "pieces": 22
+    },
+    {
+      "id": "p045",
+      "fen": "2b1ka3/r1r1a1n2/n3b4/p3p1C2/2p6/8p/4P1P1P/B3B2C1/3K5/1N1A1A1cR w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "h2h9",
+        "e7g9",
+        "g6g9"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 26
+    },
+    {
+      "id": "p046",
+      "fen": "2b1ka3/r1r1a1n2/n3b4/p3p1C2/2p5p/9/4P1P1P/B6C1/3K5/1N1A1ABcR w - - 0 1",
+      "side": "red",
+      "mate": 2,
+      "moves": [
+        "h2h9",
+        "e7g9",
+        "g6g9"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 26
+    },
+    {
+      "id": "p047",
+      "fen": "5a3/5k3/2N1N4/9/9/P8/9/9/4K4/9 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "e7g6",
+        "f8f7",
+        "g6h8",
+        "f7f8",
+        "c7d9"
+      ],
+      "tags": [
+        "挂角马"
+      ],
+      "pieces": 6
+    },
+    {
+      "id": "p048",
+      "fen": "2N6/5k3/8b/5P3/9/9/c8/3C5/9/4K4 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "d2f2",
+        "a3f3",
+        "f6f7",
+        "f8f9",
+        "f7f8"
+      ],
+      "tags": [
+        "兵杀"
+      ],
+      "pieces": 7
+    },
+    {
+      "id": "p049",
+      "fen": "5a3/3k5/3a5/9/1N3P3/1C7/9/4K1N2/9/9 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "b4d4",
+        "d7e8",
+        "b5d6",
+        "e8d7",
+        "d6b7"
+      ],
+      "tags": [
+        "双将",
+        "马杀"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p050",
+      "fen": "5a3/3k5/3a5/9/1N4P2/4C4/8N/4K4/9/9 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "e4d4",
+        "d7e8",
+        "b5d6",
+        "e8d7",
+        "d6b7"
+      ],
+      "tags": [
+        "双将",
+        "马杀"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p051",
+      "fen": "3R5/4ak3/8b/9/2P6/9/6R2/4K4/4A4/9 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "g3f3",
+        "e8f7",
+        "d9f9",
+        "f8f9",
+        "f3f7"
+      ],
+      "tags": [
+        "单车"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p052",
+      "fen": "9/9/5k3/6P2/C1N6/p8/9/9/9/1c2K1B2 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "g6f6",
+        "f7f8",
+        "c5d7",
+        "f8f9",
+        "a5f5"
+      ],
+      "tags": [
+        "马后炮"
+      ],
+      "pieces": 8
+    },
+    {
+      "id": "p053",
+      "fen": "5a3/4k4/2c5b/8p/9/2p6/3p5/9/3KA4/9 b - - 0 1",
+      "side": "black",
+      "mate": 3,
+      "moves": [
+        "c7d7",
+        "e1d2",
+        "d3d2",
+        "d1d2",
+        "c4d4"
+      ],
+      "tags": [
+        "兵杀"
+      ],
+      "pieces": 9
+    },
+    {
+      "id": "p054",
+      "fen": "4k4/2R6/9/P3P3N/7P1/6B2/9/n2KB4/9/9 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "c8c9",
+        "e9e8",
+        "i6g7",
+        "e8f8",
+        "c9f9"
+      ],
+      "tags": [
+        "单车"
+      ],
+      "pieces": 10
+    },
+    {
+      "id": "p055",
+      "fen": "9/7c1/4k4/9/2b3p2/1C7/2p5p/c2K5/9/3A5 b - - 0 1",
+      "side": "black",
+      "mate": 3,
+      "moves": [
+        "c3d3",
+        "d2d1",
+        "h8d8",
+        "b4d4",
+        "d3d2"
+      ],
+      "tags": [
+        "兵杀"
+      ],
+      "pieces": 10
+    },
+    {
+      "id": "p056",
+      "fen": "7R1/6R2/4bk3/p8/5P3/P1p6/7p1/B3K4/9/9 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "g8g7",
+        "f7f8",
+        "g7g8",
+        "f8f7",
+        "h9f9"
+      ],
+      "tags": [
+        "双车"
+      ],
+      "pieces": 11
+    },
+    {
+      "id": "p057",
+      "fen": "R2a1k3/9/2N1P4/9/9/2B5P/9/9/1N7/3AK2C1 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "a9d9",
+        "f9f8",
+        "e7e8",
+        "f8f7",
+        "d9f9"
+      ],
+      "tags": [
+        "单车"
+      ],
+      "pieces": 11
+    },
+    {
+      "id": "p058",
+      "fen": "3a5/4ak3/8b/9/7r1/1n4B2/r8/1p1AK4/9/9 b - - 0 1",
+      "side": "black",
+      "mate": 3,
+      "moves": [
+        "h5h2",
+        "e2e1",
+        "a3a1",
+        "e1e0",
+        "h2h0"
+      ],
+      "tags": [
+        "双车"
+      ],
+      "pieces": 11
+    },
+    {
+      "id": "p059",
+      "fen": "7R1/6R2/4bk3/p8/4P4/P1p6/8p/B3K4/9/9 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "g8g7",
+        "f7f8",
+        "g7g8",
+        "f8f7",
+        "h9f9"
+      ],
+      "tags": [
+        "双车"
+      ],
+      "pieces": 11
+    },
+    {
+      "id": "p060",
+      "fen": "3a5/5n3/3k1a2b/2P4P1/3N5/9/9/5A1p1/9/4K4 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "c6c7",
+        "d7d8",
+        "c7c8",
+        "d8d7",
+        "d5b6"
+      ],
+      "tags": [
+        "马杀"
+      ],
+      "pieces": 11
+    },
+    {
+      "id": "p061",
+      "fen": "2bR2bR1/4k4/9/9/9/P2N2p1P/4c4/9/4K4/9 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "h9h8",
+        "e8e7",
+        "d4c6",
+        "e7f7",
+        "d9f9"
+      ],
+      "tags": [
+        "双车"
+      ],
+      "pieces": 11
+    },
+    {
+      "id": "p062",
+      "fen": "3k1a3/4a4/9/3r5/9/3pP1Bc1/2n5P/3K5/4A4/3A5 b - - 0 1",
+      "side": "black",
+      "mate": 3,
+      "moves": [
+        "d4d3",
+        "d2e2",
+        "d3e3",
+        "e2f2",
+        "d6f6"
+      ],
+      "tags": [
+        "单车"
+      ],
+      "pieces": 13
+    },
+    {
+      "id": "p063",
+      "fen": "2ba5/5k3/4c4/2P5N/8P/3n2p2/9/3Kc4/5r3/2BA5 b - - 0 1",
+      "side": "black",
+      "mate": 3,
+      "moves": [
+        "e7d7",
+        "c6d6",
+        "d4b3",
+        "d2e2",
+        "b3c1"
+      ],
+      "tags": [
+        "马杀"
+      ],
+      "pieces": 14
+    },
+    {
+      "id": "p064",
+      "fen": "2b2k3/9/3a5/9/6PP1/4p4/9/r1cAcN2B/9/3AK4 b - - 0 1",
+      "side": "black",
+      "mate": 3,
+      "moves": [
+        "c2c0",
+        "e0e1",
+        "a2a1",
+        "e1e2",
+        "e4e3"
+      ],
+      "tags": [
+        "兵杀"
+      ],
+      "pieces": 14
+    },
+    {
+      "id": "p065",
+      "fen": "2b1kabn1/9/9/5P3/9/p7r/2p6/C2K5/4p4/RN3A1C1 b - - 0 1",
+      "side": "black",
+      "mate": 3,
+      "moves": [
+        "c3c2",
+        "b0c2",
+        "i4i2",
+        "h0h2",
+        "i2h2"
+      ],
+      "tags": [
+        "单车"
+      ],
+      "pieces": 16
+    },
+    {
+      "id": "p066",
+      "fen": "2ba2b2/5k3/3r5/p7P/3N5/2c6/P3n4/3KB1R2/9/2rA2B2 b - - 0 1",
+      "side": "black",
+      "mate": 3,
+      "moves": [
+        "c0c2",
+        "d2d1",
+        "c2c1",
+        "d1d2",
+        "d7d5"
+      ],
+      "tags": [
+        "双车"
+      ],
+      "pieces": 17
+    },
+    {
+      "id": "p067",
+      "fen": "1nba5/3ka4/8b/p3p1p1n/6C2/2P1C4/6p2/N3K4/R8/3A1A3 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "a1d1",
+        "e8d7",
+        "g5d5",
+        "d7e8",
+        "e4d4"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 19
+    },
+    {
+      "id": "p068",
+      "fen": "3akC1R1/2n6/8b/2c5p/2b1c1p2/8P/3r5/B4A2N/3NK4/R2A5 b - - 0 1",
+      "side": "black",
+      "mate": 3,
+      "moves": [
+        "d3e3",
+        "e1f1",
+        "c6f6",
+        "f2e1",
+        "e5f5"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 20
+    },
+    {
+      "id": "p069",
+      "fen": "1nba5/3ka4/8b/p3p1p1n/1C7/2P1C4/6Pp1/N3K4/R8/3A1A3 w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "a1d1",
+        "e8d7",
+        "b5d5",
+        "d7e8",
+        "e4d4"
+      ],
+      "tags": [
+        "重炮",
+        "马后炮"
+      ],
+      "pieces": 20
+    },
+    {
+      "id": "p070",
+      "fen": "3a1ab2/3c5/3kN3r/1rC1P1p1p/9/2R6/6P1P/8B/5N3/2BAKA2R w - - 0 1",
+      "side": "red",
+      "mate": 3,
+      "moves": [
+        "c4d4",
+        "d8d4",
+        "e6d6",
+        "d7d8",
+        "e7f9"
+      ],
+      "tags": [
+        "挂角马"
+      ],
+      "pieces": 22
+    }
+  ]
+}

@@ -67,10 +67,10 @@ function close() {
 /* ---------------- 棋盘与棋子 ---------------- */
 
 function setBoard(patch: {
-  animate?: boolean;
   tips?: boolean;
   animateSpeed?: AnimateSpeed;
   showThreat?: boolean;
+  coords?: boolean;
 }) {
   prefs.setBoard(patch);
 }
@@ -567,6 +567,10 @@ function openIssues() {
                 {{ opt.label }}
               </button>
             </div>
+            <p class="block-note">
+              棋盘上的棋子按这个速度滑到目标格；选「关」则直接落下，不下位移动画。
+              走子动画只由这里控制，系统的「减少动画」只影响光晕呼吸这类装饰效果。
+            </p>
           </div>
 
           <div class="card">
@@ -586,9 +590,26 @@ function openIssues() {
             </div>
           </div>
 
+          <div class="card">
+            <div class="row last">
+              <div class="row-text">
+                <span class="row-label">线路编号</span>
+                <span class="row-hint">上下两边标出九条纵线，红方一至九、黑方 1 至 9，各按自己视角从右到左</span>
+              </div>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  :checked="prefs.board.coords"
+                  @change="setBoard({ coords: ($event.target as HTMLInputElement).checked })"
+                />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+
           <footer class="panel-foot">
             <button class="btn ghost" type="button" @click="resetBoard">恢复默认</button>
-            <span class="panel-tip">默认：标准动画、威胁提示开启</span>
+            <span class="panel-tip">默认：标准动画、威胁提示与线路编号开启</span>
           </footer>
         </div>
 

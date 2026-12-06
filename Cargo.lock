@@ -5555,6 +5555,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "xq-puzzles"
+version = "0.0.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "xq-core",
+]
+
+[[package]]
 name = "xq-recognition"
 version = "0.0.3"
 dependencies = [

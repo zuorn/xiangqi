@@ -2,12 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import BookPanel from "./components/BookPanel.vue";
 import ChessBoardCanvas from "./components/ChessBoardCanvas.vue";
+import EditPanel from "./components/EditPanel.vue";
+import EditTray from "./components/EditTray.vue";
 import EnginePanel from "./components/EnginePanel.vue";
 import EvalBar from "./components/EvalBar.vue";
 import ImportDialog from "./components/ImportDialog.vue";
 import BoardContextMenu from "./components/BoardContextMenu.vue";
 import ManualPanel from "./components/ManualPanel.vue";
 import NavBar from "./components/NavBar.vue";
+import PuzzlePage from "./components/PuzzlePage.vue";
 import ScoreChart from "./components/ScoreChart.vue";
 import SaveShareDialog from "./components/SaveShareDialog.vue";
 import SettingsPage from "./components/SettingsPage.vue";
@@ -15,6 +18,7 @@ import SideNav from "./components/SideNav.vue";
 import ToolBar from "./components/ToolBar.vue";
 import UpdateDialog from "./components/UpdateDialog.vue";
 import { useGameStore } from "./stores/game";
+import { useEditStore } from "./stores/edit";
 import { useEngineStore } from "./stores/engine";
 import { useLinkStore } from "./stores/link";
 import { useManualStore } from "./stores/manual";
@@ -25,6 +29,7 @@ import { useUpdateStore } from "./stores/update";
 import { useViewStore } from "./stores/view";
 
 const game = useGameStore();
+const edit = useEditStore();
 const engine = useEngineStore();
 const link = useLinkStore();
 const manual = useManualStore();
@@ -36,7 +41,6 @@ const page = usePageStore();
 
 /** 占位页标题：对弈 / 棋盘库还没做，只把入口先摆出来 */
 const pageTitle = computed(() => PAGE_TITLES[page.current]);
-
 /** 设置页占满整个窗口，打开时棋局保持原状 */
 const settingsOpen = ref(false);
 /** 保存 / 分享弹窗 */
@@ -49,6 +53,16 @@ const importOpen = ref(false);
 const importAnchor = ref<DOMRect | undefined>(undefined);
 /** 棋盘右键菜单位置 */
 const ctxPos = ref<{ x: number; y: number } | undefined>(undefined);
+/** 内容区实际宽度：摆棋时用来判断功能按钮放右边还是放下边 */
+const bodyWidth = ref(0);
+const EDIT_WIDE_MIN = 800;
+const editWide = computed(() => bodyWidth.value >= EDIT_WIDE_MIN);
+
+/** 摆棋模式下棋盘渲染正在编辑的局面，而不是棋局本身 */
+const boardRows = computed(() => (edit.active ? edit.rows : game.rows));
+const boardSelected = computed(() => (edit.active ? null : game.selected));
+const boardLastStep = computed(() => (edit.active ? null : game.lastStep));
+const boardReady = computed(() => game.ready || edit.active);
 
 function openSavePanel(anchor?: DOMRect) {
   saveAnchor.value = anchor;
@@ -70,12 +84,53 @@ function closeImport() {
   importAnchor.value = undefined;
 }
 
-function openContextMenu(x: number, y: number) {
+function openContextMenu(x: number, y: number, cellX?: number, cellY?: number) {
+  // 摆棋时右键就是「拿走这颗子」，不再弹菜单
+  if (edit.active) {
+    if (cellX != null && cellY != null) edit.removeCell(cellX, cellY);
+    return;
+  }
   ctxPos.value = { x, y };
 }
 
 function closeContextMenu() {
   ctxPos.value = undefined;
+}
+
+/** 棋盘点击：摆棋模式交给编辑状态，正常模式走棋 */
+function onCellClick(x: number, y: number) {
+  if (edit.active) {
+    edit.clickCell(x, y);
+    return;
+  }
+  game.clickCell(x, y);
+}
+
+/** 工具栏「编辑」：进入摆棋模式要先停引擎与连线，避免两侧同时改局面 */
+async function toggleEdit() {
+  if (edit.active) {
+    await applyEdit();
+    return;
+  }
+  await engine.stop(false);
+  if (link.running) await link.stop();
+  manual.close();
+  ctxPos.value = undefined;
+  edit.start(game.rows, game.redGo);
+  requestAnimationFrame(clampAllPanels);
+}
+
+/** 完成摆棋：把摆好的局面载入棋局（历史、评分都从这一步重新开始） */
+async function applyEdit() {
+  if (!edit.kingsOk) {
+    edit.notice = "局面里必须有且只有一枚帅和一枚将";
+    return;
+  }
+  const fen = edit.fen;
+  edit.cancel();
+  await engine.stop(false);
+  await game.load(fen);
+  requestAnimationFrame(clampAllPanels);
 }
 /** 打开设置页时落在哪个分组：工具栏进来默认棋盘，面板浮层进来直接引擎 */
 const settingsTab = ref<"board" | "engine" | "link" | "about">("board");
@@ -182,14 +237,17 @@ function fitSideToBoard() {
   const body = document.querySelector<HTMLElement>(".game-body");
   // 停在占位页时棋盘区被收起，宽高都是 0：量下去只会把宽度写成 0px
   if (!body || !body.clientWidth) return;
-  // 棋盘能用的最大宽度（相当于面板收到最窄时），作为自动模式下的宽度上限：
+  if (!bodyWidth.value) bodyWidth.value = body.clientWidth;
+  // 没有右侧面板的情况：纯净模式、以及摆棋时功能按钮已经挪到棋盘下方的窄窗口。
+  // 这时棋盘可以用掉整行宽度。
+  const noSide = view.pure || (edit.active && !editWide.value);
+  // 棋盘能用的最大宽度（相当于面板收到最窄时），作为宽度上限：
   // 不能直接用当前棋盘列宽度，否则棋盘一旦占满列宽，窗口变高时棋盘就再也长不大了。
-  // 纯净模式没有侧栏，可用宽度就是整行宽度。
   body.style.setProperty(
     "--board-avail-w",
-    `${view.pure ? body.clientWidth : body.clientWidth - SIDE_MIN - SIDE_SPLITTER}px`
+    `${noSide ? body.clientWidth : body.clientWidth - SIDE_MIN - SIDE_SPLITTER}px`
   );
-  if (view.pure) return;
+  if (noSide) return;
   const block = document.querySelector<HTMLElement>(".board-block");
   const bodyW = body.clientWidth;
   const blockW = block?.offsetWidth ?? 0;
@@ -216,9 +274,10 @@ function clampAllPanels() {
   // 占位页把棋盘区收起来了（宽度 0），这时量到的尺寸都不可信，
   // 直接跳过；回到分析页时再统一重算。
   if (!body || !body.clientWidth) return;
-  if (view.pure) {
-    // 纯净模式下侧栏不可见，量到的面板高度是 0：只刷新棋盘可用宽度，
-    // 面板尺寸留到退出纯净模式后再夹，避免把用户调好的高度压扁。
+  bodyWidth.value = body.clientWidth;
+  if (view.pure || edit.active) {
+    // 纯净模式 / 摆棋模式：右侧面板要么收起、要么换成摆棋控件，
+    // 只刷新棋盘可用宽度，引擎与棋谱面板的高度留到退出后再夹。
     fitSideToBoard();
     return;
   }
@@ -319,6 +378,12 @@ watch(
   () => requestAnimationFrame(clampAllPanels)
 );
 
+// 进出摆棋模式、或摆棋控件在右/在下之间切换时，棋盘可用宽度会变，重新量一遍
+watch(
+  [() => edit.active, () => editWide.value],
+  () => requestAnimationFrame(clampAllPanels)
+);
+
 onMounted(() => {
   theme.init();
   void game.load();
@@ -359,13 +424,16 @@ onBeforeUnmount(() => {
         v-show="page.current === 'analysis' && !settingsOpen"
         :save-open="saveOpen"
         :import-open="importOpen"
+        :editing="edit.active"
         @open-settings="openSettings('board')"
         @open-save="openSavePanel"
         @open-import="openImport"
+        @toggle-edit="toggleEdit"
       />
       <div
         v-show="page.current === 'analysis' && !settingsOpen"
         class="game-body side-auto"
+        :class="{ editing: edit.active, 'edit-narrow': edit.active && !editWide }"
         :style="{ '--side-w': `${sideWidth}px` }"
       >
         <section class="board-col">
@@ -373,56 +441,70 @@ onBeforeUnmount(() => {
             <div class="board-block">
               <EvalBar />
               <ChessBoardCanvas
-                v-if="game.ready"
-                :rows="game.rows"
-                :selected="game.selected"
-                :last-step="game.lastStep"
+                v-if="boardReady"
+                :rows="boardRows"
+                :selected="boardSelected"
+                :last-step="boardLastStep"
                 :flipped="game.flipped"
-                :tips="boardTips"
-                :animate="prefs.board.animate"
+                :tips="edit.active ? [] : boardTips"
+                :editing="edit.active"
                 :animate-speed="prefs.board.animateSpeed"
                 :last-move-mark="prefs.board.lastMoveMark"
                 :selection-style="prefs.board.selectionStyle"
                 :show-threat="prefs.board.showThreat"
-                :threatened="threatened"
+                :show-coords="prefs.board.coords"
+                :threatened="edit.active ? [] : threatened"
                 :ring-speed="prefs.board.ringSpeed"
                 :board-skin="prefs.skin.board"
                 :piece-skin="prefs.skin.piece"
-                @cellClick="game.clickCell"
+                @cellClick="onCellClick"
                 @contextMenu="openContextMenu"
               />
               <NavBar />
             </div>
           </div>
-          <ScoreChart />
+          <div v-if="edit.active" class="edit-dock">
+            <EditTray />
+            <EditPanel v-if="!editWide" variant="dock" />
+          </div>
+          <ScoreChart v-show="!edit.active" />
         </section>
-        <div class="side-splitter" aria-hidden="true" />
-        <aside class="side-area">
-          <EnginePanel :style="engineStyle" @open-settings="openSettings('engine')" />
-          <div
-            class="row-splitter"
-            :class="{ dragging: rowTarget === 'engine' }"
-            role="separator"
-            aria-orientation="horizontal"
-            title="拖动调整引擎面板高度"
-            @mousedown="startRowResize('engine', $event)"
-          />
-          <ManualPanel :style="manualStyle" />
-          <div
-            v-show="!manual.open"
-            class="row-splitter"
-            :class="{ dragging: rowTarget === 'manual' }"
-            role="separator"
-            aria-orientation="horizontal"
-            title="拖动调整棋谱面板高度"
-            @mousedown="startRowResize('manual', $event)"
-          />
-          <BookPanel v-show="!manual.open" />
+        <div v-if="!edit.active || editWide" class="side-splitter" aria-hidden="true" />
+        <aside v-if="!edit.active || editWide" class="side-area">
+          <EditPanel v-if="edit.active" variant="side" />
+          <template v-else>
+            <EnginePanel :style="engineStyle" @open-settings="openSettings('engine')" />
+            <div
+              class="row-splitter"
+              :class="{ dragging: rowTarget === 'engine' }"
+              role="separator"
+              aria-orientation="horizontal"
+              title="拖动调整引擎面板高度"
+              @mousedown="startRowResize('engine', $event)"
+            />
+            <ManualPanel :style="manualStyle" />
+            <div
+              v-show="!manual.open"
+              class="row-splitter"
+              :class="{ dragging: rowTarget === 'manual' }"
+              role="separator"
+              aria-orientation="horizontal"
+              title="拖动调整棋谱面板高度"
+              @mousedown="startRowResize('manual', $event)"
+            />
+            <BookPanel v-show="!manual.open" />
+          </template>
         </aside>
       </div>
 
+      <!-- 题库：独立的棋盘 + 题目列表，占满内容区 -->
+      <PuzzlePage v-if="page.current === 'puzzle' && !settingsOpen" />
+
       <!-- 对弈 / 棋盘库还没有做：先把入口占住，避免切过去是空白窗口 -->
-      <section v-if="page.current !== 'analysis' && !settingsOpen" class="page-placeholder">
+      <section
+        v-if="(page.current === 'play' || page.current === 'library') && !settingsOpen"
+        class="page-placeholder"
+      >
         <h2 class="page-placeholder-title">{{ pageTitle }}</h2>
         <p class="page-placeholder-hint">{{ pageTitle }}页面还没开工，后续版本补上。</p>
         <button class="page-placeholder-back" type="button" @click="goPage('analysis')">

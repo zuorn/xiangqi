@@ -195,6 +195,32 @@ body {
   overflow: hidden;
 }
 
+/* 摆棋（编辑）模式：导航条与局势图收起，高度全部让给棋盘；
+   棋盘族下方是棋子盒，窄窗口时再加一排功能按钮与提示。 */
+.game-body.editing .nav-bar,
+.game-body.editing .score-chart {
+  display: none;
+}
+
+/* 摆棋时不显示评估条（局面还没定，评估没有意义）；
+   顺便把评估条那一列收成 0，棋盘直接贴左，下方的棋子盒才能和棋盘左缘对齐 */
+.game-body.editing .eval-bar {
+  display: none;
+}
+
+.game-body.editing .board-block {
+  --eval-w: 0px;
+}
+
+.edit-dock {
+  flex: 0 0 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 2px;
+}
+
 .board-area {
   /* 高度由棋盘自身决定（flex-basis auto），不再参与剩余高度分配：
      棋盘顶部与工具栏之间留 8px，和右侧面板的间距保持一致；

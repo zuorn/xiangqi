@@ -32,7 +32,8 @@ const soundOn = ref(isSoundEnabled());
 const items: { id: PageId; label: string; hint: string }[] = [
   { id: "analysis", label: "分析", hint: "局面分析：棋盘、引擎与棋谱" },
   { id: "play", label: "对弈", hint: "人机对弈（页面建设中）" },
-  { id: "library", label: "棋盘库", hint: "棋谱与局面收藏（页面建设中）" }
+  { id: "library", label: "棋盘库", hint: "棋谱与局面收藏（页面建设中）" },
+  { id: "puzzle", label: "题库", hint: "杀法题库：每题唯一解的连将杀练习" }
 ];
 
 /** 连线模式：自动走子 / 观战分析，和工具栏那个按钮同一套状态 */
@@ -89,9 +90,13 @@ async function openGithub() {
             <circle cx="17" cy="7.5" r="2.3" />
             <path d="M13.5 18c0-3.4 1.6-5.8 3.5-5.8s3.5 2.4 3.5 5.8" />
           </template>
-          <template v-else>
+          <template v-else-if="item.id === 'library'">
             <path d="M4 5.5c2.7-1.3 5.3-1.3 8 .8v11c-2.7-2.1-5.3-2.1-8-.8V5.5Z" />
             <path d="M20 5.5c-2.7-1.3-5.3-1.3-8 .8v11c2.7-2.1 5.3-2.1 8-.8V5.5Z" />
+          </template>
+          <template v-else>
+            <path d="M6 20V4" />
+            <path d="M6 4h11l-2.6 3.6L17 11H6" />
           </template>
         </svg>
         <span class="nav-label">{{ item.label }}</span>

@@ -773,9 +773,49 @@ function drawRiverText(c: Ctx, text: string, color: string, alpha: number) {
   c.restore();
 }
 
-const luminanceCache = new WeakMap<HTMLImageElement, number>();
+/* ---------------- 线路编号 ---------------- */
 
-/** 采样底图平均亮度，决定格线与河界字用深色还是浅色。 */
+const CN_DIGITS = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+
+/**
+ * 线路编号：棋盘上下两条边各标一排九条纵线。
+ * 编号按各自视角的「从右到左」排，红方用中文数字一~九，黑方用阿拉伯数字 1~9：
+ * - 红方在下方时，红的一在最右（x=8），九在最左；
+ * - 黑方在下方时，黑的 1 在最右（x=0），9 在最左。
+ * 翻转棋盘时上下两排跟着换边，观感与棋子一致（编号文字始终正向）。
+ */
+function drawFileLabels(c: Ctx, color: string, alpha: number, flipped: boolean) {
+  const size = PIECE * 0.36;
+  const topY = POS * 0.5;
+  const bottomY = (H + POS + PIECE * 9) / 2;
+  // 红方在下方时红排落脚边，翻转后换到上边
+  const redY = flipped ? topY : bottomY;
+  const blackY = flipped ? bottomY : topY;
+  c.save();
+  c.fillStyle = color;
+  c.globalAlpha = alpha;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+
+  c.font = `${size}px ${FACE_FONT}`;
+  for (let col = 0; col < 9; col++) {
+    // col 是屏幕列（左→右），x 是棋盘逻辑列
+    const x = flipped ? 8 - col : col;
+    // 红方 x=8 → 一 … x=0 → 九
+    c.fillText(CN_DIGITS[9 - x], POS + PIECE * col, redY);
+  }
+
+  // 黑方用阿拉伯数字：和河界字母同一族衬线体，数字比汉字窄，字号略收一点。
+  c.font = `600 ${size * 0.92}px "Optima", "Palatino Linotype", "Book Antiqua", Georgia, "Times New Roman", serif`;
+  for (let col = 0; col < 9; col++) {
+    // 黑方 x=0 → 1 … x=8 → 9
+    const x = flipped ? 8 - col : col;
+    c.fillText(`${x + 1}`, POS + PIECE * col, blackY);
+  }
+  c.restore();
+}
+
+const luminanceCache = new WeakMap<HTMLImageElement, number>();/** 采样底图平均亮度，决定格线与河界字用深色还是浅色。 */
 export function sampleImageLuminance(img: HTMLImageElement): number {
   const cached = luminanceCache.get(img);
   if (cached !== undefined) return cached;
@@ -814,6 +854,10 @@ export interface PaintBoardOptions {
   skin?: BoardSkinPaint | null;
   /** 河界文字，默认「楚河漢界」，传空串不画（皮肤图的河界字是烘焙在图里的） */
   riverText?: string;
+  /** 是否画出上下两侧的线路编号（九条纵线） */
+  labels?: boolean;
+  /** 棋盘是否翻转：翻转后上下两边的红/黑编号跟着换边 */
+  flipped?: boolean;
 }
 
 /** 皮肤图边缘色：图片比画布小的时候用它补齐余量，避免出现半透明描边。 */
@@ -898,6 +942,11 @@ export function paintBoard(c: Ctx, opts: PaintBoardOptions) {
   if (opts.themeId === "loading") return;
   if (opts.themeId === "skin" && opts.skin && opts.skin.img.naturalWidth > 0) {
     paintSkinBoard(c, opts.skin);
+    // 皮肤图里没有编号：按底图明暗选一套墨色补上去，和其它主题观感一致。
+    if (opts.labels) {
+      const ink = sampleImageLuminance(opts.skin.img) < 0.5 ? CUSTOM_DARK : CUSTOM_LIGHT;
+      drawFileLabels(c, ink.river, 0.62, !!opts.flipped);
+    }
     return;
   }
 
@@ -924,6 +973,8 @@ export function paintBoard(c: Ctx, opts: PaintBoardOptions) {
 
   drawBoardLines(c, colors.line, colors.lineAlpha);
   drawRiverText(c, opts.riverText === undefined ? "楚河漢界" : opts.riverText, colors.river, 0.92);
+  // 线路编号最后画，压在格线与河界字之上，且只在主棋盘开启（预览条带不画）。
+  if (opts.labels) drawFileLabels(c, colors.river, 0.66, !!opts.flipped);
 }
 
 /* ---------------- 图片加载 ---------------- */

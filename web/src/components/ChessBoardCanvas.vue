@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { onBeforeUnmount, onMounted, nextTick, ref, watch } from "vue";
 import { clearBoardBusy, noteBoardBusy } from "../services/boardAnimation";
 import {
   BOARD,
@@ -13,6 +13,13 @@ import {
   pieceSpriteKey,
   type PieceVisual
 } from "../services/pieceTheme";
+import {
+  consumeDragClick,
+  dragState,
+  pressPiece,
+  registerBoardHitTest,
+  unregisterBoardHitTest
+} from "../services/editDrag";
 import type { CellPoint, StepPair } from "../stores/game";
 import {
   ANIMATE_MS,
@@ -31,9 +38,7 @@ const props = defineProps<{
   lastStep: StepPair | null;
   flipped?: boolean;
   tips?: { rank: number; from: CellPoint; to: CellPoint }[];
-  /** 走子动画开关（设置页「棋盘与棋子」里控制），关闭时直接跳到目标格 */
-  animate?: boolean;
-  /** 走子动画速度：关 / 快 / 标准 / 慢 */
+  /** 走子动画速度：关 / 快 / 标准 / 慢。这是走子动画唯一的开关，"off" 时棋子直接落到目标格 */
   animateSpeed?: AnimateSpeed;
   /** 最后一步落子处的标记样式：旋转光圈 / 方框 */
   lastMoveMark?: LastMoveMark;
@@ -45,15 +50,19 @@ const props = defineProps<{
   ringSpeed?: RingSpeed;
   /** 受威胁棋子坐标集合（由上层按当前行棋方计算） */
   threatened?: CellPoint[];
+  /** 棋盘上下两侧是否标出线路编号（九条纵线） */
+  showCoords?: boolean;
   /** 自定义棋盘皮肤底图（绝对路径 / data URL）；空串用程序化木纹棋盘 */
   boardSkin?: string;
   /** 棋子皮肤：空串=默认贴图，"builtin:<id>"=内置材质，其余=自定义材质图 */
   pieceSkin?: string;
+  /** 摆棋（编辑）模式：棋盘列下方会多出一条棋子盒，布局要跟着重算 */
+  editing?: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: "cellClick", x: number, y: number): void;
-  (e: "contextMenu", x: number, y: number): void;
+  (e: "contextMenu", clientX: number, clientY: number, cellX?: number, cellY?: number): void;
 }>();
 
 const { PIECE, PADDING, POS, W, H } = BOARD;
@@ -78,6 +87,15 @@ let viewScale = 1;
 // —— 走棋动画 ——
 // 走子动画：位移走“慢—快—慢”，只做平移不做抬起/缩放，
 // 走子棋子带自身投影、始终压在最上层，被吃棋子留到落子瞬间才消失；时长随档位变化。
+
+/**
+ * 走子是否播动画：只看设置里的「动画速度」。
+ * 系统的「减少动画」不在这里二次拦截——它只用来关掉光晕呼吸这类持续装饰，
+ * 否则用户在设置里选了「标准 / 慢」，走子仍会被系统开关悄悄跳过，看起来像设置没生效。
+ */
+function moveAnimOn(): boolean {
+  return (props.animateSpeed ?? "normal") !== "off";
+}
 
 /** 当前走子动画时长：随「动画速度」档位变化。 */
 function moveDuration(): number {
@@ -123,6 +141,14 @@ function prefersReducedMotion(): boolean {
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
   return reduceCache;
+}
+
+/**
+ * 装饰性的持续动画（光晕流光、星点闪烁、选子弹簧）是否播放：
+ * 走子动画选「关」时整块棋盘都静止；其余情况跟随系统「减少动画」。
+ */
+function decorOn(): boolean {
+  return moveAnimOn() && !prefersReducedMotion();
 }
 
 // 与参考站点一致的缓动：起步快、收尾缓。
@@ -197,8 +223,12 @@ function startMoveAnim(move: { from: CellPoint; to: CellPoint; ch: string; captu
 
 // 走子动画结束后，落点光晕/选中标记仍需持续动画（柔光起伏、星点呼吸）。
 function hasAnimatedMarkers(): boolean {
-  if (prefersReducedMotion()) return false;
-  if (captureFx && performance.now() - captureFx.start < EAT_MS) return true;
+  const now = performance.now();
+  // 吃子特效与落点「亮起—收拢」属于走棋过场，跟随动画速度设置。
+  if (captureFx && now - captureFx.start < EAT_MS) return true;
+  if (markerEpoch && now - markerEpoch < 340) return true;
+  // 持续呼吸类的效果跟随系统「减少动画」。
+  if (!decorOn()) return false;
   return !!props.lastStep || !!props.selected;
 }
 
@@ -247,9 +277,10 @@ function syncBoard() {
   const diff = diffBoard();
   prevRows = props.rows.map((r) => r);
   if (diff.kind === "move") {
-    if (prefersReducedMotion() || props.animate === false || props.animateSpeed === "off") {
+    if (!moveAnimOn()) {
+      // 关掉动画：棋子直接落在目标格，落点标记也不做「亮起—收拢」。
       stopAnim();
-      markerEpoch = props.lastStep ? performance.now() : 0;
+      markerEpoch = 0;
       draw();
       if (hasAnimatedMarkers()) requestFrame();
     } else {
@@ -258,7 +289,7 @@ function syncBoard() {
   } else if (diff.kind === "bulk") {
     // 新局、回放跳转等：停在最终局面上，取消可能残存的旧动画。
     stopAnim();
-    markerEpoch = props.lastStep && !prefersReducedMotion() ? performance.now() : 0;
+    markerEpoch = props.lastStep && moveAnimOn() ? performance.now() : 0;
     draw();
     if (hasAnimatedMarkers()) requestFrame();
   } else {
@@ -308,14 +339,32 @@ function fit() {
     chart && getComputedStyle(chart).display !== "none"
       ? parseFloat(getComputedStyle(chart).minHeight) || 100
       : 0;
-  const budgetH = col.clientHeight - (nav?.offsetHeight ?? 34) - colGap - chartMin - padY;
-  // 窗口矮到连局势图最小高度都放不下时，退回“只扣导航条”的口径，
-  // 让棋盘继续按剩余空间缩小，而不是停在旧尺寸把下面顶出可视区。
-  const availH =
-    budgetH > 0 ? budgetH : Math.max(0, col.clientHeight - (nav?.offsetHeight ?? 34) - padY);
-  if (!(availW > 0) || !(availH > 0)) return;
-  const scale = Math.min(availW / W, availH / H, MAX_SCALE);
-  if (!(scale > 0)) return;
+  // 摆棋模式：棋盘列下方多了一条棋子盒（+窄窗口时的功能按钮），高度同样要从预算里扣掉
+  const dock = col.querySelector<HTMLElement>(".edit-dock");
+  let dockH = dock?.offsetHeight ?? 0;
+  // 摆棋时棋子盒里的棋子要和棋盘上的棋子一样大（直径 = 0.89 格），
+  // 而棋子盒的高度又反过来吃棋盘的高度预算：先用当前棋子盒高度估一版棋盘，
+  // 把 --piece-d 写出去，再量一次棋子盒的真实高度，迭代到两者稳定（通常两轮收敛）。
+  let scale = 0;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const budgetH =
+      col.clientHeight - (nav?.offsetHeight ?? 34) - colGap - chartMin - dockH - padY;
+    // 窗口矮到连局势图最小高度都放不下时，退回“只扣导航条”的口径，
+    // 让棋盘继续按剩余空间缩小，而不是停在旧尺寸把下面顶出可视区。
+    const availH =
+      budgetH > 0 ? budgetH : Math.max(0, col.clientHeight - (nav?.offsetHeight ?? 34) - padY);
+    if (!(availW > 0) || !(availH > 0)) return;
+    scale = Math.min(availW / W, availH / H, MAX_SCALE);
+    if (!(scale > 0)) return;
+    if (!dock) break;
+    // 棋子盒里的棋子要和棋盘上的棋子同尺寸：--piece-cell 是一格，
+    // --piece-d 是棋盘上一枚棋子实际的直径（0.89 格，和 drawPieceDisc 的半径比例一致）。
+    col.style.setProperty("--piece-cell", `${(PIECE * scale).toFixed(2)}px`);
+    col.style.setProperty("--piece-d", `${(PIECE * 0.89 * scale).toFixed(2)}px`);
+    const nextH = dock.offsetHeight;
+    if (Math.abs(nextH - dockH) < 0.5) break;
+    dockH = nextH;
+  }
   viewScale = scale;
   const cssW = W * scale;
   const cssH = H * scale;
@@ -571,7 +620,9 @@ function drawLastMoveMarker(c: CanvasRenderingContext2D, now: number, reduce: bo
 
   let settle = 1;
   let boost = 1;
-  if (!reduce && markerEpoch) {
+  // 落点「亮起—收拢」是走子动画的收尾，跟随动画速度设置；
+  // 之后的柔光呼吸（pulse / 流光）跟随系统「减少动画」。
+  if (markerEpoch) {
     const age = now - markerEpoch;
     if (age >= 0 && age < 340) {
       const k = age / 340;
@@ -655,7 +706,8 @@ function ensureBackground(): HTMLCanvasElement | null {
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   const w = Math.round(W * dpr);
   const h = Math.round(H * dpr);
-  const stamp = `${w}x${h}|${boardStored}`;
+  // 线路编号随翻转换边，所以编号开关与 flipped 都要进标记，否则缓存的底图会停在旧的那一版。
+  const stamp = `${w}x${h}|${boardStored}|${props.showCoords === false ? 0 : 1}|${props.flipped ? 1 : 0}`;
   if (!bgCanvas) bgCanvas = document.createElement("canvas");
   if (bgCanvas.width !== w) bgCanvas.width = w;
   if (bgCanvas.height !== h) bgCanvas.height = h;
@@ -668,15 +720,74 @@ function ensureBackground(): HTMLCanvasElement | null {
     themeId: boardVisual.themeId,
     customImg: boardVisual.customImg,
     skin: boardVisual.skin,
-    riverText: "RCHESS"
+    riverText: "RCHESS",
+    labels: props.showCoords !== false,
+    flipped: !!props.flipped
   });
   bgStamp = stamp;
+  syncBoardBaseColor(bgCanvas);
   return bgCanvas;
 }
 
+// 棋盘底色：把纯棋盘背景缩成 8×8 取平均，抹掉格线与楚河字，
+// 只留下这块棋盘的木纹主色，写进 --board-bg 供棋子盒等部件沿用同一主题色。
+let bgAvgCanvas: HTMLCanvasElement | null = null;
+function syncBoardBaseColor(bg: HTMLCanvasElement) {
+  const host = canvas.value?.closest<HTMLElement>(".board-col");
+  if (!host) return;
+  if (!bgAvgCanvas) bgAvgCanvas = document.createElement("canvas");
+  bgAvgCanvas.width = 8;
+  bgAvgCanvas.height = 8;
+  const g = bgAvgCanvas.getContext("2d");
+  if (!g) return;
+  try {
+    g.clearRect(0, 0, 8, 8);
+    // 四边各裁掉 12%，避开棋盘外框的深色木边
+    const inset = Math.round(bg.width * 0.12);
+    g.drawImage(
+      bg,
+      inset,
+      inset,
+      Math.max(1, bg.width - inset * 2),
+      Math.max(1, bg.height - inset * 2),
+      0,
+      0,
+      8,
+      8
+    );
+    const data = g.getImageData(0, 0, 8, 8).data;
+    // 取平均时丢掉偏暗的像素：格线、楚河字、外框都会把底色拉灰，
+    // 只用较亮的一半算均值，得到的才是这块棋盘真正的木纹主色。
+    const px: Array<[number, number, number, number]> = [];
+    for (let i = 0; i < data.length; i += 4) {
+      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      px.push([data[i], data[i + 1], data[i + 2], lum]);
+    }
+    px.sort((a, b) => a[3] - b[3]);
+    const bright = px.slice(Math.floor(px.length * 0.5));
+    let r = 0;
+    let gg = 0;
+    let b = 0;
+    for (const [cr, cg, cb] of bright) {
+      r += cr;
+      gg += cg;
+      b += cb;
+    }
+    const n = bright.length || 1;
+    host.style.setProperty(
+      "--board-bg",
+      `rgb(${Math.round(r / n)}, ${Math.round(gg / n)}, ${Math.round(b / n)})`
+    );
+  } catch {
+    // 自定义底图可能污染画布（跨源读像素被拒）：留空，CSS 里有兜底色
+    host.style.removeProperty("--board-bg");
+  }
+}
+
 // 吃子特效：白闪 → 金环 → 墨底 → 放射金光 → 金色“吃”印章，叠在落点之上。
-function drawCaptureBurst(c: CanvasRenderingContext2D, now: number, reduce: boolean) {
-  if (!captureFx || reduce) return;
+// 它是走子的收尾效果，只在走子动画真正播放过时出现（animateSpeed 为「关」时不会创建）。
+function drawCaptureBurst(c: CanvasRenderingContext2D, now: number) {
+  if (!captureFx) return;
   const age = now - captureFx.start;
   if (age < 0) return;
   if (age >= EAT_MS) {
@@ -937,6 +1048,20 @@ function drawPieces(
   }
 }
 
+/** 拖拽落点提示：光标所在格套一圈冷色光晕 + 细环，松手就落在这里 */
+function drawDropTarget(c: CanvasRenderingContext2D, cell: CellPoint) {
+  const cx = POS + PIECE * viewX(cell.x);
+  const cy = POS + PIECE * viewY(cell.y);
+  c.save();
+  drawSoftHalo(c, cx, cy, HALO_BLUE_LIGHT, 0.34);
+  c.strokeStyle = `rgba(${HALO_BLUE_LIGHT}, 0.72)`;
+  c.lineWidth = PIECE / 34;
+  c.beginPath();
+  c.arc(cx, cy, PIECE * 0.5, 0, Math.PI * 2);
+  c.stroke();
+  c.restore();
+}
+
 function drawTips(c: CanvasRenderingContext2D) {
   const list = props.tips ?? [];
   if (!list.length) return;
@@ -992,7 +1117,8 @@ function drawTips(c: CanvasRenderingContext2D) {
 function draw() {
   if (!ctx) return;
   const now = performance.now();
-  const reduce = prefersReducedMotion();
+  // 这里只控制装饰类动画是否「静止」（跟随系统减少动画）；走子是否滑动由 animateSpeed 决定。
+  const reduce = !decorOn();
   const dpr = window.devicePixelRatio || 1;
   ctx.setTransform(dpr * viewScale, 0, 0, dpr * viewScale, 0, 0);
   ctx.clearRect(0, 0, W, H);
@@ -1024,14 +1150,43 @@ function draw() {
 
   drawPieces(ctx, now, sel);
 
+  // 拖拽中：光标所在格亮一圈，提示松手会落在哪里
+  if (dragState.active && dragState.cell) drawDropTarget(ctx, dragState.cell);
+
   if (showMoveMark) drawLastMoveMarker(ctx, now, reduce);
   if (sel) drawSelectionHalo(ctx, now, sel, reduce);
 
   drawTips(ctx);
-  drawCaptureBurst(ctx, now, reduce);
+  drawCaptureBurst(ctx, now);
+}
+
+/** 屏幕坐标 → 棋盘格子（摆棋拖拽的落点判定，翻转时同样换算） */
+function hitTestCell(clientX: number, clientY: number): CellPoint | null {
+  const el = canvas.value;
+  if (!el) return null;
+  const rect = el.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const x = ((clientX - rect.left) * W) / rect.width;
+  const y = ((clientY - rect.top) * H) / rect.height;
+  const col = Math.floor((x - PADDING) / PIECE);
+  const row = Math.floor((y - PADDING) / PIECE);
+  if (col < 0 || col > 8 || row < 0 || row > 9) return null;
+  return { x: viewX(col), y: viewY(row) };
+}
+
+/** 摆棋时按住棋盘上的棋子：拖过阈值就把它拿起来跟着光标走 */
+function onPointerDown(e: PointerEvent) {
+  if (!props.editing || e.button !== 0) return;
+  const cell = hitTestCell(e.clientX, e.clientY);
+  if (!cell) return;
+  const ch = (props.rows[cell.y] ?? "").charAt(cell.x);
+  if (!WORDS[ch]) return;
+  pressPiece(ch, "board", cell, e);
 }
 
 function onClick(e: MouseEvent) {
+  // 刚从棋盘上拖过来的那一下，不能再当成普通点击（否则会又被“拿起”一次）
+  if (consumeDragClick()) return;
   const el = canvas.value;
   if (!el) return;
   const rect = el.getBoundingClientRect();
@@ -1045,13 +1200,30 @@ function onClick(e: MouseEvent) {
 
 function onContextMenu(e: MouseEvent) {
   e.preventDefault();
-  emit("contextMenu", e.clientX, e.clientY);
+  const el = canvas.value;
+  let cellX: number | undefined;
+  let cellY: number | undefined;
+  if (el) {
+    const rect = el.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) * W) / rect.width;
+    const y = ((e.clientY - rect.top) * H) / rect.height;
+    const col = Math.floor((x - PADDING) / PIECE);
+    const row = Math.floor((y - PADDING) / PIECE);
+    // 摆棋时右键要落到具体格子上（拿走那颗子），落在棋盘外则不回传坐标
+    if (col >= 0 && col <= 8 && row >= 0 && row <= 9) {
+      cellX = viewX(col);
+      cellY = viewY(row);
+    }
+  }
+  emit("contextMenu", e.clientX, e.clientY, cellX, cellY);
 }
 
 onMounted(() => {
   const el = canvas.value;
   if (!el) return;
   el.addEventListener("contextmenu", onContextMenu);
+  // 摆棋拖拽需要反向换算：把屏幕坐标交给棋盘来落格
+  registerBoardHitTest(hitTestCell);
   ctx = el.getContext("2d");
   prevRows = props.rows.map((r) => r);
   draw();
@@ -1063,6 +1235,7 @@ onMounted(() => {
   if (area) ro.observe(area);
   const chart = col?.querySelector<HTMLElement>(".score-chart");
   if (chart) ro.observe(chart);
+  watchDock();
   fit();
   void applyBoardSkin(props.boardSkin ?? "");
   void applyPieceSkin(props.pieceSkin ?? "");
@@ -1070,10 +1243,38 @@ onMounted(() => {
   if (hasAnimatedMarkers()) requestFrame();
 });
 
+/** 摆棋时棋盘列下方会多出一条棋子盒：高度一变就要重新算棋盘尺寸 */
+let dockRo: ResizeObserver | null = null;
+
+function watchDock() {
+  dockRo?.disconnect();
+  dockRo = null;
+  const dock = canvas.value
+    ?.closest<HTMLElement>(".board-col")
+    ?.querySelector<HTMLElement>(".edit-dock");
+  if (!dock) return;
+  dockRo = new ResizeObserver(() => fit());
+  dockRo.observe(dock);
+}
+
+watch(
+  () => props.editing,
+  () => {
+    // 棋子盒是随 props.editing 一起挂载 / 卸载的，等 DOM 更新后再量
+    nextTick(() => {
+      watchDock();
+      fit();
+    });
+  }
+);
+
 onBeforeUnmount(() => {
   canvas.value?.removeEventListener("contextmenu", onContextMenu);
+  unregisterBoardHitTest(hitTestCell);
   ro?.disconnect();
   ro = null;
+  dockRo?.disconnect();
+  dockRo = null;
   stopAnim();
 });
 
@@ -1095,9 +1296,25 @@ watch(
   { deep: true }
 );
 watch(
-  () => [props.flipped, props.tips, props.lastMoveMark, props.selectionStyle, props.showThreat, props.threatened, props.ringSpeed],
+  () => [props.flipped, props.tips, props.lastMoveMark, props.selectionStyle, props.showThreat, props.threatened, props.ringSpeed, props.showCoords],
   () => draw(),
   { deep: true }
+);
+// 动画速度切到「关」时，正在滑的棋子立刻落定，避免停在半路。
+watch(
+  () => props.animateSpeed,
+  (cur) => {
+    if (cur === "off") {
+      stopAnim();
+      markerEpoch = 0;
+      draw();
+    }
+  }
+);
+// 摆棋拖拽：落点提示随光标所在格变化重绘
+watch(
+  () => [dragState.active, dragState.cell?.x ?? -1, dragState.cell?.y ?? -1],
+  () => draw()
 );
 // 棋盘皮肤更换（内置主题或自定义图片）：重算底纹并刷新缓存。
 watch(
@@ -1124,7 +1341,9 @@ watch(
   <canvas
     ref="canvas"
     class="board-canvas"
+    :class="{ 'can-drag': editing, dragging: dragState.active }"
     @click="onClick"
+    @pointerdown="onPointerDown"
   /></template>
 
 <style scoped>
@@ -1135,5 +1354,15 @@ watch(
   cursor: pointer;
   border-radius: 6px;
   box-shadow: var(--board-shadow);
+}
+
+/* 摆棋时棋盘上的子能拖着换位置：按下去是「抓住」的手型 */
+.board-canvas.can-drag {
+  cursor: grab;
+  touch-action: none;
+}
+
+.board-canvas.dragging {
+  cursor: grabbing;
 }
 </style>

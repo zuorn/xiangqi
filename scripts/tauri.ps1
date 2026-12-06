@@ -30,6 +30,18 @@ try {
   $cli = Join-Path $PWD 'node_modules/@tauri-apps/cli/tauri.js'
   if (-not (Test-Path $cli)) { throw '找不到 node_modules/@tauri-apps/cli/tauri.js，请先 npm install' }
 
+  # onnxruntime.dll 是 ort(load-dynamic) 的运行时依赖，体积大所以不进仓库、也不在 bundle.resources 里，
+  # tauri dev / build 都不会带上它（只有 npm run pack 打包时临时取）。这里每次进 CLI 前补齐，
+  # 否则 dev 版一连线/识图就报「未找到 ONNX Runtime 运行库」。
+  $ortDll = Join-Path $PWD 'target/ort/onnxruntime.dll'
+  if (-not (Test-Path $ortDll)) {
+    Write-Host '缺少 onnxruntime.dll，正在准备 target/ort/onnxruntime.dll ...'
+    node (Join-Path $PWD 'scripts/ensure-ort.mjs')
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $ortDll)) {
+      Write-Warning 'onnxruntime.dll 准备失败：连线与图片识局会不可用；联网后重试，或手动执行 npm run ort'
+    }
+  }
+
   if ($args.Count -gt 0) {
     node $cli @args
   } else {
