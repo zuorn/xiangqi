@@ -14,6 +14,7 @@ import PuzzlePage from "./components/PuzzlePage.vue";
 import ScoreChart from "./components/ScoreChart.vue";
 import SaveShareDialog from "./components/SaveShareDialog.vue";
 import SettingsPage from "./components/SettingsPage.vue";
+import ShortcutsDialog from "./components/ShortcutsDialog.vue";
 import SideNav from "./components/SideNav.vue";
 import ToolBar from "./components/ToolBar.vue";
 import UpdateDialog from "./components/UpdateDialog.vue";
@@ -47,6 +48,8 @@ const pageTitle = computed(() => PAGE_TITLES[page.current]);
 const settingsOpen = ref(false);
 /** 保存 / 分享弹窗 */
 const saveOpen = ref(false);
+/** 快捷键一览弹窗（按「?」在页面中央弹出） */
+const shortcutsOpen = ref(false);
 /** 保存按钮的屏幕位置，弹窗锚定在其下方 */
 const saveAnchor = ref<DOMRect | undefined>(undefined);
 /** 导入棋谱弹窗 */
@@ -153,6 +156,12 @@ function openSettings(tab: "board" | "engine" | "link" | "about" | "shortcuts" =
 function goPage(id: PageId) {
   settingsOpen.value = false;
   page.select(id);
+}
+
+/** 快捷键一览 → 修改快捷键：收起弹窗，直接落到设置页的「键盘快捷键」分组 */
+function editShortcuts() {
+  shortcutsOpen.value = false;
+  openSettings("shortcuts");
 }
 
 /** 左侧栏底部的设置入口：设置现在也是一个页面，再点一次退回原页面 */
@@ -436,13 +445,17 @@ onMounted(() => {
   registerShortcutHandler("game.import", () => openImport());
   registerShortcutHandler("game.save", () => openSavePanel());
   registerShortcutHandler("game.edit", toggleEdit);
-  registerShortcutHandler("help.shortcuts", () => openSettings("shortcuts"));
+  // 「?」在页面中央弹快捷键一览，不再直接跳设置页
+  registerShortcutHandler("help.shortcuts", () => {
+    shortcutsOpen.value = true;
+  });
   detachShortcuts = attachShortcuts({
     isActive: () =>
       page.current === "analysis" &&
       !settingsOpen.value &&
       !saveOpen.value &&
       !importOpen.value &&
+      !shortcutsOpen.value &&
       !updates.open
   });
 
@@ -585,6 +598,7 @@ onBeforeUnmount(() => {
     </div>
 
     <UpdateDialog v-if="updates.open" @close="updates.close()" />
+    <ShortcutsDialog v-if="shortcutsOpen" @close="shortcutsOpen = false" @edit="editShortcuts" />
     <SaveShareDialog v-if="saveOpen" :anchor="saveAnchor" @close="closeSavePanel" />
     <ImportDialog v-if="importOpen" :anchor="importAnchor" @close="closeImport" />
     <BoardContextMenu

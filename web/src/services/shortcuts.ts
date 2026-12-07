@@ -28,6 +28,10 @@ export interface ShortcutDef {
 
 /** 组合键 → 中文/符号标签，设置列表右侧的按键胶囊按这个渲染 */
 export function comboLabel(combo: KeyCombo): string[] {
+  // Shift + / 打出来的就是「?」，直接按问号展示，不拆成 Shift、/ 两格
+  if (combo.shift && !combo.ctrl && !combo.alt && combo.code === "Slash") {
+    return ["?"];
+  }
   const parts: string[] = [];
   if (combo.ctrl) parts.push("Ctrl");
   if (combo.alt) parts.push("Alt");
@@ -106,6 +110,17 @@ export function matchCombo(e: KeyboardEvent, combo: KeyCombo): boolean {
   const ctrlDown = e.ctrlKey || e.metaKey;
   if (!!combo.ctrl !== ctrlDown) return false;
   if (!!combo.alt !== e.altKey) return false;
+  // Shift + / 就是「?」：key 已经是问号就直接命中，
+  // 不依赖 shiftKey（不同键盘布局、输入法下这个修饰位不一定可靠）
+  if (
+    combo.code === "Slash" &&
+    combo.shift &&
+    !combo.ctrl &&
+    !combo.alt &&
+    (e.key === "?" || e.key === "？")
+  ) {
+    return true;
+  }
   if (!!combo.shift !== e.shiftKey) return false;
   return e.code === combo.code;
 }
