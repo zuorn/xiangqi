@@ -16,6 +16,10 @@ export type LastMoveMark = "ring" | "box";
 export type SelectionStyle = "lift" | "box";
 /** 光圈旋转速度：慢 / 标准 / 快。 */
 export type RingSpeed = "slow" | "normal" | "fast";
+/** 推演箭头颜色：橙 / 蓝 / 绿 / 紫。 */
+export type SketchColor = "orange" | "blue" | "green" | "purple";
+/** 推演箭头粗细：细 / 标准 / 粗。 */
+export type SketchWidth = "thin" | "normal" | "bold";
 
 /** 各档走子动画时长（毫秒）。 */
 export const ANIMATE_MS: Record<Exclude<AnimateSpeed, "off">, number> = {
@@ -50,6 +54,12 @@ export interface BoardPrefs {
   haloStrength: number;
   /** 光晕粗细：0–100，控制光晕光带的内外宽度 */
   haloWidth: number;
+  /** 推演箭头（手绘）：开启后可在棋盘上拖出箭头 */
+  sketchArrows: boolean;
+  /** 推演箭头颜色档 */
+  sketchColor: SketchColor;
+  /** 推演箭头粗细档 */
+  sketchWidth: SketchWidth;
 }
 
 export const DEFAULT_BOARD_PREFS: BoardPrefs = {
@@ -61,7 +71,10 @@ export const DEFAULT_BOARD_PREFS: BoardPrefs = {
   coords: true,
   ringSpeed: "normal",
   haloStrength: 64,
-  haloWidth: 64
+  haloWidth: 64,
+  sketchArrows: true,
+  sketchColor: "orange",
+  sketchWidth: "normal"
 };
 
 /**
@@ -97,6 +110,8 @@ function loadBoard(): BoardPrefs {
     const marks: LastMoveMark[] = ["ring", "box"];
     const styles: SelectionStyle[] = ["lift", "box"];
     const rings: RingSpeed[] = ["slow", "normal", "fast"];
+    const sketchColors: SketchColor[] = ["orange", "blue", "green", "purple"];
+    const sketchWidths: SketchWidth[] = ["thin", "normal", "bold"];
     return {
       tips: saved.tips !== false,
       animateSpeed: speeds.includes(saved.animateSpeed as AnimateSpeed)
@@ -124,7 +139,15 @@ function loadBoard(): BoardPrefs {
         typeof saved.haloWidth === "number" &&
         Number.isFinite(saved.haloWidth)
           ? Math.min(100, Math.max(0, Math.round(saved.haloWidth)))
-          : 64
+          : 64,
+      // 默认开启：老存档里没有这一项时按开启处理，只有显式关过才是关
+      sketchArrows: saved.sketchArrows !== false,
+      sketchColor: sketchColors.includes(saved.sketchColor as SketchColor)
+        ? (saved.sketchColor as SketchColor)
+        : "orange",
+      sketchWidth: sketchWidths.includes(saved.sketchWidth as SketchWidth)
+        ? (saved.sketchWidth as SketchWidth)
+        : "normal"
     };
   } catch {
     return { ...DEFAULT_BOARD_PREFS };

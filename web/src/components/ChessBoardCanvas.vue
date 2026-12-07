@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, nextTick, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, nextTick, ref, watch } from "vue";
 import { clearBoardBusy, noteBoardBusy } from "../services/boardAnimation";
 import {
   BOARD,
@@ -28,7 +28,9 @@ import {
   type AnimateSpeed,
   type LastMoveMark,
   type RingSpeed,
-  type SelectionStyle
+  type SelectionStyle,
+  type SketchColor,
+  type SketchWidth
 } from "../stores/settings";
 import { useThemeStore } from "../stores/theme";
 
@@ -64,6 +66,12 @@ const props = defineProps<{
   pieceSkin?: string;
   /** 摆棋（编辑）模式：棋盘列下方会多出一条棋子盒，布局要跟着重算 */
   editing?: boolean;
+  /** 推演箭头（手绘）：开启后可在棋盘上拖出箭头；摆棋时自动失效 */
+  sketchArrows?: boolean;
+  /** 推演箭头颜色档 */
+  sketchColor?: SketchColor;
+  /** 推演箭头粗细档 */
+  sketchWidth?: SketchWidth;
 }>();
 
 const emit = defineEmits<{
@@ -76,6 +84,24 @@ const { PIECE, PADDING, POS, W, H } = BOARD;
 // Piece character colors (Tiantian Xiangqi style)
 const TIP_FIRST = "#8e44ad";
 const TIP_OTHER = "#27ae60";
+
+/**
+ * 推演箭头配色：只定颜色，笔触完全沿用引擎提示箭头那一套
+ * （宽燕尾头 + 箭杆中点圆形序号），视觉上才是一组东西。
+ */
+const SKETCH_COLORS: Record<SketchColor, string> = {
+  orange: "rgba(240, 140, 26, 0.72)",
+  blue: "rgba(52, 131, 255, 0.72)",
+  green: "rgba(46, 160, 90, 0.72)",
+  purple: "rgba(135, 86, 196, 0.72)"
+};
+
+/** 粗细档：1 就是提示箭头本身的笔触，其它档只做整体缩放 */
+const SKETCH_SCALES: Record<SketchWidth, number> = {
+  thin: 0.82,
+  normal: 1,
+  bold: 1.2
+};
 
 // Traditional glyphs, as in the reference style.
 const WORDS: Record<string, string> = {
@@ -1454,53 +1480,360 @@ function drawDropTarget(c: CanvasRenderingContext2D, cell: CellPoint) {
 function drawTips(c: CanvasRenderingContext2D) {
   const list = props.tips ?? [];
   if (!list.length) return;
-  const offY = PIECE / 12.5;
-  const offX = PIECE / 4.5;
-  const h = PIECE / 6.5;
-  const tmpX1 = -PIECE / 4;
-  const fontSize = PIECE / 3.6;
   for (const tip of list) {
     const x1 = POS + PIECE * viewX(tip.from.x);
     const y1 = POS + PIECE * viewY(tip.from.y);
     const x2 = POS + PIECE * viewX(tip.to.x);
     const y2 = POS + PIECE * viewY(tip.to.y);
-    const len = Math.hypot(x2 - x1, y2 - y1);
-    if (len < 1) continue;
-    const rad = Math.atan2(y1 - y2, x1 - x2);
-    const tmpX2 = -len;
-    const d = PIECE / 8 + len / 2;
-    c.save();
-    c.globalAlpha = 0.6;
-    c.translate(x1, y1);
-    c.rotate(rad);
-    c.fillStyle = tip.rank === 1 ? TIP_FIRST : TIP_OTHER;
-    c.beginPath();
-    c.moveTo(tmpX1, -offY);
-    c.lineTo(tmpX2 + offX, -offY);
-    c.lineTo(tmpX2 + offX + h / 2, -offY - h);
-    c.lineTo(tmpX2, 0);
-    c.lineTo(tmpX2 + offX + h / 2, offY + h);
-    c.lineTo(tmpX2 + offX, offY);
-    c.lineTo(tmpX1, offY);
-    c.closePath();
-    c.fill();
-    c.beginPath();
-    c.arc(-d, 0, PIECE / 6, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
-
-    const nx = x1 - d * Math.cos(rad);
-    const ny = y1 - d * Math.sin(rad);
-    c.globalAlpha = 0.6;
-    c.fillStyle = "#FFFFFF";
-    c.font = `${fontSize}px "Microsoft YaHei UI", sans-serif`;
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    c.fillText(String(tip.rank), nx, ny);
-    c.globalAlpha = 1;
-    c.textAlign = "left";
-    c.textBaseline = "alphabetic";
+    drawMoveArrow(c, x1, y1, x2, y2, tip.rank === 1 ? TIP_FIRST : TIP_OTHER, String(tip.rank), 0.6);
   }
+}
+
+/* ---------------- 推演箭头（手绘） ----------------
+ *
+ * 按住棋盘拖一条箭头，用来手动演算一条变化线。要点：
+ * 1. 箭头存的是逻辑格坐标，不是屏幕像素：翻棋盘 / 镜像 / 改尺寸都不用重算，会跟着一起翻；
+ * 2. from == to 表示一个「框」标记（拖出去又拖回起点），只框这一格、不表示方向，也不参与编号；
+ * 3. 走子优先：这一击本来会产生棋盘动作（格子有子 / 正选着子）就交给上层，不会被删箭头抢走。
+ */
+
+interface SketchArrow {
+  from: CellPoint;
+  to: CellPoint;
+}
+
+/** 已画好的推演线；顺序就是编号顺序 */
+let sketchArrows: SketchArrow[] = [];
+
+interface SketchDrag {
+  id: number;
+  from: CellPoint;
+  /** 当前指针位置（绘制坐标系） */
+  x: number;
+  y: number;
+  /** 吸附到的目标格；指针出界时为 null，用 x/y 当游离端点 */
+  to: CellPoint | null;
+  active: boolean;
+  /** 是否离开过起点格：只有离开过，「拖回留框」才成立 */
+  wentOut: boolean;
+  startX: number;
+  startY: number;
+}
+
+let sketchDrag: SketchDrag | null = null;
+/** 画完箭头松手的那一下 click，不能再当成点选 */
+let sketchClickSuppressed = false;
+
+/** 拖过这个距离才算画箭头，否则仍按一次点击处理 */
+const SKETCH_THRESHOLD = 5;
+/** 最多留这么多条，再多就画成一团了 */
+const SKETCH_MAX = 24;
+
+/** 开关打开且不在摆棋时，拖动才画箭头 */
+const sketchReady = computed(() => props.sketchArrows === true && !props.editing);
+
+function sketchColor() {
+  return SKETCH_COLORS[props.sketchColor ?? "orange"] ?? SKETCH_COLORS.orange;
+}
+
+function sketchScale() {
+  return SKETCH_SCALES[props.sketchWidth ?? "normal"] ?? SKETCH_SCALES.normal;
+}
+
+/** 逻辑格 → 绘制坐标系里该格的中心 */
+function cellCenter(cell: CellPoint): { x: number; y: number } {
+  return { x: POS + PIECE * viewX(cell.x), y: POS + PIECE * viewY(cell.y) };
+}
+
+/** 屏幕坐标 → 绘制坐标 + 命中的逻辑格（棋盘外时 cell 为 null，用于「跟手」的游离端点） */
+function viewPointAt(
+  clientX: number,
+  clientY: number
+): { x: number; y: number; cell: CellPoint | null } | null {
+  const el = canvas.value;
+  if (!el) return null;
+  const rect = el.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const x = ((clientX - rect.left) * W) / rect.width;
+  const y = ((clientY - rect.top) * H) / rect.height;
+  const col = Math.floor((x - PADDING) / PIECE);
+  const row = Math.floor((y - PADDING) / PIECE);
+  const inside = col >= 0 && col <= 8 && row >= 0 && row <= 9;
+  return { x, y, cell: inside ? { x: viewX(col), y: viewY(row) } : null };
+}
+
+function isSketchFrame(a: SketchArrow): boolean {
+  return a.from.x === a.to.x && a.from.y === a.to.y;
+}
+
+/** 点到线段的距离：点箭头删一条时用 */
+function distToSegment(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len2 = dx * dx + dy * dy;
+  if (!len2) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
+  return Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t));
+}
+
+/** 命中了哪一条（后画的优先），没有则 -1 */
+function hitSketchArrow(vx: number, vy: number): number {
+  for (let i = sketchArrows.length - 1; i >= 0; i -= 1) {
+    const a = sketchArrows[i];
+    const p1 = cellCenter(a.from);
+    if (isSketchFrame(a)) {
+      const half = PIECE * 0.45;
+      if (Math.abs(vx - p1.x) <= half && Math.abs(vy - p1.y) <= half) return i;
+      continue;
+    }
+    const p2 = cellCenter(a.to);
+    if (distToSegment(vx, vy, p1.x, p1.y, p2.x, p2.y) <= Math.max(8, PIECE * 0.2)) return i;
+  }
+  return -1;
+}
+
+function findSketchIndex(from: CellPoint, to: CellPoint): number {
+  return sketchArrows.findIndex(
+    (a) =>
+      a.from.x === from.x && a.from.y === from.y && a.to.x === to.x && a.to.y === to.y
+  );
+}
+
+/**
+ * 走子箭头：引擎提示箭头用的就是这一套笔触，推演箭头直接复用，
+ * 两种箭头在棋盘上是同一种视觉语言，只靠颜色区分。
+ * 形状是宽燕尾箭头，箭杆中点带一个圆形序号。
+ */
+function drawMoveArrow(
+  c: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  color: string,
+  label: string | null,
+  alpha: number,
+  scale = 1
+) {
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  if (len < 1) return;
+  const offY = (PIECE / 12.5) * scale;
+  const offX = (PIECE / 4.5) * scale;
+  const h = (PIECE / 6.5) * scale;
+  const tail = -PIECE / 4;
+  const rad = Math.atan2(y1 - y2, x1 - x2);
+  const d = PIECE / 8 + len / 2;
+
+  c.save();
+  c.globalAlpha = alpha;
+  c.translate(x1, y1);
+  c.rotate(rad);
+  c.fillStyle = color;
+  c.beginPath();
+  c.moveTo(tail, -offY);
+  c.lineTo(-len + offX, -offY);
+  c.lineTo(-len + offX + h / 2, -offY - h);
+  c.lineTo(-len, 0);
+  c.lineTo(-len + offX + h / 2, offY + h);
+  c.lineTo(-len + offX, offY);
+  c.lineTo(tail, offY);
+  c.closePath();
+  c.fill();
+  // 中点圆盘：序号就写在这上面
+  c.beginPath();
+  c.arc(-d, 0, (PIECE / 6) * scale, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+
+  if (label == null) return;
+  const nx = x1 - d * Math.cos(rad);
+  const ny = y1 - d * Math.sin(rad);
+  c.save();
+  c.globalAlpha = alpha;
+  c.fillStyle = "#FFFFFF";
+  c.font = `${(PIECE / 3.6) * scale}px "Microsoft YaHei UI", sans-serif`;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillText(label, nx, ny);
+  c.restore();
+}
+
+/** 「框」标记：只框这一格，线宽跟着粗细档走 */
+function drawSketchFrameMark(
+  c: CanvasRenderingContext2D,
+  cell: CellPoint,
+  scale: number,
+  color: string
+) {
+  const p = cellCenter(cell);
+  const half = PIECE * 0.4;
+  c.save();
+  c.strokeStyle = color;
+  c.lineWidth = Math.max(1.5, (PIECE / 22) * scale);
+  c.strokeRect(p.x - half, p.y - half, half * 2, half * 2);
+  c.restore();
+}
+
+function drawSketch(c: CanvasRenderingContext2D) {
+  if (!sketchReady.value) return;
+  const drag = sketchDrag && sketchDrag.active ? sketchDrag : null;
+  if (!sketchArrows.length && !drag) return;
+
+  const color = sketchColor();
+  const scale = sketchScale();
+
+  // 框标记不参与编号
+  for (const a of sketchArrows) {
+    if (isSketchFrame(a)) drawSketchFrameMark(c, a.from, scale, color);
+  }
+
+  let n = 0;
+  for (const a of sketchArrows) {
+    if (isSketchFrame(a)) continue;
+    n += 1;
+    const p1 = cellCenter(a.from);
+    const p2 = cellCenter(a.to);
+    drawMoveArrow(c, p1.x, p1.y, p2.x, p2.y, color, String(n), 1, scale);
+  }
+
+  // 拖拽中的预览：终点在格上就吸附到格心，出界就跟手
+  if (!drag) return;
+  const p1 = cellCenter(drag.from);
+  const sameCell = drag.to != null && drag.to.x === drag.from.x && drag.to.y === drag.from.y;
+  if (sameCell && drag.wentOut) {
+    drawSketchFrameMark(c, drag.from, scale, color);
+    return;
+  }
+  if (sameCell) return;
+  const p2 = drag.to ? cellCenter(drag.to) : { x: drag.x, y: drag.y };
+  if (Math.hypot(p2.x - p1.x, p2.y - p1.y) < PIECE * 0.18) return;
+  // 落点已有同一条箭头时显示「×」：松手就是把它删掉
+  const replacing = drag.to != null && findSketchIndex(drag.from, drag.to) >= 0;
+  drawMoveArrow(c, p1.x, p1.y, p2.x, p2.y, color, replacing ? "×" : String(n + 1), 1, scale);
+}
+
+function toggleSketchArrow(from: CellPoint, to: CellPoint) {
+  const i = findSketchIndex(from, to);
+  if (i >= 0) {
+    sketchArrows.splice(i, 1);
+    return;
+  }
+  if (sketchArrows.length >= SKETCH_MAX) sketchArrows.shift();
+  sketchArrows.push({ from: { ...from }, to: { ...to } });
+}
+
+function clearSketch() {
+  if (!sketchArrows.length && !sketchDrag) return;
+  sketchArrows = [];
+  detachSketch();
+  sketchDrag = null;
+  requestDraw();
+}
+
+function detachSketch() {
+  window.removeEventListener("pointermove", onSketchMove);
+  window.removeEventListener("pointerup", onSketchUp, true);
+  window.removeEventListener("pointercancel", onSketchCancel, true);
+}
+
+function beginSketch(e: PointerEvent) {
+  const p = viewPointAt(e.clientX, e.clientY);
+  if (!p || !p.cell) return;
+  // 上一次若是在棋盘外松的手，浏览器不会补 click，这里把标志复位，免得多吞一次真正的点击
+  sketchClickSuppressed = false;
+  sketchDrag = {
+    id: e.pointerId,
+    from: p.cell,
+    x: p.x,
+    y: p.y,
+    to: p.cell,
+    active: false,
+    wentOut: false,
+    startX: e.clientX,
+    startY: e.clientY
+  };
+  window.addEventListener("pointermove", onSketchMove);
+  window.addEventListener("pointerup", onSketchUp, true);
+  window.addEventListener("pointercancel", onSketchCancel, true);
+}
+
+function onSketchMove(e: PointerEvent) {
+  const d = sketchDrag;
+  if (!d || e.pointerId !== d.id) return;
+  if (!d.active) {
+    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < SKETCH_THRESHOLD) return;
+    d.active = true;
+    try {
+      canvas.value?.setPointerCapture(e.pointerId);
+    } catch {
+      // 个别环境不支持指针捕获，退化成 window 监听即可
+    }
+  }
+  const p = viewPointAt(e.clientX, e.clientY);
+  if (p) {
+    d.x = p.x;
+    d.y = p.y;
+    d.to = p.cell;
+    if (!p.cell || p.cell.x !== d.from.x || p.cell.y !== d.from.y) d.wentOut = true;
+  }
+  if (e.cancelable) e.preventDefault();
+  requestDraw();
+}
+
+function onSketchUp(e: PointerEvent) {
+  const d = sketchDrag;
+  if (!d || e.pointerId !== d.id) return;
+  detachSketch();
+  sketchDrag = null;
+  if (!d.active) {
+    requestDraw();
+    return;
+  }
+  // 这一下松手之后浏览器还会补一个 click，吞掉它，别被当成点选 / 走子
+  sketchClickSuppressed = true;
+  try {
+    canvas.value?.releasePointerCapture(e.pointerId);
+  } catch {
+    // 没捕获成功就不用释放
+  }
+  const p = viewPointAt(e.clientX, e.clientY);
+  const to = p?.cell ?? d.to;
+  if (to && (to.x !== d.from.x || to.y !== d.from.y)) {
+    toggleSketchArrow(d.from, to);
+  } else if (to && d.wentOut) {
+    // 拖出去又拖回起点：留一个框
+    toggleSketchArrow(to, to);
+  }
+  requestDraw();
+}
+
+function onSketchCancel(e: PointerEvent) {
+  if (sketchDrag && e.pointerId === sketchDrag.id) {
+    detachSketch();
+    sketchDrag = null;
+    requestDraw();
+  }
+}
+
+function consumeSketchClick(): boolean {
+  const was = sketchClickSuppressed;
+  sketchClickSuppressed = false;
+  return was;
+}
+
+/** 拖动中按 Esc 放弃这一次，已经画好的箭头不动 */
+function onSketchKey(e: KeyboardEvent) {
+  if (e.key !== "Escape" || !sketchDrag) return;
+  detachSketch();
+  sketchDrag = null;
+  requestDraw();
 }
 
 function draw() {
@@ -1535,6 +1868,7 @@ function draw() {
   if (sel) drawSelectionHalo(ctx, now, sel, reduce);
 
   drawTips(ctx);
+  drawSketch(ctx);
   drawCaptureBurst(ctx, now);
   hasFrame = true;
   texScale = viewScale;
@@ -1554,9 +1888,13 @@ function hitTestCell(clientX: number, clientY: number): CellPoint | null {
   return { x: viewX(col), y: viewY(row) };
 }
 
-/** 摆棋时按住棋盘上的棋子：拖过阈值就把它拿起来跟着光标走 */
+/** 摆棋时按住棋盘上的棋子：拖过阈值就把它拿起来跟着光标走；其余时候拖动用来画推演箭头 */
 function onPointerDown(e: PointerEvent) {
-  if (!props.editing || e.button !== 0) return;
+  if (!props.editing) {
+    if (sketchReady.value && e.button === 0) beginSketch(e);
+    return;
+  }
+  if (e.button !== 0) return;
   const cell = hitTestCell(e.clientX, e.clientY);
   if (!cell) return;
   const ch = (props.rows[cell.y] ?? "").charAt(cell.x);
@@ -1567,15 +1905,26 @@ function onPointerDown(e: PointerEvent) {
 function onClick(e: MouseEvent) {
   // 刚从棋盘上拖过来的那一下，不能再当成普通点击（否则会又被“拿起”一次）
   if (consumeDragClick()) return;
-  const el = canvas.value;
-  if (!el) return;
-  const rect = el.getBoundingClientRect();
-  const x = ((e.clientX - rect.left) * W) / rect.width;
-  const y = ((e.clientY - rect.top) * H) / rect.height;
-  const col = Math.floor((x - PADDING) / PIECE);
-  const row = Math.floor((y - PADDING) / PIECE);
-  if (col < 0 || col > 8 || row < 0 || row > 9) return;
-  emit("cellClick", viewX(col), viewY(row));
+  // 画完箭头松手的那一下同样要吞掉，否则会被当成一次点选
+  if (consumeSketchClick()) return;
+  const p = viewPointAt(e.clientX, e.clientY);
+  if (!p || !p.cell) return;
+  const cell = p.cell;
+  // 走子优先：格上有子，或正选着子（点空白可能是落子 / 取消选中），都交给上层。
+  // 只有这一击本来不产生棋盘动作时，才轮到删箭头 / 清空。
+  const ch = (props.rows[cell.y] ?? "").charAt(cell.x);
+  const boardActs = !!WORDS[ch] || props.selected != null;
+  if (!boardActs && sketchReady.value && sketchArrows.length) {
+    const hit = hitSketchArrow(p.x, p.y);
+    if (hit >= 0) {
+      sketchArrows.splice(hit, 1);
+      requestDraw();
+      return;
+    }
+    clearSketch();
+    return;
+  }
+  emit("cellClick", cell.x, cell.y);
 }
 
 function onContextMenu(e: MouseEvent) {
@@ -1602,6 +1951,8 @@ onMounted(() => {
   const el = canvas.value;
   if (!el) return;
   el.addEventListener("contextmenu", onContextMenu);
+  // 推演箭头拖动中按 Esc 放弃这一笔
+  window.addEventListener("keydown", onSketchKey);
   // 摆棋拖拽需要反向换算：把屏幕坐标交给棋盘来落格
   registerBoardHitTest(hitTestCell);
   ctx = el.getContext("2d");
@@ -1648,8 +1999,37 @@ watch(
   }
 );
 
+// —— 推演箭头 ——
+// 关掉开关、进摆棋、或者局面一变，之前那条推演线就不该留在棋盘上了。
+watch(sketchReady, (on) => {
+  if (!on) clearSketch();
+  requestDraw();
+});
+
+watch(
+  () => props.sketchArrows,
+  () => requestDraw()
+);
+
+watch(
+  () => props.rows,
+  () => {
+    if (sketchArrows.length || sketchDrag) clearSketch();
+  },
+  { deep: true }
+);
+
+// 换颜色 / 换粗细只影响观感，重画一帧就够
+watch(
+  () => [props.sketchColor, props.sketchWidth],
+  () => requestDraw()
+);
+
 onBeforeUnmount(() => {
   canvas.value?.removeEventListener("contextmenu", onContextMenu);
+  window.removeEventListener("keydown", onSketchKey);
+  detachSketch();
+  sketchDrag = null;
   unregisterBoardHitTest(hitTestCell);
   ro?.disconnect();
   ro = null;
@@ -1728,7 +2108,7 @@ watch(
   <canvas
     ref="canvas"
     class="board-canvas"
-    :class="{ 'can-drag': editing, dragging: dragState.active }"
+    :class="{ 'can-drag': editing, dragging: dragState.active, 'can-sketch': sketchReady }"
     @click="onClick"
     @pointerdown="onPointerDown"
   /></template>
@@ -1749,6 +2129,12 @@ watch(
 /* 摆棋时棋盘上的子能拖着换位置：按下去是「抓住」的手型 */
 .board-canvas.can-drag {
   cursor: grab;
+  touch-action: none;
+}
+
+/* 开启推演箭头后，拖动用来画箭头：十字光标，并禁止触屏把拖动当成滚动 */
+.board-canvas.can-sketch {
+  cursor: crosshair;
   touch-action: none;
 }
 

@@ -8,18 +8,18 @@ import { inTauri } from "../services/ipc";
 /** 更新清单与发布页都指向 GitHub Releases（tag 由 version-release 工作流生成） */
 export const RELEASE_PAGE = "https://github.com/zuorn/xiangqi/releases/latest";
 
-/** 「稍后」记住跳过的版本，静默检查时不再反复弹窗 */
-const SKIP_KEY = "update.skipVersion";
-/** 静默检查最短间隔，避免频繁请求 GitHub */
+/** 旧版本把「稍后」的版本号写进 localStorage，导致之后每次启动都不再提示，启动时要清掉 */
+const LEGACY_SKIP_KEY = "update.skipVersion";
+/** 启动后延迟多久开始检查：等窗口和棋盘渲染完再弹，不拖慢启动 */
+const STARTUP_DELAY = 5 * 1000;
+/** 启动检查失败（GitHub 超时、被代理拦截等）后的重试间隔，最多再试两次 */
+const RETRY_DELAYS = [15 * 1000, 45 * 1000];
+/** 手动检查的最短间隔，避免频繁请求 GitHub */
 const MIN_INTERVAL = 30 * 60 * 1000;
 
 export type InstallFlavor = "installed" | "portable" | "unknown";
 
 type PendingUpdate = Awaited<ReturnType<typeof check>>;
-
-function readSkip(): string {
-  return localStorage.getItem(SKIP_KEY) ?? "";
-}
 
 function describeError(e: unknown): string {
   const text = e instanceof Error ? e.message : String(e);
@@ -46,8 +46,6 @@ export const useUpdateStore = defineStore("update", () => {
   let pending: PendingUpdate = null;
   let lastChecked = 0;
   let initialized = false;
-  /** 这次弹窗是否由启动时的静默检查触发：只有这种「主动打扰」才记住用户点的「稍后」 */
-  let autoPrompted = false;
 
   const hasUpdate = computed(() => available.value != null);
   const flavorLabel = computed(() =>
@@ -62,8 +60,14 @@ export const useUpdateStore = defineStore("update", () => {
       : null;
   }
 
-  async function checkUpdate(silent = false) {
-    if (!inTauri() || checking.value || installing.value) return;
+  /**
+   * 查询 GitHub Releases。
+   * 返回值表示「这次检查本身是否成功」，与有没有新版本无关；
+   * 静默检查失败时把原因打到控制台，便于排查网络问题。
+   */
+  async function checkUpdate(silent = false): Promise<boolean> {
+    // 已经在查或正在安装：不必再重试
+    if (!inTauri() || checking.value || installing.value) return true;
     if (!silent) {
       open.value = true;
       error.value = "";
@@ -74,21 +78,32 @@ export const useUpdateStore = defineStore("update", () => {
       lastChecked = Date.now();
       checked.value = true;
       setPending(found);
-      // 静默检查：只有发现新版本且没被「稍后」忽略过才弹窗
-      if (found && (!silent || found.version !== readSkip())) {
-        autoPrompted = silent;
+      // 只要发现新版本就弹窗：启动自动检查与手动检查同一套规则，
+      // 「稍后」只关闭本次弹窗，不再把版本号记进本地存储，下次启动照样会提示。
+      if (found) {
         open.value = true;
       }
+      return true;
     } catch (e) {
-      if (!silent) error.value = describeError(e);
+      const message = describeError(e);
+      console.warn("[update] 检查失败：", e);
+      if (!silent) error.value = message;
+      return false;
     } finally {
       checking.value = false;
     }
   }
 
+  /** 启动检查：失败时按 RETRY_DELAYS 重试，网络抖动时不至于整次启动都收不到提示 */
+  function startupCheck(attempt = 0) {
+    void checkUpdate(true).then((ok) => {
+      if (ok || attempt >= RETRY_DELAYS.length) return;
+      window.setTimeout(() => startupCheck(attempt + 1), RETRY_DELAYS[attempt]);
+    });
+  }
+
   /** 工具栏入口：有已知更新就直接看结果，否则顺手查一次 */
   function openPanel() {
-    autoPrompted = false;
     open.value = true;
     error.value = "";
     if (!available.value && Date.now() - lastChecked > MIN_INTERVAL) {
@@ -99,11 +114,7 @@ export const useUpdateStore = defineStore("update", () => {
   function close() {
     open.value = false;
     error.value = "";
-    // 启动时自动弹出的更新提示点了「稍后」→ 本次启动内不再提示这个版本
-    if (autoPrompted && available.value && !installing.value) {
-      localStorage.setItem(SKIP_KEY, available.value.version);
-    }
-    autoPrompted = false;
+    // 「稍后」不记住版本：下次启动仍有新版本时会重新提示
   }
 
   async function install() {
@@ -134,7 +145,7 @@ export const useUpdateStore = defineStore("update", () => {
       // Windows 上安装器一启动，updater 就会结束当前进程，装完由安装器自动拉起新版本；
       // 走到这里说明是非 Windows 平台或安装流程异常返回。
       installing.value = false;
-      localStorage.removeItem(SKIP_KEY);
+      localStorage.removeItem(LEGACY_SKIP_KEY);
       if (!error.value) {
         error.value = "更新已安装，请手动重启 RCHESS 以完成切换。";
       }
@@ -166,9 +177,12 @@ export const useUpdateStore = defineStore("update", () => {
     } catch {
       flavor.value = "unknown";
     }
+    // 旧版可能残留的「跳过版本」记录：清掉，让用户重新收到提示
+    localStorage.removeItem(LEGACY_SKIP_KEY);
     // 开发环境下不自动检查，避免本地调试时反复弹窗；工具栏仍可手动检查
     if (import.meta.env.DEV) return;
-    window.setTimeout(() => void checkUpdate(true), 4000);
+    // 启动后延迟 5 秒检查：有新版本就弹框提示更新
+    window.setTimeout(startupCheck, STARTUP_DELAY);
   }
 
   return {

@@ -16,7 +16,9 @@ import {
 import { boardSkinById, boardStyleOf, boardThemeById } from "../services/boardTheme";
 import { pieceSkinById, pieceStyleOf, pieceThemeById } from "../services/pieceTheme";
 import type {
-  AnimateSpeed
+  AnimateSpeed,
+  SketchColor,
+  SketchWidth
 } from "../stores/settings";
 import BoardPreviewCanvas from "./BoardPreviewCanvas.vue";
 import SkinPickerDialog from "./SkinPickerDialog.vue";
@@ -30,7 +32,7 @@ const PIECE_PREVIEW_PIECES: Array<[string, number, number]> = [
 const emit = defineEmits<{ close: [] }>();
 
 const props = defineProps<{
-  initialTab?: "board" | "engine" | "link" | "about" | "shortcuts";
+  initialTab?: "board" | "engine" | "arrows" | "link" | "about" | "shortcuts";
 }>();
 
 const prefs = useSettingsStore();
@@ -39,11 +41,12 @@ const game = useGameStore();
 const link = useLinkStore();
 const updates = useUpdateStore();
 
-type TabId = "board" | "engine" | "link" | "about" | "shortcuts";
+type TabId = "board" | "engine" | "arrows" | "link" | "about" | "shortcuts";
 
 const tabs: { id: TabId; label: string; hint: string; color: string; icon: string }[] = [
   { id: "board", label: "棋盘与棋子", hint: "棋盘、棋子主题", color: "#d9813f", icon: "board" },
   { id: "engine", label: "引擎设置", hint: "引擎、思考时间、深度", color: "#2f7de1", icon: "chip" },
+  { id: "arrows", label: "箭头与标记", hint: "推演箭头、颜色与粗细", color: "#c2622e", icon: "arrow" },
   { id: "link", label: "连线设置", hint: "扫描与点击节奏", color: "#2c8a79", icon: "cursor" },
   { id: "shortcuts", label: "键盘快捷键", hint: "翻谱、引擎、棋局与显示", color: "#5b6ee1", icon: "keyboard" },
   { id: "about", label: "关于", hint: "版本与更新", color: "#7c5cdb", icon: "info" }
@@ -91,6 +94,9 @@ function setBoard(patch: {
   coords?: boolean;
   haloStrength?: number;
   haloWidth?: number;
+  sketchArrows?: boolean;
+  sketchColor?: SketchColor;
+  sketchWidth?: SketchWidth;
 }) {
   prefs.setBoard(patch);
 }
@@ -125,6 +131,20 @@ const ANIMATE_SPEEDS: { id: AnimateSpeed; label: string }[] = [
   { id: "fast", label: "快" },
   { id: "normal", label: "标准" },
   { id: "slow", label: "慢" }
+];
+
+/* 推演箭头的颜色与粗细：颜色同时给出色块，粗细只有三档 */
+const SKETCH_COLORS: { id: SketchColor; label: string; dot: string }[] = [
+  { id: "orange", label: "橙", dot: "#f08c1a" },
+  { id: "blue", label: "蓝", dot: "#3483ff" },
+  { id: "green", label: "绿", dot: "#2ea05a" },
+  { id: "purple", label: "紫", dot: "#8756c4" }
+];
+
+const SKETCH_WIDTHS: { id: SketchWidth; label: string }[] = [
+  { id: "thin", label: "细" },
+  { id: "normal", label: "标准" },
+  { id: "bold", label: "粗" }
 ];
 
 /* 皮肤：棋子 / 棋盘。两者都是「resources/skins 皮肤 + 程序化内置主题 + 自定义图片」。 */
@@ -477,792 +497,871 @@ function openIssues() {
     </header>
 
     <div class="settings-body">
-      <nav class="settings-nav">
-        <button
-          v-for="tab in tabs"
-          :key="tab.id"
-          class="nav-item"
-          type="button"
-          :class="{ active: active === tab.id }"
-          :aria-current="active === tab.id ? 'page' : undefined"
-          @click="active = tab.id"
-        >
-          <span class="nav-icon" :style="{ background: tab.color }">
-            <svg v-if="tab.icon === 'board'" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="3.5" y="3.5" width="17" height="17" rx="2" />
-              <path d="M3.5 12h17M12 3.5v17M7.5 3.5v17M16.5 3.5v17" />
-            </svg>
-            <svg v-else-if="tab.icon === 'chip'" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="6.5" y="6.5" width="11" height="11" rx="2" />
-              <rect x="10" y="10" width="4" height="4" rx="1" />
-              <path d="M9.5 6.5v-3M14.5 6.5v-3M9.5 17.5v3M14.5 17.5v3" />
-              <path d="M6.5 9.5h-3M6.5 14.5h-3M17.5 9.5h3M17.5 14.5h3" />
-            </svg>
-            <svg v-else-if="tab.icon === 'chart'" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 19V5M4 19h16" />
-              <path d="m7.5 15 3.5-4 3 2.5L19 8" />
-            </svg>
-            <svg v-else-if="tab.icon === 'cursor'" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m6 3 12 9-6 1.5L8.5 19 6 3Z" />
-            </svg>
-            <svg v-else-if="tab.icon === 'keyboard'" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="3" y="6" width="18" height="12" rx="2" />
-              <path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M6.5 13.5h.01M10 13.5h.01M13.5 13.5h.01M17 13.5h.01M9 15.5h6" />
-            </svg>
-            <svg v-else viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 11v5" />
-              <circle cx="12" cy="7.6" r="0.4" fill="currentColor" />
-            </svg>
-          </span>
-          <span class="nav-text">
-            <span class="nav-label">{{ tab.label }}</span>
-            <span class="nav-hint">{{ tab.hint }}</span>
-          </span>
-        </button>
-      </nav>
-
-      <section class="settings-main">
-        <!-- 棋盘与棋子 -->
-        <div v-if="active === 'board'" class="panel">
-          <header class="panel-head">
-            <h2>棋盘与棋子</h2>
-            <p class="panel-desc">只影响画面表现，不改变棋局与引擎计算。</p>
-          </header>
-
-          <div class="skin-layout">
-            <div class="skin-layout__board">
-              <BoardPreviewCanvas
-                :board-skin="prefs.skin.board"
-                :piece-skin="prefs.skin.piece"
-              />
-            </div>
-
-            <div class="skin-cards">
-              <div class="skin-card">
-                <div class="skin-card__preview piece-preview">
-                  <BoardPreviewCanvas
-                    :board-skin="prefs.skin.board"
-                    :piece-skin="prefs.skin.piece"
-                    :band="{ top: 0.1, bottom: 1.9 }"
-                    :preview-pieces="PIECE_PREVIEW_PIECES"
-                    fit="cover"
-                  />
-                </div>
-                <div class="skin-card__info">
-                  <span class="skin-card__label">棋子</span>
-                  <span class="skin-card__name">{{ pieceName }}</span>
-                </div>
-                <div class="skin-card__actions">
-                  <button class="btn primary-soft" type="button" @click="openPicker('piece')">
-                    更换
-                  </button>
-                </div>
-              </div>
-
-              <div class="skin-card">
-                <div class="skin-card__preview board-preview">
-                  <BoardPreviewCanvas
-                    :board-skin="prefs.skin.board"
-                    :piece-skin="prefs.skin.piece"
-                    :show-pieces="false"
-                    fit="cover"
-                  />
-                </div>
-                <div class="skin-card__info">
-                  <span class="skin-card__label">棋盘</span>
-                  <span class="skin-card__name">{{ boardName }}</span>
-                </div>
-                <div class="skin-card__actions">
-                  <button class="btn primary-soft" type="button" @click="openPicker('board')">
-                    更换
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="row last">
-              <div class="row-text">
-                <span class="row-label">深色模式用夜间棋盘</span>
-                <span class="row-hint">
-                  未选具体棋盘时生效：深色用黑檀木，浅色用胡桃木
-                </span>
-              </div>
-              <label class="switch">
-                <input
-                  type="checkbox"
-                  :checked="prefs.skin.darkBoard"
-                  @change="prefs.setSkin({ darkBoard: ($event.target as HTMLInputElement).checked })"
-                />
-                <span class="switch-track"><span class="switch-thumb"></span></span>
-              </label>
-            </div>
-          </div>
-
-          <div class="card block">
-            <div class="block-head">
-              <span class="block-title">动画速度</span>
-            </div>
-            <div class="preview-strip">
-              <BoardPreviewCanvas
-                :board-skin="prefs.skin.board"
-                :piece-skin="prefs.skin.piece"
-                :band="{ top: 5.35, bottom: 6.65 }"
-                :preview-pieces="[['C', 4, 6]]"
-                :animate-speed="prefs.board.animateSpeed"
-                fit="cover"
-              />
-            </div>
-            <div class="seg-track seg-track--4">
-              <button
-                v-for="opt in ANIMATE_SPEEDS"
-                :key="opt.id"
-                class="seg"
-                :class="{ on: prefs.board.animateSpeed === opt.id }"
-                type="button"
-                @click="setBoard({ animateSpeed: opt.id })"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-            <p class="block-note">
-              棋盘上的棋子按这个速度滑到目标格；选「关」则直接落下，不下位移动画。
-              走子动画只由这里控制，系统的「减少动画」只影响光晕呼吸这类装饰效果。
-            </p>
-          </div>
-
-          <div class="card">
-            <div class="row last">
-              <div class="row-text">
-                <span class="row-label">威胁提示</span>
-                <span class="row-hint">受威胁且无保护的己方棋子标红晕</span>
-              </div>
-              <label class="switch">
-                <input
-                  type="checkbox"
-                  :checked="prefs.board.showThreat"
-                  @change="setBoard({ showThreat: ($event.target as HTMLInputElement).checked })"
-                />
-                <span class="switch-track"><span class="switch-thumb"></span></span>
-              </label>
-            </div>
-          </div>
-
-          <div class="card block halo-card">
-            <div class="block-head">
-              <span class="block-title">光晕深浅</span>
-            </div>
-            <div class="preview-strip">
-              <BoardPreviewCanvas
-                :board-skin="prefs.skin.board"
-                :piece-skin="prefs.skin.piece"
-                :band="{ top: 0.8, bottom: 3.2 }"
-                :band-x="{ left: 1.8, right: 6.2 }"
-                :preview-pieces="HALO_PREVIEW_PIECES"
-                :halo-strength="prefs.board.haloStrength"
-                :halo-width="prefs.board.haloWidth"
-                fit="cover"
-              />
-            </div>
-            <div class="slider-row">
-              <span class="slider-label">深浅</span>
-              <input
-                class="slider"
-                type="range"
-                min="0"
-                max="100"
-                step="1"
-                :value="prefs.board.haloStrength"
-                @input="onHaloStrength"
-              />
-              <span class="slider-value">{{ prefs.board.haloStrength }}%</span>
-            </div>
-            <div class="slider-row">
-              <span class="slider-label">粗细</span>
-              <input
-                class="slider"
-                type="range"
-                min="0"
-                max="100"
-                step="1"
-                :value="prefs.board.haloWidth"
-                @input="onHaloWidth"
-              />
-              <span class="slider-value">{{ prefs.board.haloWidth }}%</span>
-            </div>
-            <p class="block-note">
-              「深浅」调节光晕浓淡，「粗细」调节光带内外宽度；左侧白光晕对应选中 / 落子，右侧红晕对应受威胁棋子。
-            </p>
-          </div>
-
-          <div class="card">
-            <div class="row last">
-              <div class="row-text">
-                <span class="row-label">线路编号</span>
-                <span class="row-hint">上下两边标出九条纵线，红方一至九、黑方 1 至 9，各按自己视角从右到左</span>
-              </div>
-              <label class="switch">
-                <input
-                  type="checkbox"
-                  :checked="prefs.board.coords"
-                  @change="setBoard({ coords: ($event.target as HTMLInputElement).checked })"
-                />
-                <span class="switch-track"><span class="switch-thumb"></span></span>
-              </label>
-            </div>
-          </div>
-
-          <footer class="panel-foot">
-            <button class="btn ghost" type="button" @click="resetBoard">恢复默认</button>
-            <span class="panel-tip">默认：标准动画、威胁提示与线路编号开启</span>
-          </footer>
-        </div>
-
-        <!-- 引擎设置 -->
-        <div v-else-if="active === 'engine'" class="panel">
-          <header class="panel-head">
-            <h2>引擎设置</h2>
-            <p class="panel-desc">引擎是可执行文件（UCI/UCCI 协议），添加后由本程序调用。</p>
-          </header>
-
-          <p v-if="engine.error" class="panel-error">{{ engine.error }}</p>
-
-          <div v-if="!engine.engines.length" class="empty">
-            <div class="empty-icon">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="7" y="7" width="10" height="10" rx="2" />
-                <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+      <!-- 分类导航 + 设置项整体装进一个容器，在窗口里居中，两侧留白对称 -->
+      <div class="settings-shell">
+        <nav class="settings-nav">
+          <button
+            v-for="tab in tabs"
+            :key="tab.id"
+            class="nav-item"
+            type="button"
+            :class="{ active: active === tab.id }"
+            :aria-current="active === tab.id ? 'page' : undefined"
+            @click="active = tab.id"
+          >
+            <span class="nav-icon" :style="{ background: tab.color }">
+              <svg v-if="tab.icon === 'board'" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3.5" y="3.5" width="17" height="17" rx="2" />
+                <path d="M3.5 12h17M12 3.5v17M7.5 3.5v17M16.5 3.5v17" />
               </svg>
-            </div>
-            <p class="empty-title">尚未添加引擎</p>
-            <p class="empty-hint">添加一个象棋引擎（.exe）后即可分析局面、让引擎执子或自动走子。</p>
-            <button class="btn primary" type="button" :disabled="busy" @click="addEngine">
-              {{ busy ? "正在探测…" : "添加引擎" }}
-            </button>
-          </div>
+              <svg v-else-if="tab.icon === 'chip'" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="6.5" y="6.5" width="11" height="11" rx="2" />
+                <rect x="10" y="10" width="4" height="4" rx="1" />
+                <path d="M9.5 6.5v-3M14.5 6.5v-3M9.5 17.5v3M14.5 17.5v3" />
+                <path d="M6.5 9.5h-3M6.5 14.5h-3M17.5 9.5h3M17.5 14.5h3" />
+              </svg>
+              <svg v-else-if="tab.icon === 'chart'" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 19V5M4 19h16" />
+                <path d="m7.5 15 3.5-4 3 2.5L19 8" />
+              </svg>
+              <svg v-else-if="tab.icon === 'arrow'" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 20 18.5 5.5" />
+                <path d="M11.5 5.5H18.5v7" />
+              </svg>
+              <svg v-else-if="tab.icon === 'cursor'" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 3 12 9-6 1.5L8.5 19 6 3Z" />
+              </svg>
+              <svg v-else-if="tab.icon === 'keyboard'" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="6" width="18" height="12" rx="2" />
+                <path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M6.5 13.5h.01M10 13.5h.01M13.5 13.5h.01M17 13.5h.01M9 15.5h6" />
+              </svg>
+              <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 11v5" />
+                <circle cx="12" cy="7.6" r="0.4" fill="currentColor" />
+              </svg>
+            </span>
+            <span class="nav-text">
+              <span class="nav-label">{{ tab.label }}</span>
+              <span class="nav-hint">{{ tab.hint }}</span>
+            </span>
+          </button>
+        </nav>
 
-          <template v-else>
-            <div class="card">
-              <div class="engine-current">
-                <div class="engine-mark">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <rect x="7" y="7" width="10" height="10" rx="2" />
-                    <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-                  </svg>
-                </div>
-                <div class="engine-meta">
-                  <span class="engine-name">{{ engine.selected || "未选择引擎" }}</span>
-                  <span class="engine-path" :title="engine.selectedConfig?.path">
-                    {{ engine.selectedConfig?.path || "请在下方列表中选择一个引擎" }}
-                  </span>
-                </div>
-                <span class="chip">{{ engine.selectedConfig?.protocol?.toUpperCase() || "—" }}</span>
-              </div>
-              <div class="engine-actions">
-                <button class="btn" type="button" :disabled="busy" @click="addEngine">
-                  {{ busy ? "正在探测…" : "添加引擎" }}
-                </button>
-                <button
-                  class="btn ghost danger"
-                  type="button"
-                  :disabled="!engine.selected || busy"
-                  @click="removeEngine"
-                >
-                  删除当前
-                </button>
-              </div>
-            </div>
+        <section class="settings-main">
+          <!-- 棋盘与棋子 -->
+          <div v-if="active === 'board'" class="panel">
+            <header class="panel-head">
+              <h2>棋盘与棋子</h2>
+              <p class="panel-desc">只影响画面表现，不改变棋局与引擎计算。</p>
+            </header>
 
-            <div v-if="engine.engines.length > 1" class="card list-card">
-              <p class="list-title">已添加 {{ engine.engines.length }} 个引擎</p>
-              <label
-                v-for="cfg in engine.engines"
-                :key="cfg.name"
-                class="engine-option"
-                :class="{ active: engine.selected === cfg.name }"
-              >
-                <input
-                  type="radio"
-                  name="engine"
-                  :value="cfg.name"
-                  :checked="engine.selected === cfg.name"
-                  @change="selectEngine(cfg.name)"
+            <div class="skin-layout">
+              <div class="skin-layout__board">
+                <BoardPreviewCanvas
+                  :board-skin="prefs.skin.board"
+                  :piece-skin="prefs.skin.piece"
                 />
-                <span class="engine-option-name">{{ cfg.name }}</span>
-                <span class="engine-option-path" :title="cfg.path">{{ cfg.path }}</span>
-              </label>
-            </div>
-
-            <div class="card">
-              <div class="row">
-                <div class="row-text">
-                  <span class="row-label">线程数</span>
-                  <span class="row-hint">
-                    {{
-                      threadsKey
-                        ? "多线程搜索，最多 12 线程，一般设成物理核心数"
-                        : "引擎未上报该项，按标准 UCI 名称 Threads 写入"
-                    }}
-                  </span>
-                </div>
-                <div class="stepper">
-                  <button
-                    class="stepper-btn"
-                    type="button"
-                    aria-label="减少线程数"
-                    :disabled="threadsValue <= 1"
-                    @click="
-                      stepEngineOption(threadsWriteKey, threadsValue, -1, 1, 12)
-                    "
-                  >
-                    <svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg>
-                  </button>
-                  <input
-                    class="stepper-input"
-                    type="text"
-                    inputmode="numeric"
-                    :value="threadsValue"
-                    @change="
-                      onEngineOption(
-                        threadsWriteKey,
-                        ($event.target as HTMLInputElement).value,
-                        1,
-                        12
-                      )
-                    "
-                  />
-                  <button
-                    class="stepper-btn"
-                    type="button"
-                    aria-label="增加线程数"
-                    :disabled="threadsValue >= 12"
-                    @click="
-                      stepEngineOption(threadsWriteKey, threadsValue, 1, 1, 12)
-                    "
-                  >
-                    <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
-                  </button>
-                </div>
               </div>
-              <div class="row last">
-                <div class="row-text">
-                  <span class="row-label">内存</span>
-                  <span class="row-hint">
-                    {{
-                      hashKey
-                        ? "置换表（Hash）大小，单位 MB；越大残局算得越深"
-                        : "引擎未上报该项，按标准 UCI 名称 Hash 写入"
-                    }}
-                  </span>
+
+              <div class="skin-cards">
+                <div class="skin-card">
+                  <div class="skin-card__preview piece-preview">
+                    <BoardPreviewCanvas
+                      :board-skin="prefs.skin.board"
+                      :piece-skin="prefs.skin.piece"
+                      :band="{ top: 0.1, bottom: 1.9 }"
+                      :preview-pieces="PIECE_PREVIEW_PIECES"
+                      fit="cover"
+                    />
+                  </div>
+                  <div class="skin-card__info">
+                    <span class="skin-card__label">棋子</span>
+                    <span class="skin-card__name">{{ pieceName }}</span>
+                  </div>
+                  <div class="skin-card__actions">
+                    <button class="btn primary-soft" type="button" @click="openPicker('piece')">
+                      更换
+                    </button>
+                  </div>
                 </div>
-                <div class="stepper">
-                  <button
-                    class="stepper-btn"
-                    type="button"
-                    aria-label="减少内存"
-                    :disabled="hashValue <= 1"
-                    @click="stepEngineOption(hashWriteKey, hashValue, -1, 1, 65536)"
-                  >
-                    <svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg>
-                  </button>
-                  <input
-                    class="stepper-input"
-                    type="text"
-                    inputmode="numeric"
-                    :value="hashValue"
-                    @change="
-                      onEngineOption(
-                        hashWriteKey,
-                        ($event.target as HTMLInputElement).value,
-                        1,
-                        65536
-                      )
-                    "
-                  />
-                  <button
-                    class="stepper-btn"
-                    type="button"
-                    aria-label="增加内存"
-                    :disabled="hashValue >= 65536"
-                    @click="stepEngineOption(hashWriteKey, hashValue, 1, 1, 65536)"
-                  >
-                    <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
-                  </button>
+
+                <div class="skin-card">
+                  <div class="skin-card__preview board-preview">
+                    <BoardPreviewCanvas
+                      :board-skin="prefs.skin.board"
+                      :piece-skin="prefs.skin.piece"
+                      :show-pieces="false"
+                      fit="cover"
+                    />
+                  </div>
+                  <div class="skin-card__info">
+                    <span class="skin-card__label">棋盘</span>
+                    <span class="skin-card__name">{{ boardName }}</span>
+                  </div>
+                  <div class="skin-card__actions">
+                    <button class="btn primary-soft" type="button" @click="openPicker('board')">
+                      更换
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <p class="inline-note">
-              线程数与内存在引擎启动时生效：改完会重启引擎进程，下一次分析用新配置。
-            </p>
-
             <div class="card">
-              <div class="row">
-                <div class="row-text">
-                  <span class="row-label">思考方式</span>
-                  <span class="row-hint">固定时间最稳，固定深度/节点便于复现同一手棋</span>
-                </div>
-                <select class="input select" :value="engine.playModel" @change="onThinkModel">
-                  <option value="time">固定时间</option>
-                  <option value="depth">固定深度</option>
-                  <option value="nodes">固定节点</option>
-                  <option value="infinite">无限思考</option>
-                </select>
-              </div>
-              <div class="row">
-                <div class="row-text">
-                  <span class="row-label">后台思考</span>
-                  <span class="row-hint">轮到你走时引擎继续在后台计算，评估条与提示实时刷新（占用 CPU）</span>
-                </div>
-                <label class="switch">
-                  <input
-                    type="checkbox"
-                    :checked="engine.background"
-                    @change="setBackground(($event.target as HTMLInputElement).checked)"
-                  />
-                  <span class="switch-track"><span class="switch-thumb"></span></span>
-                </label>
-              </div>
-              <div class="row">
-                <div class="row-text">
-                  <span class="row-label">三次重复自动换着</span>
-                  <span class="row-hint">引擎这一手会让同一局面第三次出现时，自动排掉它改走别的，避免来回重复、原地打转</span>
-                </div>
-                <label class="switch">
-                  <input
-                    type="checkbox"
-                    :checked="engine.autoSwapRepeat"
-                    @change="
-                      setAutoSwapRepeat(
-                        ($event.target as HTMLInputElement).checked
-                      )
-                    "
-                  />
-                  <span class="switch-track"><span class="switch-thumb"></span></span>
-                </label>
-              </div>
               <div class="row last">
                 <div class="row-text">
-                  <span class="row-label">最大深度</span>
-                  <span class="row-hint">固定时间模式下的深度上限，0 表示不限（先到时间或深度即停）</span>
+                  <span class="row-label">深色模式用夜间棋盘</span>
+                  <span class="row-hint">
+                    未选具体棋盘时生效：深色用黑檀木，浅色用胡桃木
+                  </span>
                 </div>
-                <div class="input-wrap">
+                <label class="switch">
                   <input
-                    class="input number"
-                    type="number"
-                    min="0"
-                    max="99"
-                    step="1"
-                    :value="engine.maxDepth"
-                    @change="onMaxDepth"
+                    type="checkbox"
+                    :checked="prefs.skin.darkBoard"
+                    @change="prefs.setSkin({ darkBoard: ($event.target as HTMLInputElement).checked })"
                   />
-                  <span class="input-unit">层</span>
-                </div>
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
               </div>
             </div>
 
             <div class="card block">
               <div class="block-head">
-                <span class="block-title">AI 每步想多久</span>
-                <span class="block-sum blue">{{ thinkSeconds }} 秒</span>
+                <span class="block-title">动画速度</span>
               </div>
-              <div class="seg-track">
-                <button
-                  v-for="s in TIME_PRESETS"
-                  :key="s"
-                  class="seg"
-                  :class="{ on: timeSelected === s }"
-                  type="button"
-                  @click="applySeconds(s)"
-                >
-                  {{ s }} 秒
-                </button>
-                <button
-                  class="seg"
-                  :class="{ on: timeSelected === 'custom' }"
-                  type="button"
-                  @click="onCustomSeconds"
-                >
-                  自定义
-                </button>
-              </div>
-              <div v-if="timeSelected === 'custom'" class="seg-input-row">
-                <input
-                  class="input number seg-num"
-                  type="number"
-                  min="0.1"
-                  max="600"
-                  step="0.5"
-                  :value="thinkSeconds"
-                  @change="onThinkValue"
+              <div class="preview-strip">
+                <BoardPreviewCanvas
+                  :board-skin="prefs.skin.board"
+                  :piece-skin="prefs.skin.piece"
+                  :band="{ top: 5.35, bottom: 6.65 }"
+                  :preview-pieces="[['C', 4, 6]]"
+                  :animate-speed="prefs.board.animateSpeed"
+                  fit="cover"
                 />
-                <span class="seg-unit">秒</span>
               </div>
-              <p v-if="thinkModelLabel" class="block-note">{{ thinkModelLabel }}</p>
+              <div class="seg-track seg-track--4">
+                <button
+                  v-for="opt in ANIMATE_SPEEDS"
+                  :key="opt.id"
+                  class="seg"
+                  :class="{ on: prefs.board.animateSpeed === opt.id }"
+                  type="button"
+                  @click="setBoard({ animateSpeed: opt.id })"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+              <p class="block-note">
+                棋盘上的棋子按这个速度滑到目标格；选「关」则直接落下，不下位移动画。
+                走子动画只由这里控制，系统的「减少动画」只影响光晕呼吸这类装饰效果。
+              </p>
             </div>
 
-            <div v-if="multipvAvailable" class="card block">
-              <div class="block-head">
-                <span class="block-title">同时看几条变化</span>
-                <span class="block-sum" :class="engine.multipv > 1 ? 'orange' : ''">
-                  {{ engine.multipv }} 条
-                </span>
-              </div>
-              <div class="seg-track">
-                <button
-                  v-for="n in MPV_OPTIONS"
-                  :key="n"
-                  class="seg"
-                  :class="{ on: engine.multipv === n, orange: engine.multipv === n }"
-                  type="button"
-                  :disabled="!engine.selected"
-                  @click="setMpv(n)"
-                >
-                  {{ n }}<span v-if="n === 1" class="seg-rec">推荐</span>
-                </button>
-                <button
-                  class="seg"
-                  :class="{ on: mpvCustom, orange: mpvCustom }"
-                  type="button"
-                  :disabled="!engine.selected"
-                  @click="setMpv(mpvCustom ? engine.multipv : 4)"
-                >
-                  自定义
-                </button>
-              </div>
-              <div v-if="mpvCustom" class="seg-input-row">
-                <input
-                  class="input number seg-num"
-                  type="number"
-                  min="1"
-                  max="10"
-                  :value="engine.multipv"
-                  @change="onMpvInput"
-                />
-                <span class="seg-unit">条</span>
-              </div>
-              <div v-if="engine.multipv > 1" class="seg-hint">
-                <span class="seg-hint-text">棋力会明显下降，每条都算得更浅</span>
-                <button class="seg-link" type="button" @click="setMpv(1)">
-                  改回 1 条
-                </button>
-              </div>
-            </div>
-          </template>
-        </div>
-
-        <!-- 连线设置 -->
-        <div v-else-if="active === 'link'" class="panel">
-          <header class="panel-head">
-            <h2>连线设置</h2>
-            <p class="panel-desc">
-              连线模式会截屏识别目标程序（如象棋软件、网页棋局），再把本程序的着法点过去。
-            </p>
-          </header>
-
-          <div class="card">
-            <div class="grid-2">
-              <label class="field">
-                <span class="field-label">扫描间隔</span>
-                <span class="input-wrap">
+            <div class="card">
+              <div class="row last">
+                <div class="row-text">
+                  <span class="row-label">威胁提示</span>
+                  <span class="row-hint">受威胁且无保护的己方棋子标红晕</span>
+                </div>
+                <label class="switch">
                   <input
-                    class="input number"
+                    type="checkbox"
+                    :checked="prefs.board.showThreat"
+                    @change="setBoard({ showThreat: ($event.target as HTMLInputElement).checked })"
+                  />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card block halo-card">
+              <div class="block-head">
+                <span class="block-title">光晕深浅</span>
+              </div>
+              <div class="preview-strip">
+                <BoardPreviewCanvas
+                  :board-skin="prefs.skin.board"
+                  :piece-skin="prefs.skin.piece"
+                  :band="{ top: 0.8, bottom: 3.2 }"
+                  :band-x="{ left: 1.8, right: 6.2 }"
+                  :preview-pieces="HALO_PREVIEW_PIECES"
+                  :halo-strength="prefs.board.haloStrength"
+                  :halo-width="prefs.board.haloWidth"
+                  fit="cover"
+                />
+              </div>
+              <div class="slider-row">
+                <span class="slider-label">深浅</span>
+                <input
+                  class="slider"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  :value="prefs.board.haloStrength"
+                  @input="onHaloStrength"
+                />
+                <span class="slider-value">{{ prefs.board.haloStrength }}%</span>
+              </div>
+              <div class="slider-row">
+                <span class="slider-label">粗细</span>
+                <input
+                  class="slider"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  :value="prefs.board.haloWidth"
+                  @input="onHaloWidth"
+                />
+                <span class="slider-value">{{ prefs.board.haloWidth }}%</span>
+              </div>
+              <p class="block-note">
+                「深浅」调节光晕浓淡，「粗细」调节光带内外宽度；左侧白光晕对应选中 / 落子，右侧红晕对应受威胁棋子。
+              </p>
+            </div>
+
+            <div class="card">
+              <div class="row last">
+                <div class="row-text">
+                  <span class="row-label">线路编号</span>
+                  <span class="row-hint">上下两边标出九条纵线，红方一至九、黑方 1 至 9，各按自己视角从右到左</span>
+                </div>
+                <label class="switch">
+                  <input
+                    type="checkbox"
+                    :checked="prefs.board.coords"
+                    @change="setBoard({ coords: ($event.target as HTMLInputElement).checked })"
+                  />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
+              </div>
+            </div>
+
+            <footer class="panel-foot">
+              <button class="btn ghost" type="button" @click="resetBoard">恢复默认</button>
+              <span class="panel-tip">默认：标准动画、威胁提示、线路编号与手绘推演箭头开启</span>
+            </footer>
+          </div>
+
+          <!-- 引擎设置 -->
+          <div v-else-if="active === 'engine'" class="panel">
+            <header class="panel-head">
+              <h2>引擎设置</h2>
+              <p class="panel-desc">引擎是可执行文件（UCI/UCCI 协议），添加后由本程序调用。</p>
+            </header>
+
+            <p v-if="engine.error" class="panel-error">{{ engine.error }}</p>
+
+            <div v-if="!engine.engines.length" class="empty">
+              <div class="empty-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="7" y="7" width="10" height="10" rx="2" />
+                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                </svg>
+              </div>
+              <p class="empty-title">尚未添加引擎</p>
+              <p class="empty-hint">添加一个象棋引擎（.exe）后即可分析局面、让引擎执子或自动走子。</p>
+              <button class="btn primary" type="button" :disabled="busy" @click="addEngine">
+                {{ busy ? "正在探测…" : "添加引擎" }}
+              </button>
+            </div>
+
+            <template v-else>
+              <div class="card">
+                <div class="engine-current">
+                  <div class="engine-mark">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="7" y="7" width="10" height="10" rx="2" />
+                      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                    </svg>
+                  </div>
+                  <div class="engine-meta">
+                    <span class="engine-name">{{ engine.selected || "未选择引擎" }}</span>
+                    <span class="engine-path" :title="engine.selectedConfig?.path">
+                      {{ engine.selectedConfig?.path || "请在下方列表中选择一个引擎" }}
+                    </span>
+                  </div>
+                  <span class="chip">{{ engine.selectedConfig?.protocol?.toUpperCase() || "—" }}</span>
+                </div>
+                <div class="engine-actions">
+                  <button class="btn" type="button" :disabled="busy" @click="addEngine">
+                    {{ busy ? "正在探测…" : "添加引擎" }}
+                  </button>
+                  <button
+                    class="btn ghost danger"
+                    type="button"
+                    :disabled="!engine.selected || busy"
+                    @click="removeEngine"
+                  >
+                    删除当前
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="engine.engines.length > 1" class="card list-card">
+                <p class="list-title">已添加 {{ engine.engines.length }} 个引擎</p>
+                <label
+                  v-for="cfg in engine.engines"
+                  :key="cfg.name"
+                  class="engine-option"
+                  :class="{ active: engine.selected === cfg.name }"
+                >
+                  <input
+                    type="radio"
+                    name="engine"
+                    :value="cfg.name"
+                    :checked="engine.selected === cfg.name"
+                    @change="selectEngine(cfg.name)"
+                  />
+                  <span class="engine-option-name">{{ cfg.name }}</span>
+                  <span class="engine-option-path" :title="cfg.path">{{ cfg.path }}</span>
+                </label>
+              </div>
+
+              <div class="card">
+                <div class="row">
+                  <div class="row-text">
+                    <span class="row-label">线程数</span>
+                    <span class="row-hint">
+                      {{
+                        threadsKey
+                          ? "多线程搜索，最多 12 线程，一般设成物理核心数"
+                          : "引擎未上报该项，按标准 UCI 名称 Threads 写入"
+                      }}
+                    </span>
+                  </div>
+                  <div class="stepper">
+                    <button
+                      class="stepper-btn"
+                      type="button"
+                      aria-label="减少线程数"
+                      :disabled="threadsValue <= 1"
+                      @click="
+                        stepEngineOption(threadsWriteKey, threadsValue, -1, 1, 12)
+                      "
+                    >
+                      <svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg>
+                    </button>
+                    <input
+                      class="stepper-input"
+                      type="text"
+                      inputmode="numeric"
+                      :value="threadsValue"
+                      @change="
+                        onEngineOption(
+                          threadsWriteKey,
+                          ($event.target as HTMLInputElement).value,
+                          1,
+                          12
+                        )
+                      "
+                    />
+                    <button
+                      class="stepper-btn"
+                      type="button"
+                      aria-label="增加线程数"
+                      :disabled="threadsValue >= 12"
+                      @click="
+                        stepEngineOption(threadsWriteKey, threadsValue, 1, 1, 12)
+                      "
+                    >
+                      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="row last">
+                  <div class="row-text">
+                    <span class="row-label">内存</span>
+                    <span class="row-hint">
+                      {{
+                        hashKey
+                          ? "置换表（Hash）大小，单位 MB；越大残局算得越深"
+                          : "引擎未上报该项，按标准 UCI 名称 Hash 写入"
+                      }}
+                    </span>
+                  </div>
+                  <div class="stepper">
+                    <button
+                      class="stepper-btn"
+                      type="button"
+                      aria-label="减少内存"
+                      :disabled="hashValue <= 1"
+                      @click="stepEngineOption(hashWriteKey, hashValue, -1, 1, 65536)"
+                    >
+                      <svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg>
+                    </button>
+                    <input
+                      class="stepper-input"
+                      type="text"
+                      inputmode="numeric"
+                      :value="hashValue"
+                      @change="
+                        onEngineOption(
+                          hashWriteKey,
+                          ($event.target as HTMLInputElement).value,
+                          1,
+                          65536
+                        )
+                      "
+                    />
+                    <button
+                      class="stepper-btn"
+                      type="button"
+                      aria-label="增加内存"
+                      :disabled="hashValue >= 65536"
+                      @click="stepEngineOption(hashWriteKey, hashValue, 1, 1, 65536)"
+                    >
+                      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <p class="inline-note">
+                线程数与内存在引擎启动时生效：改完会重启引擎进程，下一次分析用新配置。
+              </p>
+
+              <div class="card">
+                <div class="row">
+                  <div class="row-text">
+                    <span class="row-label">思考方式</span>
+                    <span class="row-hint">固定时间最稳，固定深度/节点便于复现同一手棋</span>
+                  </div>
+                  <select class="input select" :value="engine.playModel" @change="onThinkModel">
+                    <option value="time">固定时间</option>
+                    <option value="depth">固定深度</option>
+                    <option value="nodes">固定节点</option>
+                    <option value="infinite">无限思考</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <div class="row-text">
+                    <span class="row-label">后台思考</span>
+                    <span class="row-hint">轮到你走时引擎继续在后台计算，评估条与提示实时刷新（占用 CPU）</span>
+                  </div>
+                  <label class="switch">
+                    <input
+                      type="checkbox"
+                      :checked="engine.background"
+                      @change="setBackground(($event.target as HTMLInputElement).checked)"
+                    />
+                    <span class="switch-track"><span class="switch-thumb"></span></span>
+                  </label>
+                </div>
+                <div class="row">
+                  <div class="row-text">
+                    <span class="row-label">三次重复自动换着</span>
+                    <span class="row-hint">引擎这一手会让同一局面第三次出现时，自动排掉它改走别的，避免来回重复、原地打转</span>
+                  </div>
+                  <label class="switch">
+                    <input
+                      type="checkbox"
+                      :checked="engine.autoSwapRepeat"
+                      @change="
+                        setAutoSwapRepeat(
+                          ($event.target as HTMLInputElement).checked
+                        )
+                      "
+                    />
+                    <span class="switch-track"><span class="switch-thumb"></span></span>
+                  </label>
+                </div>
+                <div class="row last">
+                  <div class="row-text">
+                    <span class="row-label">最大深度</span>
+                    <span class="row-hint">固定时间模式下的深度上限，0 表示不限（先到时间或深度即停）</span>
+                  </div>
+                  <div class="input-wrap">
+                    <input
+                      class="input number"
+                      type="number"
+                      min="0"
+                      max="99"
+                      step="1"
+                      :value="engine.maxDepth"
+                      @change="onMaxDepth"
+                    />
+                    <span class="input-unit">层</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card block">
+                <div class="block-head">
+                  <span class="block-title">AI 每步想多久</span>
+                  <span class="block-sum blue">{{ thinkSeconds }} 秒</span>
+                </div>
+                <div class="seg-track">
+                  <button
+                    v-for="s in TIME_PRESETS"
+                    :key="s"
+                    class="seg"
+                    :class="{ on: timeSelected === s }"
+                    type="button"
+                    @click="applySeconds(s)"
+                  >
+                    {{ s }} 秒
+                  </button>
+                  <button
+                    class="seg"
+                    :class="{ on: timeSelected === 'custom' }"
+                    type="button"
+                    @click="onCustomSeconds"
+                  >
+                    自定义
+                  </button>
+                </div>
+                <div v-if="timeSelected === 'custom'" class="seg-input-row">
+                  <input
+                    class="input number seg-num"
+                    type="number"
+                    min="0.1"
+                    max="600"
+                    step="0.5"
+                    :value="thinkSeconds"
+                    @change="onThinkValue"
+                  />
+                  <span class="seg-unit">秒</span>
+                </div>
+                <p v-if="thinkModelLabel" class="block-note">{{ thinkModelLabel }}</p>
+              </div>
+
+              <div v-if="multipvAvailable" class="card block">
+                <div class="block-head">
+                  <span class="block-title">同时看几条变化</span>
+                  <span class="block-sum" :class="engine.multipv > 1 ? 'orange' : ''">
+                    {{ engine.multipv }} 条
+                  </span>
+                </div>
+                <div class="seg-track">
+                  <button
+                    v-for="n in MPV_OPTIONS"
+                    :key="n"
+                    class="seg"
+                    :class="{ on: engine.multipv === n, orange: engine.multipv === n }"
+                    type="button"
+                    :disabled="!engine.selected"
+                    @click="setMpv(n)"
+                  >
+                    {{ n }}<span v-if="n === 1" class="seg-rec">推荐</span>
+                  </button>
+                  <button
+                    class="seg"
+                    :class="{ on: mpvCustom, orange: mpvCustom }"
+                    type="button"
+                    :disabled="!engine.selected"
+                    @click="setMpv(mpvCustom ? engine.multipv : 4)"
+                  >
+                    自定义
+                  </button>
+                </div>
+                <div v-if="mpvCustom" class="seg-input-row">
+                  <input
+                    class="input number seg-num"
                     type="number"
                     min="1"
-                    max="60000"
-                    v-model.number="linkDraft.scanTime"
-                    @change="saveLink"
+                    max="10"
+                    :value="engine.multipv"
+                    @change="onMpvInput"
                   />
-                  <span class="input-unit">ms</span>
-                </span>
-                <span class="field-hint">多久重新截屏识别一次棋盘</span>
-              </label>
-              <label class="field">
-                <span class="field-label">点击延迟</span>
-                <span class="input-wrap">
+                  <span class="seg-unit">条</span>
+                </div>
+                <div v-if="engine.multipv > 1" class="seg-hint">
+                  <span class="seg-hint-text">棋力会明显下降，每条都算得更浅</span>
+                  <button class="seg-link" type="button" @click="setMpv(1)">
+                    改回 1 条
+                  </button>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <!-- 箭头与标记 -->
+          <div v-else-if="active === 'arrows'" class="panel">
+            <header class="panel-head">
+              <h2>箭头与标记</h2>
+              <p class="panel-desc">棋盘上箭头与标记类显示项的开关和样式。</p>
+            </header>
+
+            <div class="card block">
+              <div class="block-head">
+                <span class="block-title">推演箭头</span>
+              </div>
+              <div class="row">
+                <div class="row-text">
+                  <span class="row-label">手绘推演箭头</span>
+                  <span class="row-hint">
+                    按住棋盘拖出箭头来推演；拖出去又拖回起点留一个框，点箭头删一条，点空白全清，Esc 放弃当前这一笔
+                  </span>
+                </div>
+                <label class="switch">
                   <input
-                    class="input number"
-                    type="number"
-                    min="0"
-                    max="60000"
-                    v-model.number="linkDraft.clickDelay"
-                    @change="saveLink"
+                    type="checkbox"
+                    :checked="prefs.board.sketchArrows"
+                    @change="setBoard({ sketchArrows: ($event.target as HTMLInputElement).checked })"
                   />
-                  <span class="input-unit">ms</span>
-                </span>
-                <span class="field-hint">鼠标按下与抬起之间的停顿</span>
-              </label>
-              <label class="field">
-                <span class="field-label">走法间隔</span>
-                <span class="input-wrap">
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
+              </div>
+              <div v-if="prefs.board.sketchArrows" class="sketch-style">
+                <div class="sketch-line">
+                  <span class="sketch-label">颜色</span>
+                  <div class="swatch-row">
+                    <button
+                      v-for="c in SKETCH_COLORS"
+                      :key="c.id"
+                      type="button"
+                      class="swatch"
+                      :class="{ on: prefs.board.sketchColor === c.id }"
+                      :style="{ background: c.dot }"
+                      :title="c.label"
+                      :aria-label="`箭头颜色：${c.label}`"
+                      @click="setBoard({ sketchColor: c.id })"
+                    />
+                  </div>
+                </div>
+                <div class="sketch-line">
+                  <span class="sketch-label">粗细</span>
+                  <div class="seg-track seg-track--3">
+                    <button
+                      v-for="t in SKETCH_WIDTHS"
+                      :key="t.id"
+                      class="seg"
+                      :class="{ on: prefs.board.sketchWidth === t.id }"
+                      type="button"
+                      @click="setBoard({ sketchWidth: t.id })"
+                    >
+                      {{ t.label }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <p class="block-note">
+                箭头按画下的顺序自动编号，多条挤在一起时序号会沿箭杆自动避让；
+                局面一变（走子、悔棋、切换棋谱）会自动清空。
+              </p>
+            </div>
+
+            <footer class="panel-foot">
+              <button class="btn ghost" type="button" @click="resetBoard">恢复默认</button>
+              <span class="panel-tip">默认：手绘推演箭头开启、橙色、标准粗细</span>
+            </footer>
+          </div>
+
+          <!-- 连线设置 -->
+          <div v-else-if="active === 'link'" class="panel">
+            <header class="panel-head">
+              <h2>连线设置</h2>
+              <p class="panel-desc">
+                连线模式会截屏识别目标程序（如象棋软件、网页棋局），再把本程序的着法点过去。
+              </p>
+            </header>
+
+            <div class="card">
+              <div class="grid-2">
+                <label class="field">
+                  <span class="field-label">扫描间隔</span>
+                  <span class="input-wrap">
+                    <input
+                      class="input number"
+                      type="number"
+                      min="1"
+                      max="60000"
+                      v-model.number="linkDraft.scanTime"
+                      @change="saveLink"
+                    />
+                    <span class="input-unit">ms</span>
+                  </span>
+                  <span class="field-hint">多久重新截屏识别一次棋盘</span>
+                </label>
+                <label class="field">
+                  <span class="field-label">点击延迟</span>
+                  <span class="input-wrap">
+                    <input
+                      class="input number"
+                      type="number"
+                      min="0"
+                      max="60000"
+                      v-model.number="linkDraft.clickDelay"
+                      @change="saveLink"
+                    />
+                    <span class="input-unit">ms</span>
+                  </span>
+                  <span class="field-hint">鼠标按下与抬起之间的停顿</span>
+                </label>
+                <label class="field">
+                  <span class="field-label">走法间隔</span>
+                  <span class="input-wrap">
+                    <input
+                      class="input number"
+                      type="number"
+                      min="0"
+                      max="60000"
+                      v-model.number="linkDraft.moveDelay"
+                      @change="saveLink"
+                    />
+                    <span class="input-unit">ms</span>
+                  </span>
+                  <span class="field-hint">两次走子之间的最小间隔</span>
+                </label>
+                <label class="field">
+                  <span class="field-label">确认间隔</span>
+                  <span class="input-wrap">
+                    <input
+                      class="input number"
+                      type="number"
+                      min="0"
+                      max="60000"
+                      :disabled="!linkDraft.animation"
+                      v-model.number="linkDraft.animationDelay"
+                      @change="saveLink"
+                    />
+                    <span class="input-unit">ms</span>
+                  </span>
+                  <span class="field-hint">等落子动画播完后再次扫描的等待</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="row">
+                <div class="row-text">
+                  <span class="row-label">动画确认</span>
+                  <span class="row-hint">检测到落子动画时，等动画结束再确认局面已更新</span>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" v-model="linkDraft.animation" @change="saveLink" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
+              </div>
+              <div class="row last">
+                <div class="row-text">
+                  <span class="row-label">混合识别</span>
+                  <span class="row-hint">当前版本只用 YOLO 识别，模板匹配待接入（此开关暂不生效）</span>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" v-model="linkDraft.mixed" @change="saveLink" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
+              </div>
+            </div>
+
+            <footer class="panel-foot">
+              <button class="btn ghost" type="button" @click="resetLink">恢复默认</button>
+              <span class="panel-tip">默认：扫描 / 点击 / 走法 / 确认 均为 200ms</span>
+            </footer>
+          </div>
+
+          <!-- 键盘快捷键 -->
+          <div v-else-if="active === 'shortcuts'" class="panel">
+            <header class="panel-head">
+              <h2>键盘快捷键</h2>
+              <p class="panel-desc">在对弈与分析页面直接用键盘操作；输入框聚焦时快捷键不会触发。</p>
+            </header>
+
+            <div class="card">
+              <div class="row last">
+                <div class="row-text">
+                  <span class="row-label">使用键盘快捷键</span>
+                  <span class="row-hint">关闭后下列组合键一律不响应</span>
+                </div>
+                <label class="switch">
                   <input
-                    class="input number"
-                    type="number"
-                    min="0"
-                    max="60000"
-                    v-model.number="linkDraft.moveDelay"
-                    @change="saveLink"
+                    type="checkbox"
+                    :checked="prefs.shortcuts.enabled"
+                    @change="setShortcutEnabled(($event.target as HTMLInputElement).checked)"
                   />
-                  <span class="input-unit">ms</span>
-                </span>
-                <span class="field-hint">两次走子之间的最小间隔</span>
-              </label>
-              <label class="field">
-                <span class="field-label">确认间隔</span>
-                <span class="input-wrap">
-                  <input
-                    class="input number"
-                    type="number"
-                    min="0"
-                    max="60000"
-                    :disabled="!linkDraft.animation"
-                    v-model.number="linkDraft.animationDelay"
-                    @change="saveLink"
-                  />
-                  <span class="input-unit">ms</span>
-                </span>
-                <span class="field-hint">等落子动画播完后再次扫描的等待</span>
-              </label>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="row">
-              <div class="row-text">
-                <span class="row-label">动画确认</span>
-                <span class="row-hint">检测到落子动画时，等动画结束再确认局面已更新</span>
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
               </div>
-              <label class="switch">
-                <input type="checkbox" v-model="linkDraft.animation" @change="saveLink" />
-                <span class="switch-track"><span class="switch-thumb"></span></span>
-              </label>
             </div>
-            <div class="row last">
-              <div class="row-text">
-                <span class="row-label">混合识别</span>
-                <span class="row-hint">当前版本只用 YOLO 识别，模板匹配待接入（此开关暂不生效）</span>
+
+            <div v-for="group in shortcutGroups" :key="group.id" class="card block shortcut-group">
+              <div class="block-head">
+                <span class="block-title">{{ group.title }}</span>
               </div>
-              <label class="switch">
-                <input type="checkbox" v-model="linkDraft.mixed" @change="saveLink" />
-                <span class="switch-track"><span class="switch-thumb"></span></span>
-              </label>
-            </div>
-          </div>
-
-          <footer class="panel-foot">
-            <button class="btn ghost" type="button" @click="resetLink">恢复默认</button>
-            <span class="panel-tip">默认：扫描 / 点击 / 走法 / 确认 均为 200ms</span>
-          </footer>
-        </div>
-
-        <!-- 键盘快捷键 -->
-        <div v-else-if="active === 'shortcuts'" class="panel">
-          <header class="panel-head">
-            <h2>键盘快捷键</h2>
-            <p class="panel-desc">在对弈与分析页面直接用键盘操作；输入框聚焦时快捷键不会触发。</p>
-          </header>
-
-          <div class="card">
-            <div class="row last">
-              <div class="row-text">
-                <span class="row-label">使用键盘快捷键</span>
-                <span class="row-hint">关闭后下列组合键一律不响应</span>
-              </div>
-              <label class="switch">
-                <input
-                  type="checkbox"
-                  :checked="prefs.shortcuts.enabled"
-                  @change="setShortcutEnabled(($event.target as HTMLInputElement).checked)"
-                />
-                <span class="switch-track"><span class="switch-thumb"></span></span>
-              </label>
-            </div>
-          </div>
-
-          <div v-for="group in shortcutGroups" :key="group.id" class="card block shortcut-group">
-            <div class="block-head">
-              <span class="block-title">{{ group.title }}</span>
-            </div>
-            <div
-              v-for="def in group.items"
-              :key="def.id"
-              class="shortcut-row"
-              :class="{ last: def === group.items[group.items.length - 1] }"
-            >
-              <span class="shortcut-label">{{ def.label }}</span>
-              <span class="shortcut-keys">
-                <span v-for="key in shortcutCombo(def)" :key="key" class="key-chip">{{ key }}</span>
-              </span>
-            </div>
-          </div>
-
-          <footer class="panel-foot">
-            <button class="btn ghost" type="button" @click="resetShortcuts">全部恢复默认</button>
-            <span class="panel-tip">默认组合键与本页列出的一致</span>
-          </footer>
-        </div>
-
-        <!-- 关于 -->
-        <div v-else class="panel">
-          <header class="panel-head">
-            <h2>关于</h2>
-            <p class="panel-desc">RCHESS · 中国象棋桌面端，本地引擎 + 连线对弈。</p>
-          </header>
-
-          <div class="card">
-            <div class="row">
-              <div class="row-text">
-                <span class="row-label">版本号</span>
-                <span class="row-hint">
-                  {{ updates.flavorLabel }} · Tauri 2 + Vue 3
+              <div
+                v-for="def in group.items"
+                :key="def.id"
+                class="shortcut-row"
+                :class="{ last: def === group.items[group.items.length - 1] }"
+              >
+                <span class="shortcut-label">{{ def.label }}</span>
+                <span class="shortcut-keys">
+                  <span v-for="key in shortcutCombo(def)" :key="key" class="key-chip">{{ key }}</span>
                 </span>
               </div>
-              <span class="value-text">v{{ version }}</span>
             </div>
-            <div class="row">
-              <div class="row-text">
-                <span class="row-label">检查更新</span>
-                <span class="row-hint">
-                  {{ updates.checking ? "正在查询 GitHub Releases…" : "从 GitHub Releases 拉取最新版本信息" }}
-                </span>
-              </div>
-              <button class="btn" type="button" :disabled="updates.checking" @click="checkUpdate">
-                {{ updates.checking ? "检查中…" : "检查更新" }}
-              </button>
-            </div>
-            <div class="row">
-              <div class="row-text">
-                <span class="row-label">问题反馈</span>
-                <span class="row-hint">遇到 Bug、建议新功能或提交棋谱问题，欢迎到 Issues 反馈</span>
-              </div>
-              <button class="btn btn--link primary-soft" type="button" @click="openIssues">
-                <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48l-.01-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85l-.01 2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
-                </svg>
-                提交 Issues
-              </button>
-            </div>
-            <div class="row last">
-              <div class="row-text">
-                <span class="row-label">GitHub</span>
-                <span class="row-hint">源码、Issue 与 Releases 都在这个仓库</span>
-              </div>
-              <button class="btn btn--link" type="button" @click="openGithub">
-                <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48l-.01-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85l-.01 2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
-                </svg>
-                github.com/zuorn/xiangqi
-              </button>
-            </div>
+
+            <footer class="panel-foot">
+              <button class="btn ghost" type="button" @click="resetShortcuts">全部恢复默认</button>
+              <span class="panel-tip">默认组合键与本页列出的一致</span>
+            </footer>
           </div>
 
-          <p class="about-note">
-            界面偏好存在本机，换机器不会同步；引擎与棋谱数据保存在应用配置目录。
-          </p>
-        </div>
-      </section>
+          <!-- 关于 -->
+          <div v-else class="panel">
+            <header class="panel-head">
+              <h2>关于</h2>
+              <p class="panel-desc">RCHESS · 中国象棋桌面端，本地引擎 + 连线对弈。</p>
+            </header>
+
+            <div class="card">
+              <div class="row">
+                <div class="row-text">
+                  <span class="row-label">版本号</span>
+                  <span class="row-hint">
+                    {{ updates.flavorLabel }} · Tauri 2 + Vue 3
+                  </span>
+                </div>
+                <span class="value-text">v{{ version }}</span>
+              </div>
+              <div class="row">
+                <div class="row-text">
+                  <span class="row-label">检查更新</span>
+                  <span class="row-hint">
+                    {{ updates.checking ? "正在查询 GitHub Releases…" : "从 GitHub Releases 拉取最新版本信息" }}
+                  </span>
+                </div>
+                <button class="btn" type="button" :disabled="updates.checking" @click="checkUpdate">
+                  {{ updates.checking ? "检查中…" : "检查更新" }}
+                </button>
+              </div>
+              <div class="row">
+                <div class="row-text">
+                  <span class="row-label">问题反馈</span>
+                  <span class="row-hint">遇到 Bug、建议新功能或提交棋谱问题，欢迎到 Issues 反馈</span>
+                </div>
+                <button class="btn btn--link primary-soft" type="button" @click="openIssues">
+                  <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48l-.01-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85l-.01 2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
+                  </svg>
+                  提交 Issues
+                </button>
+              </div>
+              <div class="row last">
+                <div class="row-text">
+                  <span class="row-label">GitHub</span>
+                  <span class="row-hint">源码、Issue 与 Releases 都在这个仓库</span>
+                </div>
+                <button class="btn btn--link" type="button" @click="openGithub">
+                  <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48l-.01-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85l-.01 2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
+                  </svg>
+                  github.com/zuorn/xiangqi
+                </button>
+              </div>
+            </div>
+
+            <p class="about-note">
+              界面偏好存在本机，换机器不会同步；引擎与棋谱数据保存在应用配置目录。
+            </p>
+          </div>
+        </section>
+      </div>
     </div>
 
     <SkinPickerDialog
@@ -1279,6 +1378,7 @@ function openIssues() {
 .settings-page {
   /* 设置现在是内容区里的一个页面：左侧导航栏保持可见，
      所以不再铺满整个窗口，而是占满 .game-main 的剩余空间 */
+  --settings-max: 1080px;
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
@@ -1287,6 +1387,9 @@ function openIssues() {
   flex-direction: column;
   background: var(--bg);
   color: var(--fg);
+  /* 右侧借出 .game-shell 的 10px 留白：页面铺到窗口边缘，
+     滚动条才会贴着窗口最右侧 */
+  margin-right: -10px;
 }
 
 .settings-head {
@@ -1294,9 +1397,13 @@ function openIssues() {
   align-items: center;
   gap: 12px;
   flex: none;
-  padding: 12px 20px;
+  /* 左右内边距跟着居中容器算：返回按钮与下方分类导航左缘对齐 */
+  padding: 12px max(20px, calc((100% - var(--settings-max)) / 2));
   border-bottom: 1px solid var(--border);
-  background: var(--bg-panel);
+  /* 半透明 + 毛玻璃：底色与页面一致，内容从下方掠过时呈现磨砂效果 */
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  backdrop-filter: blur(14px) saturate(1.15);
 }
 
 .head-back {
@@ -1305,6 +1412,8 @@ function openIssues() {
   gap: 12px;
   flex: 1 1 auto;
   min-width: 0;
+  /* 比分类导航左缘再往左一点，和导航列形成同一根视觉竖线 */
+  margin-left: -8px;
   padding: 6px 10px 6px 4px;
   border: 0;
   border-radius: 10px;
@@ -1400,7 +1509,24 @@ function openIssues() {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
-  align-items: stretch;
+  align-items: flex-start;
+  /* 分类导航与设置项作为一个整体在窗口里居中：容器定宽、左右自动留白 */
+  justify-content: center;
+  /* 整页只有这一根滚动条，贴在窗口最右侧 */
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* 两侧都预留滚动条槽位，居中的容器不会因为滚动条出现而左右偏移 */
+  scrollbar-gutter: stable both-edges;
+}
+
+/* 设置内容的唯一容器：左侧分类导航 + 右侧设置项，整体居中 */
+.settings-shell {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  max-width: var(--settings-max);
+  min-width: 0;
+  min-height: 0;
 }
 
 .settings-nav {
@@ -1409,9 +1535,12 @@ function openIssues() {
   flex-direction: column;
   gap: 4px;
   padding: 20px 12px;
-  border-right: 1px solid var(--border);
-  background: var(--bg-panel);
-  overflow-y: auto;
+  /* 导航列与页面同底色，不再用一条竖线把它和正文切开 */
+  background: var(--bg);
+  /* 内容滚动时分类导航停在顶部 */
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
 }
 
 .nav-item {
@@ -1493,7 +1622,6 @@ function openIssues() {
 .settings-main {
   flex: 1 1 auto;
   min-width: 0;
-  overflow-y: auto;
   padding: 24px 28px 40px;
 }
 
@@ -1888,6 +2016,49 @@ function openIssues() {
 .seg-track--3 {
   max-width: 320px;
 }
+
+/* 推演箭头：颜色圆点 + 粗细分段 */
+.sketch-style {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 0 14px;
+}
+
+.sketch-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.sketch-label {
+  flex: 0 0 32px;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.swatch-row {
+  display: flex;
+  gap: 10px;
+}
+
+.swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  transition: box-shadow 0.15s ease;
+}
+
+.swatch.on {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--fg-dim);
+}
+
 
 /* 预览条带：动画速度 / 光圈转速卡片顶部的横向棋盘小样 */
 .preview-strip {
