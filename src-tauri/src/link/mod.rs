@@ -272,7 +272,12 @@ pub fn link_update(
 ) -> Result<(), String> {
     let grid = fen_to_board(&fen).ok_or("bad_fen")?;
     let mut inner = lock(&state.inner);
-    inner.engine_board = grid;
+    // 观战分析模式下前端棋盘可能是本地推演局面：实战盘面只由扫描结果维护
+    // （走子时 flag 1 会自己更新 engine_board），不接收前端 FEN，
+    // 否则推演着法会被当成「目标平台走棋」反向同步回来，推演随即被撤掉。
+    if !watch {
+        inner.engine_board = grid;
+    }
     inner.thinking = thinking;
     inner.watch = watch;
     inner.robot_black = robot_black;

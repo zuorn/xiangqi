@@ -27,6 +27,9 @@ export interface ThreatMap {
 
 export type Side = "red" | "black";
 
+/** 落子来源：手动 / 引擎自动 / 连线同步。观战模式据此判断是否进入推演。 */
+export type MoveSource = "user" | "engine" | "link";
+
 export interface SessionSnapshot {
   fen: string;
   rows: string[];
@@ -99,6 +102,10 @@ export const useGameStore = defineStore("game", {
     savedPath: null as string | null,
     savedMoves: 0,
     historyVersion: 0,
+    /** 成功落子的次数（仅 play 成功时自增，用于观战模式判定本地推演） */
+    playSeq: 0,
+    /** 最近一次成功落子的来源 */
+    lastMoveSource: "user" as MoveSource,
     error: "",
     /** 受威胁棋子坐标表（"x,y" → true），由威胁提示开关触发后台刷新 */
     threatMap: {} as ThreatMap
@@ -319,7 +326,11 @@ export const useGameStore = defineStore("game", {
         playSound("click");
       }
     },
-    async play(from: CellPoint, to: CellPoint): Promise<boolean> {
+    async play(
+      from: CellPoint,
+      to: CellPoint,
+      source: MoveSource = "user"
+    ): Promise<boolean> {
       if (this.replayMode) return false;
       // 任何一步落子都会让「上一步由引擎走出」的状态失效，引擎自己走棋后再单独标记。
       this.lastEngineMove = null;
@@ -365,6 +376,9 @@ export const useGameStore = defineStore("game", {
             });
           }
         }
+        // 只有真正落子成功才标记来源：观战模式靠它区分「实战同步」与「本地推演」
+        this.lastMoveSource = source;
+        this.playSeq++;
         return true;
       } catch (e) {
         if (String(e) === "self_check") {
@@ -380,7 +394,7 @@ export const useGameStore = defineStore("game", {
       if (ch === " " || isRedChar(ch) !== this.redGo) {
         return this.applyDesyncedMove(from, to);
       }
-      return this.play(from, to);
+      return this.play(from, to, "link");
     },
     async applyDesyncedMove(from: CellPoint, to: CellPoint): Promise<boolean> {
       const toggled = toggleFenSide(this.fen);
@@ -393,6 +407,48 @@ export const useGameStore = defineStore("game", {
         await this.load(result.fen);
         return true;
       } catch {
+        return false;
+      }
+    },
+    /**
+     * 回到实战局面：按「起始局面 + 实战着法」重建棋局（观战推演退出时用）。
+     * 重建失败（实战着法在本地走不通，例如平台悔棋/识别抖动）时退回 load(fen)。
+     */
+    async restoreLive(
+      fen: string,
+      moves: string[],
+      scores?: (number | null)[]
+    ): Promise<boolean> {
+      try {
+        const state = await manualIpc.position(fen, moves);
+        this.fen = state.fen;
+        this.rows = state.rows;
+        this.redGo = state.redGo;
+        this.history = [...moves];
+        const base = scores ? scores.slice(0, moves.length + 1) : [];
+        this.scores = [
+          ...base,
+          ...new Array<number | null>(
+            Math.max(0, moves.length + 1 - base.length)
+          ).fill(null)
+        ];
+        this.historyVersion++;
+        this.selected = null;
+        this.lastStep = moves.length
+          ? parseEngineMove(moves[moves.length - 1])
+          : null;
+        this.gameOver = false;
+        this.replayMode = false;
+        this.startFen = fen;
+        this.oneShotSide = null;
+        this.lastEngineMove = null;
+        this.repeatFallback = null;
+        this.error = "";
+        this.message = state.redGo ? "红方走棋" : "黑方走棋";
+        useEngineStore().clearLines();
+        return true;
+      } catch {
+        // 交给调用方决定退回哪一局面（通常是实战线最新 FEN）
         return false;
       }
     },
@@ -651,7 +707,7 @@ export const useGameStore = defineStore("game", {
       if (!this.ready || this.gameOver) return false;
       const parsed = parseEngineMove(mv);
       if (!parsed) return false;
-      return await this.play(parsed.from, parsed.to);
+      return await this.play(parsed.from, parsed.to, "engine");
     },
     async onEngineBestMove(mv: string | null) {
       const engine = useEngineStore();
@@ -718,7 +774,7 @@ export const useGameStore = defineStore("game", {
             const fbParsed = parseEngineMove(fallback);
             if (fbParsed) {
               if (oneShot) this.oneShotSide = null;
-              const fbOk = await this.play(fbParsed.from, fbParsed.to);
+              const fbOk = await this.play(fbParsed.from, fbParsed.to, "engine");
               if (fbOk) {
                 this.lastEngineMove = fallback;
                 engine.error = "";
@@ -771,7 +827,7 @@ export const useGameStore = defineStore("game", {
           return;
         }
         if (oneShot) this.oneShotSide = null;
-        const fbOk = await this.play(fbParsed.from, fbParsed.to);
+        const fbOk = await this.play(fbParsed.from, fbParsed.to, "engine");
         if (fbOk) this.lastEngineMove = fallback;
         else selfHeal();
         return;
@@ -791,7 +847,7 @@ export const useGameStore = defineStore("game", {
       }
 
       if (oneShot) this.oneShotSide = null;
-      const ok = await this.play(parsed.from, parsed.to);
+      const ok = await this.play(parsed.from, parsed.to, "engine");
       if (ok) {
         this.lastEngineMove = chosen;
         this.repeatFallback = null;

@@ -81,6 +81,14 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: "game.import", group: "game", label: "导入", combo: { code: "KeyI" } },
   { id: "game.save", group: "game", label: "保存 / 分享", combo: { code: "KeyS", ctrl: true } },
   { id: "game.edit", group: "game", label: "编辑局面", combo: { code: "KeyE" } },
+  // 只在观战推演中生效：按下后回到最新实战局面（其它场景的 Esc 仍交给弹窗/菜单）
+  {
+    id: "link.exitDeviation",
+    group: "game",
+    label: "回实战",
+    combo: { code: "Escape" },
+    hint: "观战推演时回到最新实战局面"
+  },
 
   // 显示
   { id: "display.flip", group: "display", label: "翻转棋盘", combo: { code: "KeyF" } },

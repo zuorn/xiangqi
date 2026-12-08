@@ -134,6 +134,23 @@ async function openGithub() {
         <span class="nav-label">{{ link.running ? "停止" : "连线" }}</span>
       </button>
 
+      <!-- 观战推演：本地棋盘已偏离目标窗口。点这里或按 Esc 回到最新实战局面，连线保持连接 -->
+      <button
+        v-if="link.deviated"
+        class="nav-item deviating"
+        type="button"
+        :title="`推演中 · 实战已走 ${link.pendingRealMoves} 步，点击或按 Esc 回到最新实战局面（连线不断）`"
+        @click="link.exitDeviation()"
+      >
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 12h12" />
+          <path d="M12 7l5 5-5 5" />
+          <path d="M5.5 5v14" opacity="0.55" />
+        </svg>
+        <span class="nav-label">回实战</span>
+        <span class="nav-dot">{{ link.pendingRealMoves }}</span>
+      </button>
+
       <button
         class="nav-item"
         type="button"
@@ -328,6 +345,71 @@ async function openGithub() {
     rgba(var(--state-cyan-rgb), 0.06)
   );
   color: var(--state-cyan-fg);
+}
+
+/* 观战推演：琥珀色提示「本地已偏离实战局面」，和青色的自动走子区分开。
+   呼吸光晕做二次强提醒：一眼能看到「还在推演、实战在走」。 */
+.nav-item.deviating {
+  border-color: rgba(224, 163, 58, 0.5);
+  background: linear-gradient(
+    180deg,
+    rgba(224, 163, 58, 0.2),
+    rgba(224, 163, 58, 0.06)
+  );
+  color: var(--warn);
+  animation: nav-deviating-glow 1.9s ease-in-out infinite;
+}
+
+@keyframes nav-deviating-glow {
+  0%,
+  100% {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06),
+      0 0 0 rgba(224, 163, 58, 0);
+  }
+  50% {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06),
+      0 0 9px rgba(224, 163, 58, 0.5);
+  }
+}
+
+/* 推演期间实战已走的步数：右上角角标常驻并闪动，做「回实战」的强提醒 */
+.nav-dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: rgba(224, 163, 58, 0.92);
+  color: #1d1508;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  animation: nav-dot-blink 1.1s ease-in-out infinite;
+}
+
+@keyframes nav-dot-blink {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(224, 163, 58, 0.55);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.88);
+    box-shadow: 0 0 0 4px rgba(224, 163, 58, 0);
+  }
+}
+
+/* 关闭系统动效时保留静态琥珀色，不做闪烁 */
+@media (prefers-reduced-motion: reduce) {
+  .nav-item.deviating,
+  .nav-dot {
+    animation: none;
+  }
 }
 
 /* 选中项左侧那条细指示线，和工具栏的底部指示线同一套语义 */

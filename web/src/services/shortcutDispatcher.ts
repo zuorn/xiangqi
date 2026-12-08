@@ -1,6 +1,7 @@
 import { useEditStore } from "../stores/edit";
 import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
+import { useLinkStore } from "../stores/link";
 import { useNavStore } from "../stores/nav";
 import { useSettingsStore } from "../stores/settings";
 import { useViewStore } from "../stores/view";
@@ -34,6 +35,8 @@ export function attachShortcuts(opts: { isActive: () => boolean }): () => void {
     for (const def of SHORTCUT_DEFS) {
       const combo = prefs.shortcuts.bindings[def.id] ?? def.combo;
       if (!matchCombo(e, combo)) continue;
+      // 「回实战」只在观战推演中拦截：其余时候放行，别抢弹窗/右键菜单的 Esc
+      if (def.id === "link.exitDeviation" && !useLinkStore().deviated) continue;
       e.preventDefault();
       e.stopPropagation();
       void dispatch(def);
@@ -48,6 +51,7 @@ export function attachShortcuts(opts: { isActive: () => boolean }): () => void {
 async function dispatch(def: ShortcutDef): Promise<void> {
   const game = useGameStore();
   const engine = useEngineStore();
+  const link = useLinkStore();
   const nav = useNavStore();
   const edit = useEditStore();
   const view = useViewStore();
@@ -98,6 +102,10 @@ async function dispatch(def: ShortcutDef): Promise<void> {
       break;
     case "engine.swap":
       await game.swapMove();
+      break;
+    case "link.exitDeviation":
+      // 观战推演中按 Esc 回到最新实战局面（连线保持连接）
+      if (link.deviated) await link.exitDeviation();
       break;
 
     // 显示
