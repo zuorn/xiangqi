@@ -4,7 +4,8 @@ import { inTauri } from "../services/ipc";
 import { reviewIpc } from "../services/review";
 import { CLASS_TEXT, CLASS_TONE, endCell, type BoardGlyph, type GlyphTone } from "./review";
 import { useEngineStore } from "./engine";
-import { useGameStore } from "./game";
+import { useGameStore, type MoveSource, type Side } from "./game";
+import { useLinkStore } from "./link";
 import { useNavStore } from "./nav";
 import { useSettingsStore } from "./settings";
 
@@ -34,12 +35,11 @@ interface Pending {
   before: Before;
 }
 
-interface LiveInfo {
+/** 一手已经算出来的评价：棋盘角标和棋谱列表共用同一份数据 */
+interface Rated {
   ply: number;
   mv: string;
   red: boolean;
-  x: number;
-  y: number;
   text: string;
   tone: GlyphTone;
 }
@@ -49,14 +49,17 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
   const game = useGameStore();
   const nav = useNavStore();
 
-  const info = ref<LiveInfo | null>(null);
+  /** 每一手我方着法的评价，按半回合号索引；列表长期显示靠它 */
+  const records = ref<Record<number, Rated>>({});
+  /** 我最近一次落子的半回合：一落子就把旧角标撤掉，不必等新分算出来 */
+  const lastMinePly = ref(-1);
 
   let staged: Before | null = null;
   let stagedFen = "";
   let pending: Pending | null = null;
   let settleTimer: number | null = null;
-  /** 每次落子 / 撤销都自增：异步结果回来时据此判断是否过期 */
-  let version = 0;
+  /** 只在换棋谱 / 新开局时自增：异步结果回来时据它判断这盘棋还在不在 */
+  let epoch = 0;
 
   function clearTimer() {
     if (settleTimer != null) window.clearTimeout(settleTimer);
@@ -68,17 +71,32 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     staged = null;
     stagedFen = "";
     pending = null;
-    info.value = null;
-    version++;
+    records.value = {};
+    lastMinePly.value = -1;
+    epoch++;
+  }
+
+  /**
+   * 这一手算不算「我这边」走的。只有我方着法才评级：
+   * - link：目标窗口同步来的实战着法，属于对方/实战那一侧，不评级；
+   * - user：手动点棋盘（含观战模式的本地推演），一律算我方；
+   * - engine：你点的出着 / 换着（oneShotSide 对得上），或连线时本程序执的那一方（自动走子、观战执子）算我方；
+   *   没连线时引擎就是电脑对手，不评级。
+   */
+  function isMine(source: MoveSource, red: boolean): boolean {
+    if (source === "link") return false;
+    if (source === "user") return true;
+    const side: Side = red ? "red" : "black";
+    if (game.oneShotSide === side) return true;
+    const link = useLinkStore();
+    if (link.running) return side === "red" ? game.engineRed : game.engineBlack;
+    return false;
   }
 
   /** 落子前调用：趁引擎还在算「你面临的那个局面」，把基准分留下来 */
   function capture(fen: string) {
-    clearTimer();
-    pending = null;
     staged = null;
     stagedFen = fen;
-    version++;
     if (!inTauri() || !engine.analyzing) return;
     if (engine.searchFen !== fen) return;
     const line = engine.lines.find((l) => l.rank === 1);
@@ -94,23 +112,39 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     };
   }
 
-  /** 落子失败时收摊：不动已经显示的角标，只丢掉这次没算完的基准 */
+  /** 落子失败时收摊：丢掉这次没算完的基准，已经记下的评价不动 */
   function drop() {
-    clearTimer();
-    pending = null;
     staged = null;
-    version++;
+  }
+
+  /**
+   * 上一手还在等分就先把 pending 让出来：交给补搜队列，等不到就算了，
+   * 绝不因为「你走得快」把上一手的分直接扔掉。
+   */
+  function releaseStale() {
+    const stale = pending;
+    if (!stale) return;
+    pending = null;
+    clearTimer();
+    void stepRate(stale.ply, stale.mv, stale.red, stale.fenBefore, stale.afterFen);
+  }
+
+  function write(ply: number, mv: string, red: boolean, text: string, tone: GlyphTone) {
+    if (!Number.isFinite(ply) || ply < 0 || !text) return;
+    // 结果回来时这手已经被悔掉了：不入表，免得和后面的同号着一手混在一起
+    if (game.history.length < ply + 1) return;
+    records.value = { ...records.value, [ply]: { ply, mv, red, text, tone } };
   }
 
   /** 落子成功后调用：旧角标先撤，等引擎给出新局面的分再定档 */
   function begin(ply: number, mv: string, afterFen: string, red: boolean) {
     clearTimer();
-    info.value = null;
+    lastMinePly.value = ply;
+    releaseStale();
     const before = staged;
     staged = null;
     const fenBefore = stagedFen;
     stagedFen = afterFen;
-    version++;
 
     if (before) {
       pending = { ply, mv, red, fenBefore, afterFen, before };
@@ -128,20 +162,11 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
   /** 走成杀棋：不用等引擎，直接算最佳 */
   function markBest(ply: number, mv: string, red: boolean) {
     clearTimer();
+    lastMinePly.value = ply;
+    releaseStale();
     pending = null;
     staged = null;
-    version++;
-    const cell = endCell(mv);
-    if (!cell) return;
-    info.value = {
-      ply,
-      mv,
-      red,
-      x: cell.x,
-      y: cell.y,
-      text: CLASS_TEXT.best,
-      tone: CLASS_TONE.best
-    };
+    write(ply, mv, red, CLASS_TEXT.best, CLASS_TONE.best);
   }
 
   /** 取引擎对指定局面的首行分；局面不对或还没出分返回 null */
@@ -170,9 +195,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
 
     pending = null;
     clearTimer();
-    const mark = version;
-    let text = "";
-    let tone: GlyphTone = "good";
+    const mark = epoch;
     try {
       const rate = await reviewIpc.rate({
         beforeCp: job.before.cp,
@@ -182,15 +205,11 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
         best: job.before.bestMv === job.mv,
         limits: useSettingsStore().review.limits
       });
-      if (mark !== version) return;
-      text = CLASS_TEXT[rate.class];
-      tone = CLASS_TONE[rate.class];
+      if (mark !== epoch) return;
+      write(job.ply, job.mv, job.red, CLASS_TEXT[rate.class], CLASS_TONE[rate.class]);
     } catch {
-      return;
+      // 算不出来这一步就不标，不编一个出来
     }
-    const cell = endCell(job.mv);
-    if (!cell) return;
-    info.value = { ply: job.ply, mv: job.mv, red: job.red, x: cell.x, y: cell.y, text, tone };
   }
 
   async function stepRate(
@@ -202,7 +221,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
   ) {
     const cfg = engine.selectedConfig;
     if (!inTauri() || !cfg) return;
-    const mark = version;
+    const mark = epoch;
     try {
       const rate = await reviewIpc.stepRate({
         fenBefore,
@@ -214,18 +233,8 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
         depth: 12,
         limits: useSettingsStore().review.limits
       });
-      if (mark !== version) return;
-      const cell = endCell(mv);
-      if (!cell) return;
-      info.value = {
-        ply,
-        mv,
-        red,
-        x: cell.x,
-        y: cell.y,
-        text: CLASS_TEXT[rate.class],
-        tone: CLASS_TONE[rate.class]
-      };
+      if (mark !== epoch) return;
+      write(ply, mv, red, CLASS_TEXT[rate.class], CLASS_TONE[rate.class]);
     } catch {
       // busy / 引擎起不来：这一步就没有角标，不编一个出来
     }
@@ -237,50 +246,84 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     () => void settle(false)
   );
 
-  // 换局面 / 新开一局 / 载入棋谱：角标与基准一起作废
+  // 换局面 / 新开一局 / 载入棋谱：整张表一起作废
   watch(() => game.startFen, () => reset());
 
-  // 悔棋、重开、换局面：把过期的一手清掉
+  // 悔棋、重开：被悔掉的半回合连同它的评价一起删掉
   watch(
     () => game.historyVersion,
     () => {
-      const g = info.value;
-      if (g && game.history.length < g.ply + 1) info.value = null;
-      if (pending && game.history.length < pending.ply + 1) {
+      const len = game.history.length;
+      const cur = records.value;
+      const stale = Object.keys(cur)
+        .map((k) => Number(k))
+        .filter((k) => k >= len);
+      if (stale.length) {
+        const next = { ...cur };
+        for (const k of stale) delete next[k];
+        records.value = next;
+      }
+      if (pending && pending.ply >= len) {
         pending = null;
         clearTimer();
       }
+      if (lastMinePly.value >= len) lastMinePly.value = -1;
     }
   );
 
   /** 落点格上是否还是「我」的那颗子：被对方吃掉后就不该再挂角标 */
-  function occupantOk(g: LiveInfo): boolean {
-    const ch = game.rows[g.y]?.charAt(g.x) ?? " ";
+  function occupantOk(g: Rated): boolean {
+    const cell = endCell(g.mv);
+    if (!cell) return false;
+    const ch = game.rows[cell.y]?.charAt(cell.x) ?? " ";
     if (ch === " ") return false;
     const red = ch >= "A" && ch <= "Z";
     return red === g.red;
   }
 
+  /** 表里半回合最大的那一手（只用于棋盘角标的候选） */
+  const latest = computed<Rated | null>(() => {
+    let best: Rated | null = null;
+    for (const rec of Object.values(records.value)) {
+      if (!best || rec.ply > best.ply) best = rec;
+    }
+    return best;
+  });
+
   /**
-   * 棋盘角标：我走的那一手一直挂着，直到我走下一步才换。
+   * 棋盘角标：只画「我最近落的那一手」，画一次就够。
+   * 我一落子就把旧角标撤掉（还没算出新分时留空），对方走子期间继续挂着；
    * 跳步回看（不在最新局面）或那颗子被吃掉时隐藏。
    */
   const glyph = computed<BoardGlyph | null>(() => {
-    const g = info.value;
+    const g = latest.value;
     if (!g) return null;
+    if (g.ply !== lastMinePly.value) return null;
     if (game.history.length < g.ply + 1) return null;
     if (!nav.atEnd) return null;
     if (!occupantOk(g)) return null;
-    return { x: g.x, y: g.y, text: g.text, tone: g.tone };
+    const cell = endCell(g.mv);
+    if (!cell) return null;
+    return { x: cell.x, y: cell.y, text: g.text, tone: g.tone };
   });
 
-  /** 棋谱列表里同一行显示的符号 */
+  /** 棋谱列表里同一行显示的符号：算过的每一手都留在这里，可以一直显示 */
   function listGlyph(ply: number): { text: string; tone: GlyphTone } | null {
-    const g = info.value;
-    if (!g || g.ply !== ply) return null;
-    if (game.history.length < g.ply + 1) return null;
-    return { text: g.text, tone: g.tone };
+    const rec = records.value[ply];
+    if (!rec) return null;
+    if (game.history.length < ply + 1) return null;
+    return { text: rec.text, tone: rec.tone };
   }
 
-  return { info, glyph, listGlyph, capture, begin, markBest, drop, reset };
+  return {
+    records,
+    glyph,
+    listGlyph,
+    isMine,
+    capture,
+    begin,
+    markBest,
+    drop,
+    reset
+  };
 });

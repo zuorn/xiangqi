@@ -5,6 +5,7 @@ import { useManualStore } from "../stores/manual";
 import { useNavStore } from "../stores/nav";
 import { useReviewStore, type GlyphTone } from "../stores/review";
 import { useLiveReviewStore } from "../stores/liveReview";
+import type { MoveBadge, MoveClass } from "../services/review";
 import { toChineseNumerals } from "../utils/notation";
 
 interface MoveGlyph {
@@ -60,22 +61,38 @@ onBeforeUnmount(() => {
   if (scrollTimer != null) window.clearTimeout(scrollTimer);
 });
 
+/** 损失档位在列表里的符号：与棋盘角标完全同一套 */
+const CLASS_GLYPH: Record<MoveClass, MoveGlyph> = {
+  best: { text: "★", tone: "good" },
+  excellent: { text: "优", tone: "good" },
+  good: { text: "✓", tone: "good" },
+  inaccuracy: { text: "?!", tone: "warn" },
+  mistake: { text: "?", tone: "bad" },
+  blunder: { text: "??", tone: "bad" },
+  missedWin: { text: "×", tone: "bad" }
+};
+
+/** 特殊标记压过损失档位：妙手的损失本来就可能很小 */
+const BADGE_GLYPH: Record<MoveBadge, MoveGlyph> = {
+  brilliant: { text: "!!", tone: "good" },
+  great: { text: "!", tone: "good" },
+  book: { text: "📖", tone: "book" },
+  miss: { text: "×", tone: "bad" },
+  slow: { text: "慢", tone: "warn" }
+};
+
 /**
- * 列表角标的取舍：复盘时只标妙手、绝佳、谱着和问题着法（`?!`/`?`/`??`/`×`），
- * `★`（最佳）、`👍`（优秀）、`✓`（好着）和「慢」只留在棋盘与详情里，避免列表被塞满。
- * 没有复盘结果时退回「刚走这一手」的即时评分——只有一手，就直接显示完整档位。
+ * 列表每一手都留评价：有复盘结果就用复盘档位（整盘都有，更准），
+ * 否则用实时评分留下的记录。棋盘上只画最近一手，列表则一直显示。
  */
 function listGlyph(ply: number): MoveGlyph | null {
   const item = review.at(ply);
   if (item) {
-    if (item.badge === "brilliant") return { text: "!!", tone: "good" };
-    if (item.badge === "great") return { text: "!", tone: "good" };
-    if (item.badge === "book") return { text: "📖", tone: "book" };
-    if (item.badge === "miss" || item.class === "missedWin") return { text: "×", tone: "bad" };
-    if (item.class === "inaccuracy") return { text: "?!", tone: "warn" };
-    if (item.class === "mistake") return { text: "?", tone: "bad" };
-    if (item.class === "blunder") return { text: "??", tone: "bad" };
-    return null;
+    if (item.badge) {
+      const b = BADGE_GLYPH[item.badge];
+      if (b) return b;
+    }
+    return CLASS_GLYPH[item.class] ?? null;
   }
   return liveReview.listGlyph(ply);
 }

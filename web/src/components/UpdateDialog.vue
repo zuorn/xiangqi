@@ -50,12 +50,15 @@ function install() {
       <header class="modal-head">
         <h3 class="modal-title">{{ title }}</h3>
         <button
-          class="mini"
+          class="close"
           type="button"
+          title="关闭"
           :disabled="update.installing"
           @click="emit('close')"
         >
-          关闭
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
         </button>
       </header>
 
@@ -148,8 +151,40 @@ function install() {
   gap: 8px;
 }
 
-.modal-head .mini {
+.modal-head .close {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.modal-head .close:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.modal-head .close:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.modal-head .close svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .modal-title {

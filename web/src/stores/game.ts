@@ -337,9 +337,13 @@ export const useGameStore = defineStore("game", {
       this.lastEngineMove = null;
       // 三次重复换着的退回着法也跟着一步落子作废，避免留到后面的局面里误用。
       this.repeatFallback = null;
-      // 自己走子才评级：趁引擎还没换局面，先把「走前」的分数留住
+      // 自己这一侧走子才评级：趁引擎还没换局面，先把「走前」的分数留住。
+      // 连线/观战下 engine 来源可能也是我方（本程序执子或你点的出着），交给 isMine 判定。
       const live = useLiveReviewStore();
-      if (source === "user") live.capture(this.fen);
+      // 走子方在 playMove 之前就是当前轮到的一方，别等到走完再从 redGo 反推
+      const moverRed = this.redGo;
+      const mine = live.isMine(source, moverRed);
+      if (mine) live.capture(this.fen);
       try {
         const mv = moveString(from, to);
         const capture = this.pieceAt(to.x, to.y) !== " ";
@@ -380,19 +384,17 @@ export const useGameStore = defineStore("game", {
             });
           }
         }
-        if (source === "user") {
+        if (mine) {
           const ply = this.history.length - 1;
-          // 走完 this.redGo 已切到对方，所以走子方是它的反面
-          const red = !this.redGo;
-          if (result.mate) live.markBest(ply, mv, red);
-          else live.begin(ply, mv, this.fen, red);
+          if (result.mate) live.markBest(ply, mv, moverRed);
+          else live.begin(ply, mv, this.fen, moverRed);
         }
         // 只有真正落子成功才标记来源：观战模式靠它区分「实战同步」与「本地推演」
         this.lastMoveSource = source;
         this.playSeq++;
         return true;
       } catch (e) {
-        if (source === "user") live.drop();
+        if (mine) live.drop();
         if (String(e) === "self_check") {
           this.message = "不可送将";
           playSound("check");
