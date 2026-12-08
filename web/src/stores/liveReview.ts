@@ -13,8 +13,9 @@ import { useSettingsStore } from "./settings";
 const MIN_AFTER_DEPTH = 12;
 /** 走前基准的最低深度：引擎刚启动时的 1–2 层同样不可信 */
 const MIN_BEFORE_DEPTH = 6;
-/** 等不到目标深度时的兜底时间，到点就用现有分定档 */
-const SETTLE_MAX_MS = 4000;
+/** 等不到目标深度时的兜底时间，到点就用现有分定档。
+ *  连线对战时对方走得快，4 秒太长（会转补搜再撞 STEP_BUSY），2 秒能落到更多手 */
+const SETTLE_MAX_MS = 2000;
 
 interface Before {
   cp: number | null;
@@ -49,10 +50,10 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
   const game = useGameStore();
   const nav = useNavStore();
 
-  /** 每一手我方着法的评价，按半回合号索引；列表长期显示靠它 */
+  /** 每一手评过级着法的评价，按半回合号索引；列表长期显示靠它 */
   const records = ref<Record<number, Rated>>({});
-  /** 我最近一次落子的半回合：一落子就把旧角标撤掉，不必等新分算出来 */
-  const lastMinePly = ref(-1);
+  /** 最近一次评级的半回合：一有新的落子就把旧角标撤掉，不必等新分算出来 */
+  const lastRatedPly = ref(-1);
 
   let staged: Before | null = null;
   let stagedFen = "";
@@ -72,25 +73,25 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     stagedFen = "";
     pending = null;
     records.value = {};
-    lastMinePly.value = -1;
+    lastRatedPly.value = -1;
     epoch++;
   }
 
   /**
-   * 这一手算不算「我这边」走的。只有我方着法才评级：
-   * - link：目标窗口同步来的实战着法，属于对方/实战那一侧，不评级；
-   * - user：手动点棋盘（含观战模式的本地推演），一律算我方；
-   * - engine：你点的出着 / 换着（oneShotSide 对得上），或连线时本程序执的那一方（自动走子、观战执子）算我方；
-   *   没连线时引擎就是电脑对手，不评级。
+   * 这一手要不要评级。
+   * - 连线对战中（status === "linked"）：双方都是真人在走，一律评级，不看来源；
+   * - user：手动点棋盘（含观战模式的本地推演），算我方；
+   * - engine：你点的出着 / 换着（oneShotSide 对得上）算我方；没连线时引擎就是电脑对手，不评级；
+   * - link：连线没连上时的同步着法，不评级。
+   * 注：状态只看「真正连上并识别到盘面」的 linked，不把 picking（正在点目标窗口）算进去。
    */
   function isMine(source: MoveSource, red: boolean): boolean {
-    if (source === "link") return false;
-    if (source === "user") return true;
-    const side: Side = red ? "red" : "black";
-    if (game.oneShotSide === side) return true;
     const link = useLinkStore();
-    if (link.running) return side === "red" ? game.engineRed : game.engineBlack;
-    return false;
+    if (link.status === "linked") return true;
+    if (source === "user") return true;
+    if (source === "link") return false;
+    const side: Side = red ? "red" : "black";
+    return game.oneShotSide === side;
   }
 
   /** 落子前调用：趁引擎还在算「你面临的那个局面」，把基准分留下来 */
@@ -137,9 +138,8 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
   }
 
   /** 落子成功后调用：旧角标先撤，等引擎给出新局面的分再定档 */
-  function begin(ply: number, mv: string, afterFen: string, red: boolean) {
-    clearTimer();
-    lastMinePly.value = ply;
+  function begin(ply: number, mv: string, afterFen: string, red: boolean) {    clearTimer();
+    lastRatedPly.value = ply;
     releaseStale();
     const before = staged;
     staged = null;
@@ -162,7 +162,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
   /** 走成杀棋：不用等引擎，直接算最佳 */
   function markBest(ply: number, mv: string, red: boolean) {
     clearTimer();
-    lastMinePly.value = ply;
+    lastRatedPly.value = ply;
     releaseStale();
     pending = null;
     staged = null;
@@ -267,11 +267,11 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
         pending = null;
         clearTimer();
       }
-      if (lastMinePly.value >= len) lastMinePly.value = -1;
+      if (lastRatedPly.value >= len) lastRatedPly.value = -1;
     }
   );
 
-  /** 落点格上是否还是「我」的那颗子：被对方吃掉后就不该再挂角标 */
+  /** 落点格上是否还是走这手的那颗子：被吃掉后就不该再挂角标 */
   function occupantOk(g: Rated): boolean {
     const cell = endCell(g.mv);
     if (!cell) return false;
@@ -291,14 +291,16 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
   });
 
   /**
-   * 棋盘角标：只画「我最近落的那一手」，画一次就够。
-   * 我一落子就把旧角标撤掉（还没算出新分时留空），对方走子期间继续挂着；
+   * 棋盘角标：只画「最近评过级的那一手」，一手一个。
+   * 有新的一手被评级时旧角标就撤掉（还没算出新分时留空）。
+   * 非连线对局里对方是电脑，不评级，所以角标一直挂到我下一手；
+   * 连线对战时双方都是真人、都评级，角标就跟着最新一步走。
    * 跳步回看（不在最新局面）或那颗子被吃掉时隐藏。
    */
   const glyph = computed<BoardGlyph | null>(() => {
     const g = latest.value;
     if (!g) return null;
-    if (g.ply !== lastMinePly.value) return null;
+    if (g.ply !== lastRatedPly.value) return null;
     if (game.history.length < g.ply + 1) return null;
     if (!nav.atEnd) return null;
     if (!occupantOk(g)) return null;
