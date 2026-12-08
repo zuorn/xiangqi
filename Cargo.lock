@@ -3191,6 +3191,7 @@ dependencies = [
  "xq-engine",
  "xq-formats",
  "xq-recognition",
+ "xq-review",
 ]
 
 [[package]]
@@ -5570,6 +5571,13 @@ dependencies = [
  "image",
  "ort",
  "xq-core",
+]
+
+[[package]]
+name = "xq-review"
+version = "0.0.4"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

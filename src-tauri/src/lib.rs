@@ -4,6 +4,7 @@ mod engine;
 mod link;
 mod manual;
 mod recognition;
+mod review;
 mod update;
 
 #[tauri::command]
@@ -31,6 +32,7 @@ pub fn run() {
         .manage(engine::EngineManager::new())
         .manage(books::BookManager::new())
         .manage(link::LinkManager::new())
+        .manage(review::ReviewManager::default())
         .setup(|app| {
             use tauri::Manager;
             if xq_engine::engine_log_enabled() {
@@ -83,6 +85,10 @@ engine::engine_set_option,
             link::link_stop,
             link::link_config,
             link::link_update,
+            review::review_start,
+            review::review_cancel,
+            review::review_rate,
+            review::review_step_rate,
             recognition::recognize_image
         ])
         .build(tauri::generate_context!())

@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { useSettingsStore } from "../stores/settings";import { useEngineStore } from "../stores/engine";
+import { REVIEW_LEVELS, useSettingsStore } from "../stores/settings";
+import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
 import { useLinkStore, DEFAULT_LINK_SETTINGS } from "../stores/link";
 import { useUpdateStore } from "../stores/update";
@@ -123,6 +124,107 @@ const HALO_PREVIEW_PIECES: Array<[string, number, number]> = [
 
 function resetBoard() {
   prefs.resetBoard();
+}
+
+/* ---------------- 走子评分 ---------------- */
+
+type GlyphTone = "good" | "warn" | "bad" | "book";
+
+/** 当前灵敏度的中文名，用在卡片右上角 */
+const levelLabel = computed(
+  () => REVIEW_LEVELS.find((l) => l.id === prefs.review.level)?.label ?? "标准"
+);
+
+/** 损失档位的说明文字随阈值变化，改了灵敏度这里就跟着变 */
+const rateLegend = computed<
+  { key: string; chip: string; name: string; desc: string; tone: GlyphTone }[]
+>(() => {
+  const l = prefs.review.limits;
+  const pct = (n: number) => `${n.toFixed(1)}%`;
+  return [
+    {
+      key: "best",
+      chip: "★",
+      name: "最佳",
+      desc: "引擎首选就是这一步",
+      tone: "good"
+    },
+    {
+      key: "excellent",
+      chip: "优",
+      name: "👍 优秀",
+      desc: `损失 < ${pct(l.excellent)}`,
+      tone: "good"
+    },
+    {
+      key: "good",
+      chip: "✓",
+      name: "好着",
+      desc: `损失 ${pct(l.excellent)} ~ ${pct(l.good)}`,
+      tone: "good"
+    },
+    {
+      key: "inaccuracy",
+      chip: "?!",
+      name: "软着",
+      desc: `损失 ${pct(l.good)} ~ ${pct(l.inaccuracy)}`,
+      tone: "warn"
+    },
+    {
+      key: "mistake",
+      chip: "?",
+      name: "错着",
+      desc: `损失 ${pct(l.inaccuracy)} ~ ${pct(l.mistake)}`,
+      tone: "bad"
+    },
+    {
+      key: "blunder",
+      chip: "??",
+      name: "漏着",
+      desc: `损失 ≥ ${pct(l.mistake)}`,
+      tone: "bad"
+    }
+  ];
+});
+
+/** 这几类标记的条件是固定的（弃子证据、唯一应手、开局库命中、丢杀、杀法长短），不随灵敏度变 */
+const GLYPH_BADGES: { chip: string; name: string; desc: string; tone: GlyphTone }[] = [
+  {
+    chip: "!!",
+    name: "妙手",
+    desc: "不易发现的好棋，常是弃子",
+    tone: "good"
+  },
+  {
+    chip: "!",
+    name: "绝佳",
+    desc: "唯一能守住局面的一步",
+    tone: "good"
+  },
+  {
+    chip: "谱",
+    name: "📖 谱着",
+    desc: "开局库认得出的标准开局着法",
+    tone: "book"
+  },
+  {
+    chip: "×",
+    name: "错失良机",
+    desc: "没抓住对方的失误，或把杀棋走丢了",
+    tone: "bad"
+  },
+  {
+    chip: "慢",
+    name: "慢了",
+    desc: "能杀，但有更快的杀法，不算错",
+    tone: "warn"
+  }
+];
+
+/** 这个面板的「恢复默认」同时管箭头和走子评分 */
+function resetArrows() {
+  prefs.resetBoard();
+  prefs.resetReview();
 }
 
 /* 动画速度分段选项 */
@@ -1083,7 +1185,7 @@ function openIssues() {
           <div v-else-if="active === 'arrows'" class="panel">
             <header class="panel-head">
               <h2>箭头与标记</h2>
-              <p class="panel-desc">棋盘上箭头与标记类显示项的开关和样式。</p>
+              <p class="panel-desc">棋盘上箭头与标记类显示项的开关和样式，以及走子评分的灵敏度。</p>
             </header>
 
             <div class="card block">
@@ -1145,9 +1247,59 @@ function openIssues() {
               </p>
             </div>
 
+            <div class="card block">
+              <div class="block-head">
+                <span class="block-title">走子评分</span>
+                <span class="block-sum">{{ levelLabel }}档</span>
+              </div>
+              <div class="row">
+                <div class="row-text">
+                  <span class="row-label">灵敏度</span>
+                  <span class="row-hint">
+                    自己走完一步，就在落子的右上角标出这步的好坏；档位越严格，稍差一点就降档。实时角标与整盘复盘共用这套阈值
+                  </span>
+                </div>
+                <div class="seg-track seg-track--3">
+                  <button
+                    v-for="l in REVIEW_LEVELS"
+                    :key="l.id"
+                    class="seg"
+                    :class="{ on: prefs.review.level === l.id }"
+                    type="button"
+                    :title="l.hint"
+                    @click="prefs.setReviewLevel(l.id)"
+                  >
+                    {{ l.label }}
+                  </button>
+                </div>
+              </div>
+              <div class="glyph-legend">
+                <span class="glyph-sec">损失档位（阈值随灵敏度变化，单位：胜率百分点）</span>
+                <ul class="glyph-list">
+                  <li v-for="g in rateLegend" :key="g.key" class="glyph-item">
+                    <span class="glyph-chip" :class="`is-${g.tone}`">{{ g.chip }}</span>
+                    <span class="glyph-name">{{ g.name }}</span>
+                    <span class="glyph-desc">{{ g.desc }}</span>
+                  </li>
+                </ul>
+                <span class="glyph-sec">特殊标记（条件固定，不受灵敏度影响）</span>
+                <ul class="glyph-list">
+                  <li v-for="g in GLYPH_BADGES" :key="g.chip" class="glyph-item">
+                    <span class="glyph-chip" :class="`is-${g.tone}`">{{ g.chip }}</span>
+                    <span class="glyph-name">{{ g.name }}</span>
+                    <span class="glyph-desc">{{ g.desc }}</span>
+                  </li>
+                </ul>
+              </div>
+              <p class="block-note">
+                角标一直挂在落点上，直到你再走下一步才换；对方走子期间不会消失。悔掉这手、或那颗子被吃掉时会隐藏。
+                着法列表用同一套标记，只标妙手、绝佳、谱着、软着、错着、漏着、错失良机。
+              </p>
+            </div>
+
             <footer class="panel-foot">
-              <button class="btn ghost" type="button" @click="resetBoard">恢复默认</button>
-              <span class="panel-tip">默认：手绘推演箭头开启、橙色、标准粗细</span>
+              <button class="btn ghost" type="button" @click="resetArrows">恢复默认</button>
+              <span class="panel-tip">默认：手绘推演箭头开启、橙色、标准粗细；走子评分标准档</span>
             </footer>
           </div>
 
@@ -2057,6 +2209,78 @@ function openIssues() {
   box-shadow:
     0 0 0 2px var(--bg),
     0 0 0 4px var(--fg-dim);
+}
+
+/* 走子评分图例：左边圆徽章就是棋盘上真实画出来的那个，右边跟含义 */
+.glyph-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.glyph-sec {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--fg-dim);
+}
+
+.glyph-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.glyph-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 22px;
+}
+
+.glyph-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  color: #fff;
+  background: var(--fg-dim);
+}
+
+.glyph-chip.is-good {
+  background: rgba(46, 158, 95, 0.94);
+}
+
+.glyph-chip.is-warn {
+  background: rgba(214, 137, 16, 0.94);
+}
+
+.glyph-chip.is-bad {
+  background: rgba(192, 57, 43, 0.94);
+}
+
+.glyph-chip.is-book {
+  background: rgba(74, 111, 165, 0.94);
+}
+
+.glyph-name {
+  flex: 0 0 74px;
+  font-size: 12px;
+}
+
+.glyph-desc {
+  font-size: 11.5px;
+  color: var(--fg-dim);
 }
 
 

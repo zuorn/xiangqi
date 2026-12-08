@@ -72,6 +72,13 @@ const props = defineProps<{
   sketchColor?: SketchColor;
   /** 推演箭头粗细档 */
   sketchWidth?: SketchWidth;
+  /** 棋谱复盘的角标：画在该手落点的右上角（逻辑坐标，翻转/镜像由棋盘自己处理） */
+  glyph?: {
+    x: number;
+    y: number;
+    text: string;
+    tone: "good" | "warn" | "bad" | "book";
+  } | null;
 }>();
 
 const emit = defineEmits<{
@@ -84,6 +91,14 @@ const { PIECE, PADDING, POS, W, H } = BOARD;
 // Piece character colors (Tiantian Xiangqi style)
 const TIP_FIRST = "#8e44ad";
 const TIP_OTHER = "#27ae60";
+
+/** 复盘角标的配色：好棋绿、一般蓝、问题橙/红，谱着用低调的青灰 */
+const GLYPH_COLORS: Record<"good" | "warn" | "bad" | "book", string> = {
+  good: "rgba(46, 158, 95, 0.94)",
+  warn: "rgba(214, 137, 16, 0.94)",
+  bad: "rgba(192, 57, 43, 0.94)",
+  book: "rgba(74, 111, 165, 0.94)"
+};
 
 /**
  * 推演箭头配色：只定颜色，笔触完全沿用引擎提示箭头那一套
@@ -1868,10 +1883,39 @@ function draw() {
   if (sel) drawSelectionHalo(ctx, now, sel, reduce);
 
   drawTips(ctx);
+  drawReviewGlyph(ctx);
   drawSketch(ctx);
   drawCaptureBurst(ctx, now);
   hasFrame = true;
   texScale = viewScale;
+}
+
+/**
+ * 复盘角标：落在棋子右上角的小圆徽章。
+ * 只画文字符号（`!!`、`?`、`慢`…），不用彩色 emoji——canvas 里 emoji 的字体与基线
+ * 在不同 WebView 上差异很大，会飘出圆外。白描边保证压在任何皮肤/底图上都能看清。
+ */
+function drawReviewGlyph(g: CanvasRenderingContext2D) {
+  const glyph = props.glyph;
+  if (!glyph) return;
+  const cx = PADDING + PIECE * (viewX(glyph.x) + 0.5) + PIECE * 0.24;
+  const cy = PADDING + PIECE * (viewY(glyph.y) + 0.5) - PIECE * 0.27;
+  const radius = PIECE * 0.19;
+  g.save();
+  g.beginPath();
+  g.arc(cx, cy, radius, 0, Math.PI * 2);
+  g.fillStyle = GLYPH_COLORS[glyph.tone] ?? GLYPH_COLORS.good;
+  g.fill();
+  g.lineWidth = Math.max(1, PIECE * 0.025);
+  g.strokeStyle = "rgba(255, 255, 255, 0.92)";
+  g.stroke();
+  const size = glyph.text.length > 1 ? PIECE * 0.19 : PIECE * 0.22;
+  g.font = `700 ${size.toFixed(2)}px "Microsoft YaHei", "PingFang SC", sans-serif`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillStyle = "#ffffff";
+  g.fillText(glyph.text, cx, cy + PIECE * 0.008);
+  g.restore();
 }
 
 /** 屏幕坐标 → 棋盘格子（摆棋拖拽的落点判定，翻转时同样换算） */
@@ -2023,6 +2067,13 @@ watch(
 watch(
   () => [props.sketchColor, props.sketchWidth],
   () => requestDraw()
+);
+
+// 复盘角标：跳步或分析结果更新时重绘
+watch(
+  () => props.glyph,
+  () => requestDraw(),
+  { deep: true }
 );
 
 onBeforeUnmount(() => {

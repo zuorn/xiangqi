@@ -3,13 +3,21 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useGameStore } from "../stores/game";
 import { useManualStore } from "../stores/manual";
 import { useNavStore } from "../stores/nav";
+import { useReviewStore, type GlyphTone } from "../stores/review";
+import { useLiveReviewStore } from "../stores/liveReview";
 import { toChineseNumerals } from "../utils/notation";
+
+interface MoveGlyph {
+  text: string;
+  tone: GlyphTone;
+}
 
 interface MoveCell {
   text: string;
   remark: string | null;
   index: number | null;
   current: boolean;
+  glyph: MoveGlyph | null;
 }
 
 interface MoveRow {
@@ -21,6 +29,8 @@ interface MoveRow {
 const manual = useManualStore();
 const game = useGameStore();
 const nav = useNavStore();
+const review = useReviewStore();
+const liveReview = useLiveReviewStore();
 const listEl = ref<HTMLElement | null>(null);
 const panelEl = ref<HTMLElement | null>(null);
 const twoCol = ref(false);
@@ -50,6 +60,26 @@ onBeforeUnmount(() => {
   if (scrollTimer != null) window.clearTimeout(scrollTimer);
 });
 
+/**
+ * 列表角标的取舍：复盘时只标妙手、绝佳、谱着和问题着法（`?!`/`?`/`??`/`×`），
+ * `★`（最佳）、`👍`（优秀）、`✓`（好着）和「慢」只留在棋盘与详情里，避免列表被塞满。
+ * 没有复盘结果时退回「刚走这一手」的即时评分——只有一手，就直接显示完整档位。
+ */
+function listGlyph(ply: number): MoveGlyph | null {
+  const item = review.at(ply);
+  if (item) {
+    if (item.badge === "brilliant") return { text: "!!", tone: "good" };
+    if (item.badge === "great") return { text: "!", tone: "good" };
+    if (item.badge === "book") return { text: "📖", tone: "book" };
+    if (item.badge === "miss" || item.class === "missedWin") return { text: "×", tone: "bad" };
+    if (item.class === "inaccuracy") return { text: "?!", tone: "warn" };
+    if (item.class === "mistake") return { text: "?", tone: "bad" };
+    if (item.class === "blunder") return { text: "??", tone: "bad" };
+    return null;
+  }
+  return liveReview.listGlyph(ply);
+}
+
 function toRows(
   items: { text: string; remark?: string | null }[],
   currentIndex: number,
@@ -62,7 +92,8 @@ function toRows(
       text: item.text,
       remark: item.remark ?? null,
       index: jumpable ? k : null,
-      current: k === currentIndex
+      current: k === currentIndex,
+      glyph: jumpable ? listGlyph(k) : null
     };
   };
   const rows: MoveRow[] = [];
@@ -132,6 +163,15 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
         {{ manual.fileName }}
       </span>
       <span v-if="moveCount > 0" class="step-count">{{ stepText }}</span>
+      <button
+        class="mini"
+        type="button"
+        :disabled="review.running || moveCount === 0"
+        :title="review.running ? '正在逐手分析' : '按胜率损失逐手打标'"
+        @click="review.start()"
+      >
+        {{ review.running ? `分析 ${review.progress}%` : "分析" }}
+      </button>
       <button v-if="manual.open" class="mini" type="button" @click="manual.close()">
         关闭
       </button>
@@ -168,7 +208,12 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
           type="button"
           @click="jumpTo(row.red)"
         >
-          <span class="move-text">{{ row.red.text }}</span>
+          <span class="move-line">
+            <span class="move-text">{{ row.red.text }}</span>
+            <span v-if="row.red.glyph" class="move-glyph" :class="row.red.glyph.tone">
+              {{ row.red.glyph.text }}
+            </span>
+          </span>
           <span v-if="row.red.remark" class="move-remark">{{ row.red.remark }}</span>
         </button>
         <span v-else class="move-cell"></span>
@@ -179,7 +224,12 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
           type="button"
           @click="jumpTo(row.black)"
         >
-          <span class="move-text">{{ row.black.text }}</span>
+          <span class="move-line">
+            <span class="move-text">{{ row.black.text }}</span>
+            <span v-if="row.black.glyph" class="move-glyph" :class="row.black.glyph.tone">
+              {{ row.black.glyph.text }}
+            </span>
+          </span>
           <span v-if="row.black.remark" class="move-remark">{{ row.black.remark }}</span>
         </button>
         <span v-else class="move-cell"></span>
@@ -393,7 +443,43 @@ watch(() => manual.record.length, () => void nextTick(scrollCurrent));
   color: var(--danger-soft);
 }
 
+.move-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.move-glyph {
+  flex: none;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #fff;
+  letter-spacing: -0.2px;
+}
+
+.move-glyph.good {
+  background: rgba(46, 158, 95, 0.9);
+}
+
+.move-glyph.warn {
+  background: rgba(214, 137, 16, 0.9);
+}
+
+.move-glyph.bad {
+  background: rgba(192, 57, 43, 0.9);
+}
+
+.move-glyph.book {
+  background: rgba(74, 111, 165, 0.9);
+}
+
 .move-text {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

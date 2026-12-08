@@ -6,6 +6,7 @@ members = [
     "crates/xq-formats",
     "crates/xq-puzzles",
     "crates/xq-recognition",
+    "crates/xq-review",
     "src-tauri",
 ]
 

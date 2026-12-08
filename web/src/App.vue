@@ -10,6 +10,7 @@ import ImportDialog from "./components/ImportDialog.vue";
 import BoardContextMenu from "./components/BoardContextMenu.vue";
 import ManualPanel from "./components/ManualPanel.vue";
 import NavBar from "./components/NavBar.vue";
+import ReviewPanel from "./components/ReviewPanel.vue";
 import PuzzlePage from "./components/PuzzlePage.vue";
 import ScoreChart from "./components/ScoreChart.vue";
 import SaveShareDialog from "./components/SaveShareDialog.vue";
@@ -24,6 +25,8 @@ import { useEngineStore } from "./stores/engine";
 import { useLinkStore } from "./stores/link";
 import { useManualStore } from "./stores/manual";
 import { usePageStore, PAGE_TITLES, type PageId } from "./stores/page";
+import { useReviewStore } from "./stores/review";
+import { useLiveReviewStore } from "./stores/liveReview";
 import { useSettingsStore } from "./stores/settings";
 import { useThemeStore } from "./stores/theme";
 import { useUpdateStore } from "./stores/update";
@@ -41,6 +44,11 @@ const theme = useThemeStore();
 const updates = useUpdateStore();
 const view = useViewStore();
 const page = usePageStore();
+const review = useReviewStore();
+const liveReview = useLiveReviewStore();
+
+/** 棋盘角标：复盘结果优先；没在复盘时显示「刚走这一手」的即时评分 */
+const boardGlyph = computed(() => review.glyph ?? liveReview.glyph);
 
 /** 占位页标题：对弈 / 棋盘库还没做，只把入口先摆出来 */
 const pageTitle = computed(() => PAGE_TITLES[page.current]);
@@ -536,6 +544,7 @@ onBeforeUnmount(() => {
                 :sketch-arrows="prefs.board.sketchArrows"
                 :sketch-color="prefs.board.sketchColor"
                 :sketch-width="prefs.board.sketchWidth"
+                :glyph="boardGlyph"
                 :board-skin="prefs.skin.board"
                 :piece-skin="prefs.skin.piece"
                 @cellClick="onCellClick"
@@ -554,7 +563,12 @@ onBeforeUnmount(() => {
         <aside v-if="!edit.active || editWide" class="side-area">
           <EditPanel v-if="edit.active" variant="side" />
           <template v-else>
-            <EnginePanel :style="engineStyle" @open-settings="openSettings('engine')" />
+            <EnginePanel
+              v-show="!review.open"
+              :style="engineStyle"
+              @open-settings="openSettings('engine')"
+            />
+            <ReviewPanel v-if="review.open" :style="engineStyle" />
             <div
               class="row-splitter"
               :class="{ dragging: rowTarget === 'engine' }"

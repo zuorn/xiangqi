@@ -3,10 +3,12 @@ import {
   DEFAULT_SHORTCUTS,
   type KeyCombo
 } from "../services/shortcuts";
+import type { ReviewLimits } from "../services/review";
 
 const BOARD_KEY = "ui.boardPrefs";
 const SKIN_KEY = "ui.skinPrefs";
 const SHORTCUT_KEY = "ui.shortcuts";
+const REVIEW_KEY = "ui.reviewPrefs";
 
 /** 走子动画速度：关 / 快 / 标准 / 慢。"off" 等价于关闭动画。 */
 export type AnimateSpeed = "off" | "fast" | "normal" | "slow";
@@ -197,12 +199,89 @@ function loadSkin(): SkinPrefs {
   }
 }
 
+/** 走子评分灵敏度：宽松 / 标准 / 严格，决定每档损失的阈值。 */
+export type ReviewLevel = "loose" | "standard" | "strict";
+
+/**
+ * 三档预设的阈值（胜率百分点）。标准档即 xiangqiai / lichess 的原始取值；
+ * 严格档把边界收紧一半以上，宽松档放大。用户只选档位，不手改数字。
+ */
+export const REVIEW_PRESETS: Record<ReviewLevel, ReviewLimits> = {
+  loose: { best: 0.8, excellent: 3.0, good: 7.0, inaccuracy: 14.0, mistake: 25.0 },
+  standard: { best: 0.5, excellent: 2.0, good: 5.0, inaccuracy: 10.0, mistake: 20.0 },
+  strict: { best: 0.3, excellent: 1.2, good: 3.5, inaccuracy: 7.0, mistake: 14.0 }
+};
+
+/** 档位说明，设置页直接取用 */
+export const REVIEW_LEVELS: { id: ReviewLevel; label: string; hint: string }[] = [
+  { id: "loose", label: "宽松", hint: "要好得多才降档" },
+  { id: "standard", label: "标准", hint: "与参考站一致" },
+  { id: "strict", label: "严格", hint: "稍差一点就降档" }
+];
+
+export interface ReviewPrefs {
+  /** 灵敏度档位 */
+  level: ReviewLevel;
+  /** 实际生效的阈值，由 level 推导并随档位重置 */
+  limits: ReviewLimits;
+}
+
+export const DEFAULT_REVIEW_PREFS: ReviewPrefs = {
+  level: "standard",
+  limits: { ...REVIEW_PRESETS.standard }
+};
+
+/** 五个阈值必须是有限正数且递增，否则整组作废（后端也会再兜一次） */
+function sanitizeLimits(value: unknown): ReviewLimits | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const keys = ["best", "excellent", "good", "inaccuracy", "mistake"] as const;
+  const out = {} as ReviewLimits;
+  for (const k of keys) {
+    const n = raw[k];
+    if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) return null;
+    out[k] = n;
+  }
+  if (
+    !(
+      out.best <= out.excellent &&
+      out.excellent <= out.good &&
+      out.good <= out.inaccuracy &&
+      out.inaccuracy <= out.mistake
+    )
+  ) {
+    return null;
+  }
+  return out;
+}
+
+function loadReview(): ReviewPrefs {
+  const fallback: ReviewPrefs = {
+    level: DEFAULT_REVIEW_PREFS.level,
+    limits: { ...DEFAULT_REVIEW_PREFS.limits }
+  };
+  try {
+    const raw = localStorage.getItem(REVIEW_KEY);
+    if (!raw) return fallback;
+    const saved = JSON.parse(raw) as Partial<ReviewPrefs>;
+    const levels: ReviewLevel[] = ["loose", "standard", "strict"];
+    const level = levels.includes(saved.level as ReviewLevel)
+      ? (saved.level as ReviewLevel)
+      : DEFAULT_REVIEW_PREFS.level;
+    const limits = sanitizeLimits(saved.limits);
+    return { level, limits: limits ?? { ...REVIEW_PRESETS[level] } };
+  } catch {
+    return fallback;
+  }
+}
+
 /** 界面偏好（棋盘显示类）：改动即落盘，无需点确定 */
 export const useSettingsStore = defineStore("settings", {
   state: () => ({
     board: loadBoard(),
     skin: loadSkin(),
-    shortcuts: loadShortcuts()
+    shortcuts: loadShortcuts(),
+    review: loadReview()
   }),
   actions: {
     setBoard(patch: Partial<BoardPrefs>) {
@@ -228,6 +307,18 @@ export const useSettingsStore = defineStore("settings", {
     resetShortcuts() {
       this.shortcuts = { enabled: true, bindings: { ...DEFAULT_SHORTCUTS } };
       localStorage.setItem(SHORTCUT_KEY, JSON.stringify(this.shortcuts));
+    },
+    /** 切灵敏度档：阈值随档位重置为该档预设，不做累积微调 */
+    setReviewLevel(level: ReviewLevel) {
+      this.review = { level, limits: { ...REVIEW_PRESETS[level] } };
+      localStorage.setItem(REVIEW_KEY, JSON.stringify(this.review));
+    },
+    resetReview() {
+      this.review = {
+        level: DEFAULT_REVIEW_PREFS.level,
+        limits: { ...DEFAULT_REVIEW_PREFS.limits }
+      };
+      localStorage.setItem(REVIEW_KEY, JSON.stringify(this.review));
     }
   }
 });
