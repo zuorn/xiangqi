@@ -7,6 +7,7 @@ import {
 } from "../services/engine";
 import { MATE_SCORE } from "../utils/score";
 import type { CellPoint } from "./game";
+import { useReviewStore } from "./review";
 
 export interface EngineLine extends EngineInfo {
   rank: number;
@@ -317,6 +318,10 @@ export const useEngineStore = defineStore("engine", {
         this.error = "请先添加引擎";
         return;
       }
+      // 只有「从没开过 → 现在开」才算开启引擎（点开始分析 / 开始对弈 / 连线），
+      // 这时把棋谱分析面板让出来；每走一步的重启分析（analyzing 本来就是 true）不动面板
+      const resuming = this.analyzing;
+      if (!resuming) useReviewStore().dismiss();
       this.error = "";
       clearWatchdog();
       clearPendingInfo();

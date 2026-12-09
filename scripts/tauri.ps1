@@ -30,9 +30,9 @@ try {
   $cli = Join-Path $PWD 'node_modules/@tauri-apps/cli/tauri.js'
   if (-not (Test-Path $cli)) { throw '找不到 node_modules/@tauri-apps/cli/tauri.js，请先 npm install' }
 
-  # onnxruntime.dll 是 ort(load-dynamic) 的运行时依赖，体积大所以不进仓库、也不在 bundle.resources 里，
-  # tauri dev / build 都不会带上它（只有 npm run pack 打包时临时取）。这里每次进 CLI 前补齐，
-  # 否则 dev 版一连线/识图就报「未找到 ONNX Runtime 运行库」。
+  # onnxruntime.dll 是 ort(load-dynamic) 的运行时依赖，体积大所以不进仓库，
+  # 主配置 tauri.conf.json 也不映射它；发版用的 tauri.ci.*.conf.json 会把它打进 bundle.
+  # tauri dev 不复制资源，所以这里每次进 CLI 前补齐，否则 dev 版一连线/识图就报「未找到 ONNX Runtime 运行库」。
   $ortDll = Join-Path $PWD 'target/ort/onnxruntime.dll'
   if (-not (Test-Path $ortDll)) {
     Write-Host '缺少 onnxruntime.dll，正在准备 target/ort/onnxruntime.dll ...'
@@ -45,8 +45,8 @@ try {
   if ($args.Count -gt 0) {
     node $cli @args
   } else {
-    # 不带额外配置的纯净构建；算上 onnxruntime.dll 等发版资源请用 npm run pack
-    node $cli build --bundles nsis
+    # 裸跑 build 也要带上发版资源：不挂 tauri.ci.conf.json 就打不出含 onnxruntime.dll 的安装包
+    node $cli build --bundles nsis --config src-tauri/tauri.ci.conf.json
   }
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }

@@ -113,7 +113,7 @@ async function playMove(mv: string) {
     game.message = "对局已结束";
     return;
   }
-  if (game.replayMode) {
+  if (game.readOnly) {
     game.message = "正在浏览棋谱，退出打谱后才能走子";
     return;
   }

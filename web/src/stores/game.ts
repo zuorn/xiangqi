@@ -11,6 +11,7 @@ import {
   useEngineStore
 } from "./engine";
 import { useLiveReviewStore } from "./liveReview";
+import { useReviewStore } from "./review";
 
 export interface CellPoint {
   x: number;
@@ -99,6 +100,8 @@ export const useGameStore = defineStore("game", {
     oneShotSide: null as Side | null,
     flipped: false,
     replayMode: false,
+    /** 推演态：回看历史着法但仍可走子/引擎执子（replayMode 同时为 true，表示不在实战线） */
+    trialMode: false,
     startFen: "",
     savedPath: null as string | null,
     savedMoves: 0,
@@ -123,6 +126,10 @@ export const useGameStore = defineStore("game", {
     },
     dirty(state): boolean {
       return state.history.length !== state.savedMoves;
+    },
+    /** 只读回放：打开棋谱、自动走子连线下的回看。推演态不算只读 */
+    readOnly(state): boolean {
+      return state.replayMode && !state.trialMode;
     }
   },
   actions: {
@@ -131,6 +138,8 @@ export const useGameStore = defineStore("game", {
         this.error = "请在 Tauri 桌面环境中运行（npm run tauri dev）";
         return;
       }
+      // 换棋盘了，旧的复盘结果跟新局面对不上，面板直接收掉
+      useReviewStore().dismiss();
       try {
         const state = await ipc.newGame(fen);
         this.fen = state.fen;
@@ -142,6 +151,7 @@ export const useGameStore = defineStore("game", {
         this.lastStep = null;
         this.gameOver = false;
         this.replayMode = false;
+        this.trialMode = false;
         this.startFen = state.fen;
         this.oneShotSide = null;
         this.lastEngineMove = null;
@@ -174,19 +184,28 @@ export const useGameStore = defineStore("game", {
     async restart() {
       await this.load();
     },
-    async loadReplay(fen: string, moves: string[]) {
+    /**
+     * 载入一段着法序列并停在末尾局面。
+     * @param trial 推演态：仍可走子、可开引擎执子（回看当前对局的历史着法用）；
+     *              默认 false 为只读回放（打开棋谱 / 自动走子连线时的浏览）。
+     */
+    async loadReplay(fen: string, moves: string[], trial = false) {
       this.error = "";
       try {
         const state = await manualIpc.position(fen, moves);
         const engine = useEngineStore();
         const wasAnalyzing = engine.analyzing;
         await engine.stop(false);
-        this.engineRed = false;
-        this.engineBlack = false;
+        // 只读回放没有对弈能力，执子开关留着也没用；推演要保留，才能在历史局面上继续出着
+        if (!trial) {
+          this.engineRed = false;
+          this.engineBlack = false;
+        }
         this.oneShotSide = null;
         this.lastEngineMove = null;
         this.repeatFallback = null;
         this.replayMode = true;
+        this.trialMode = trial;
         this.fen = state.fen;
         this.rows = state.rows;
         this.redGo = state.redGo;
@@ -201,7 +220,20 @@ export const useGameStore = defineStore("game", {
         this.gameOver = false;
         this.error = "";
         this.message = state.redGo ? "红方走棋" : "黑方走棋";
-        if (wasAnalyzing) {
+        if (trial) {
+          // 推演：轮到引擎执的那一方就直接出着，否则按进入前的分析状态继续算
+          if (this.autoPlaying) {
+            if (this.enginePlays(this.turn)) this.maybeTriggerEngineMove();
+            else this.backgroundThink();
+          } else if (wasAnalyzing) {
+            void engine.start(this.fen, this.history, {
+              ply: this.history.length,
+              redToMove: this.redGo
+            });
+          } else {
+            engine.clearLines();
+          }
+        } else if (wasAnalyzing) {
           void engine.start(this.fen, this.history, {
             ply: this.history.length,
             redToMove: this.redGo
@@ -217,6 +249,7 @@ export const useGameStore = defineStore("game", {
     exitReplay() {
       if (!this.replayMode) return;
       this.replayMode = false;
+      this.trialMode = false;
       if (!this.gameOver) {
         this.message = this.redGo ? "红方走棋" : "黑方走棋";
       }
@@ -271,6 +304,7 @@ export const useGameStore = defineStore("game", {
       this.message = snap.message;
       this.gameOver = snap.gameOver;
       this.replayMode = false;
+      this.trialMode = false;
       this.startFen = snap.startFen;
       this.savedPath = snap.savedPath;
       this.savedMoves = snap.savedMoves;
@@ -304,7 +338,7 @@ export const useGameStore = defineStore("game", {
       return this.rows[y]?.charAt(x) ?? " ";
     },
     clickCell(x: number, y: number) {
-      if (!this.ready || this.gameOver || this.replayMode) return;
+      if (!this.ready || this.gameOver || this.readOnly) return;
       // 引擎方行棋、且引擎正在思考时锁定棋盘；引擎空闲（含卡死未响应）时允许人接管。
       const engine = useEngineStore();
       if (this.enginePlays(this.turn) && (engine.awaitingMove || engine.analyzing)) return;
@@ -332,7 +366,7 @@ export const useGameStore = defineStore("game", {
       to: CellPoint,
       source: MoveSource = "user"
     ): Promise<boolean> {
-      if (this.replayMode) return false;
+      if (this.readOnly) return false;
       // 任何一步落子都会让「上一步由引擎走出」的状态失效，引擎自己走棋后再单独标记。
       this.lastEngineMove = null;
       // 三次重复换着的退回着法也跟着一步落子作废，避免留到后面的局面里误用。
@@ -453,6 +487,7 @@ export const useGameStore = defineStore("game", {
           : null;
         this.gameOver = false;
         this.replayMode = false;
+        this.trialMode = false;
         this.startFen = fen;
         this.oneShotSide = null;
         this.lastEngineMove = null;
@@ -470,7 +505,7 @@ export const useGameStore = defineStore("game", {
       this.flipped = !this.flipped;
     },
     async toggleEngineSide(side: Side) {
-      if (this.replayMode) {
+      if (this.readOnly) {
         this.message = "回放中，退出回放后可对弈";
         return;
       }
@@ -490,7 +525,7 @@ export const useGameStore = defineStore("game", {
     },
     // 「出着」专用：直接启动引擎走一步，不改动执红/执黑的持久配置。
     async playOneMove() {
-      if (!this.ready || this.gameOver || this.replayMode) return;
+      if (!this.ready || this.gameOver || this.readOnly) return;
       const engine = useEngineStore();
       // 引擎正在思考时点击：立即取当前最佳着法（仍然只走一步）
       if (engine.awaitingMove) {
@@ -517,7 +552,7 @@ export const useGameStore = defineStore("game", {
      * 同一局面连续换着会把排掉的着法累加，直到没有别的选择为止。
      */
     async swapMove(): Promise<void> {
-      if (!this.ready || this.replayMode || this.gameOver) return;
+      if (!this.ready || this.readOnly || this.gameOver) return;
       const engine = useEngineStore();
       if (!engine.selected) {
         this.message = "请先添加引擎";
@@ -689,7 +724,7 @@ export const useGameStore = defineStore("game", {
      * 评估条与提示箭头会跟着实时更新；人一走子就被新的搜索顶掉。
      */
     backgroundThink() {
-      if (!this.ready || this.gameOver || this.replayMode) return;
+      if (!this.ready || this.gameOver || this.readOnly) return;
       const engine = useEngineStore();
       if (!engine.background || !engine.selected) return;
       void engine.start(this.fen, this.history, {

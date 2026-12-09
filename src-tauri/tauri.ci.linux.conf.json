@@ -4,6 +4,7 @@
       "../resources/model/yolov11.onnx": "model/yolov11.onnx",
       "../resources/font/chessman.ttf": "font/chessman.ttf",
       "../resources/sound/*": "sound/",
+      "../target/ort/libonnxruntime.so": "libonnxruntime.so",
       "../resources/skins/manifest.json": "skins/manifest.json",
       "../resources/skins/board/6e8952af96884636b8ec74d114ddf739/*": "skins/board/6e8952af96884636b8ec74d114ddf739/",
       "../resources/skins/board/c0f7cba35e9145fbbbce626654a54d95/*": "skins/board/c0f7cba35e9145fbbbce626654a54d95/",

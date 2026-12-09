@@ -743,7 +743,7 @@ function openIssues() {
                   fit="cover"
                 />
               </div>
-              <div class="seg-track seg-track--4">
+              <div class="seg-track">
                 <button
                   v-for="opt in ANIMATE_SPEEDS"
                   :key="opt.id"
@@ -1227,7 +1227,7 @@ function openIssues() {
                 </div>
                 <div class="sketch-line">
                   <span class="sketch-label">粗细</span>
-                  <div class="seg-track seg-track--3">
+                  <div class="seg-track seg-track--inline">
                     <button
                       v-for="t in SKETCH_WIDTHS"
                       :key="t.id"
@@ -1259,7 +1259,7 @@ function openIssues() {
                     自己走完一步，就在落子的右上角标出这步的好坏；档位越严格，稍差一点就降档。实时角标与整盘复盘共用这套阈值
                   </span>
                 </div>
-                <div class="seg-track seg-track--3">
+                <div class="seg-track seg-track--inline">
                   <button
                     v-for="l in REVIEW_LEVELS"
                     :key="l.id"
@@ -2150,23 +2150,27 @@ function openIssues() {
   color: var(--fg-dim);
 }
 
+/* 分段控件：在卡片里按容器宽度等分（最多 420px） */
 .seg-track {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
-  max-width: 360px;
+  width: 100%;
+  max-width: 420px;
   gap: 3px;
   padding: 3px;
   border-radius: 10px;
   background: var(--bg-sunken);
+  vertical-align: middle;
 }
 
-.seg-track--4 {
-  max-width: 420px;
-}
-
-.seg-track--3 {
-  max-width: 320px;
+/* 行内紧凑版：跟在设置项文字右侧，固定等宽，不被文字挤扁 */
+.seg-track--inline {
+  display: inline-flex;
+  align-items: stretch;
+  width: auto;
+  max-width: none;
+  flex: 0 0 auto;
 }
 
 /* 推演箭头：颜色圆点 + 粗细分段 */
@@ -2373,7 +2377,7 @@ function openIssues() {
 .seg {
   min-width: 0;
   height: 32px;
-  padding: 0 2px;
+  padding: 0 12px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -2382,11 +2386,24 @@ function openIssues() {
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.15s ease, box-shadow 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* 紧凑版每段固定等宽，三个档位看起来是三个一样大的格子 */
+.seg-track--inline .seg {
+  flex: 1 1 0;
+  min-width: 64px;
+  padding: 0 14px;
 }
 
 .seg:hover:not(:disabled):not(.on) {
   color: var(--fg);
+  background: color-mix(in srgb, var(--bg-panel) 55%, transparent);
+}
+
+.seg:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .seg:disabled {
@@ -2398,7 +2415,7 @@ function openIssues() {
   background: var(--bg-panel);
   color: #7fa8ff;
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1px 2px var(--shadow-color), 0 2px 6px -3px var(--shadow-color);
 }
 
 .seg.on.orange {

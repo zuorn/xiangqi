@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { useGameStore, type SessionSnapshot } from "./game";
+import { useLinkStore } from "./link";
 import { useManualStore } from "./manual";
 
 const SPEEDS = [500, 1000, 1500, 2000];
@@ -31,6 +32,9 @@ export const useNavStore = defineStore("nav", () => {
     () => !game.ready || total.value === 0 || cursor.value >= total.value - 1
   );
   const interval = computed(() => SPEEDS[speedIndex.value]);
+
+  /** 当前对局的历史回看正在推演（可走子 / 引擎执子），和打开棋谱的只读回放区分开 */
+  const trialing = computed(() => game.replayMode && game.trialMode);
 
   function stopPlay() {
     if (playTimer != null) window.clearInterval(playTimer);
@@ -75,11 +79,9 @@ export const useNavStore = defineStore("nav", () => {
     }
 
     if (next >= total.value - 1) {
-      if (game.replayMode && liveSnapshot) {
-        game.restoreSession(liveSnapshot);
-        liveSnapshot = null;
-      }
-      liveCursor.value = total.value - 1;
+      // 回到最新局面：推演中要按连线实战线重建，不能拿回看前的旧快照覆盖（实战可能已经又走了几步）
+      await exitTrial();
+      liveCursor.value = game.history.length - 1;
       return;
     }
 
@@ -87,9 +89,17 @@ export const useNavStore = defineStore("nav", () => {
     ensureSnapshot();
     const fullScores = liveSnapshot ? [...liveSnapshot.scores] : [...game.scores];
     const fen = liveSnapshot?.startFen ?? game.startFen;
-    await game.loadReplay(fen, history.value.slice(0, next + 1));
+    // 自动走子连线时不能让人改盘面（后端会照着本地局面去点窗口），其余情况回看即可推演
+    const link = useLinkStore();
+    const trial = !(link.running && link.mode === "auto");
+    await game.loadReplay(fen, history.value.slice(0, next + 1), trial);
     if (!game.error) {
-      game.scores = fullScores;
+      // 推演里引擎可能已经抢着走了一步：评分数组按当前着法长度补齐，别让曲线错位
+      const need = game.history.length + 1;
+      game.scores =
+        need > fullScores.length
+          ? [...fullScores, ...new Array<number | null>(need - fullScores.length).fill(null)]
+          : fullScores;
       liveCursor.value = next;
     }
   }
@@ -129,6 +139,26 @@ export const useNavStore = defineStore("nav", () => {
     liveCursor.value = game.history.length - 1;
   }
 
+  /**
+   * 回到最新实战局面：连接在跑就用连线维护的实战线重建，否则直接还原进入回看前的快照。
+   * 两边共用这一个出口，侧栏「回实战」按钮和 Esc 都走它。
+   */
+  async function exitTrial() {
+    stopPlay();
+    const link = useLinkStore();
+    if (link.deviated) {
+      // 连线不断，棋盘落回扫描出来的实战局面
+      await link.exitDeviation();
+      reset();
+      return;
+    }
+    if (manual.open || !liveSnapshot) return;
+    const snap = liveSnapshot;
+    liveSnapshot = null;
+    game.restoreSession(snap);
+    liveCursor.value = game.history.length - 1;
+  }
+
   watch(
     () => game.historyVersion,
     () => {
@@ -152,6 +182,7 @@ export const useNavStore = defineStore("nav", () => {
     cursor,
     atStart,
     atEnd,
+    trialing,
     stopPlay,
     togglePlay,
     cycleSpeed,
@@ -161,6 +192,7 @@ export const useNavStore = defineStore("nav", () => {
     last,
     prev,
     next,
-    reset
+    reset,
+    exitTrial
   };
 });

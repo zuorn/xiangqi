@@ -138,7 +138,13 @@ onBeforeUnmount(() => {
 });
 
 const canSave = computed(
-  () => game.history.length > 0 && !manual.open && !manual.saving && !editing.value
+  () =>
+    game.history.length > 0 &&
+    // 推演也算回放态：不能把推演着法存成棋谱
+    !game.replayMode &&
+    !manual.open &&
+    !manual.saving &&
+    !editing.value
 );
 // 观战连线时棋盘用于本地推演：执红/执黑、出着、换着都只在本地生效，不会点目标窗口，
 // 所以照常可用；只有「自动走子」模式要整组禁用，避免和平台的着法抢着走。
@@ -152,7 +158,7 @@ const canPlayNow = computed(
   () =>
     game.ready &&
     !game.gameOver &&
-    !game.replayMode &&
+    !game.readOnly &&
     !manual.open &&
     !linkBlocksPlay.value &&
     !editing.value
@@ -192,7 +198,7 @@ const canSwap = computed(() => {
   if (
     !game.ready ||
     game.gameOver ||
-    game.replayMode ||
+    game.readOnly ||
     manual.open ||
     linkBlocksPlay.value ||
     editing.value ||

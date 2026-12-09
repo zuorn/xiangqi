@@ -172,6 +172,21 @@ jobs:
           $dll = Get-Item "target/ort/onnxruntime.dll"
           "onnxruntime.dll: {0:N1} MB" -f ($dll.Length / 1MB)
 
+      # 资源清单是「漏打包」的高发点：0.0.4 就是覆盖配置里那行 dll 被顺手删掉，安装版因此不带运行时库。
+      # 构建前先断言覆盖配置仍把 DLL 映射进 bundle.resources，且源文件存在、体积正常。
+      - name: Verify ONNX Runtime is wired into bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $conf = Get-Content "src-tauri/tauri.ci.conf.json" -Raw | ConvertFrom-Json
+          $key = "../target/ort/onnxruntime.dll"
+          if (-not $conf.bundle.resources.PSObject.Properties[$key]) {
+            throw "tauri.ci.conf.json 的 bundle.resources 缺少 $key 映射：安装包会不带 onnxruntime.dll"
+          }
+          $dll = Get-Item "target/ort/onnxruntime.dll"
+          if ($dll.Length -lt 5MB) { throw "onnxruntime.dll 体积异常：$($dll.Length) 字节" }
+          "bundle.resources 已映射 onnxruntime.dll（{0:N1} MB）" -f ($dll.Length / 1MB)
+
       - name: Build app + NSIS installer
         # tauri.ci.conf.json 在 bundle.resources 里追加 onnxruntime.dll，
         # 让安装版和便携版都自带运行时 DLL；
@@ -180,6 +195,38 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npx tauri build --bundles nsis --config src-tauri/tauri.ci.conf.json
+
+      # 打包器会把 bundle.resources 复制到 exe 所在目录，NSIS 再从那里收进安装包。
+      # 这里校验产物目录里真的落了 dll，并进一步检查安装包内部（7z 能直接列出 NSIS 内容）。
+      - name: Verify ONNX Runtime landed in installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $releaseDir = If (Test-Path "target/release/rchess.exe") { "target/release" } Else { "src-tauri/target/release" }
+          $staged = Join-Path $releaseDir "onnxruntime.dll"
+          if (-not (Test-Path $staged)) {
+            throw "tauri 未把 onnxruntime.dll 复制到 $releaseDir：安装包会缺运行时 DLL"
+          }
+          "staged: {0} ({1:N1} MB)" -f $staged, ((Get-Item $staged).Length / 1MB)
+
+          $setup = Get-ChildItem -Path @("target/release/bundle/nsis", "src-tauri/target/release/bundle/nsis") `
+            -Filter "*-setup.exe" -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $setup) { throw "找不到 NSIS 安装包" }
+
+          $sevenZip = (Get-Command 7z -ErrorAction SilentlyContinue).Source
+          if (-not $sevenZip) { $sevenZip = "C:\Program Files\7-Zip\7z.exe" }
+          if (Test-Path $sevenZip) {
+            $list = (& $sevenZip l $setup.FullName) -join "`n"
+            if ($list -notmatch "onnxruntime\.dll") {
+              throw "安装包 $($setup.Name) 内没有 onnxruntime.dll"
+            }
+            "installer 内容校验通过：包含 onnxruntime.dll"
+          } else {
+            Write-Warning "未找到 7z，跳过安装包内容校验（staged 文件已确认存在）"
+          }
+
 
       - name: Assemble installer + portable package
         shell: pwsh
@@ -201,7 +248,8 @@ jobs:
 
           # ---------- 安装版 ----------
           $nsis = Get-ChildItem -Path @("target/release/bundle/nsis", "src-tauri/target/release/bundle/nsis") `
-            -Filter "*-setup.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            -Filter "*-setup.exe" -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if (-not $nsis) { throw "未找到 NSIS 安装包" }
           Copy-Item $nsis.FullName "artifacts/$($nsis.Name)"
 
@@ -335,6 +383,20 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npx tauri build --target universal-apple-darwin --bundles app --config src-tauri/tauri.ci.macos.conf.json
 
+      # 与 Windows 同样加一道断言：.app 的 Contents/Resources 里必须真的有 dylib
+      - name: Verify ONNX Runtime bundled in .app
+        run: |
+          set -euo pipefail
+          APP=$(ls -d target/universal-apple-darwin/release/bundle/macos/*.app | head -n1)
+          LIB="$APP/Contents/Resources/libonnxruntime.dylib"
+          if [ ! -f "$LIB" ]; then
+            echo "::error::$APP 内缺少 libonnxruntime.dylib：识局与连线会不可用"
+            exit 1
+          fi
+          ls -lh "$LIB"
+          lipo -info "$LIB"
+
+
       - name: Build .dmg (retry on hdiutil Resource busy)
         run: |
           set -euo pipefail
@@ -460,6 +522,18 @@ jobs:
           # 新版 binutils 的 strip 会把符号表切坏，Tauri 官方建议 CI 上关掉
           NO_STRIP: "true"
         run: npx tauri build --bundles deb,appimage --config src-tauri/tauri.ci.linux.conf.json
+
+      # 自行校验 deb 内容，避免资源映射再次被删后静默发出坏包
+      - name: Verify ONNX Runtime bundled in deb
+        run: |
+          set -euo pipefail
+          DEB=$(ls target/release/bundle/deb/*.deb | head -n1)
+          if ! dpkg -c "$DEB" | grep -q "libonnxruntime.so"; then
+            echo "::error::$DEB 内缺少 libonnxruntime.so：识局与连线会不可用"
+            exit 1
+          fi
+          dpkg -c "$DEB" | grep "libonnxruntime.so"
+
 
       - name: Assemble deb + AppImage
         run: |

@@ -140,6 +140,13 @@ export const useReviewStore = defineStore("review", () => {
     open.value = false;
   }
 
+  /** 新建棋盘 / 开引擎时收掉面板：正在跑的任务一并取消，别留在后台烧 CPU */
+  function dismiss() {
+    if (!open.value && !running.value) return;
+    open.value = false;
+    if (running.value) void cancel();
+  }
+
   function clear() {
     items.value = [];
     red.value = null;
@@ -258,6 +265,7 @@ export const useReviewStore = defineStore("review", () => {
     setMode,
     openPanel,
     closePanel,
+    dismiss,
     clear,
     start,
     cancel,

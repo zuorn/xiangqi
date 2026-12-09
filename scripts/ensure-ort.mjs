@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // 准备 ort 的运行时动态库：ort 用 load-dynamic，运行时必须能在磁盘上找到对应平台的库文件。
-// 它体积大（~11MB）所以不进仓库，也不在 tauri.conf.json 的 bundle.resources 里，
-// tauri dev / tauri build 都不会自动带上；缺了它连线和图片识局就会报「未找到 ONNX Runtime 运行库」。
+// 它体积大（~11MB）所以不进仓库，主配置 tauri.conf.json 也不映射它；
+// 发版打包通过 tauri.ci.{,linux.,macos.}conf.json 把它映射进 bundle.resources，
+// 所以本地 dev/build 前后必须保证 target/ort 下有这个文件，缺了连线和图片识局就会报「未找到 ONNX Runtime 运行库」。
 //
 // 产物：target/ort/{onnxruntime.dll | libonnxruntime.dylib | libonnxruntime.so}
 // 来源顺序：已存在 → XQ_ORT_DLL → 本机已装 RCHESS 的副本（Windows） → 本地 Maven 缓存 → 下载。

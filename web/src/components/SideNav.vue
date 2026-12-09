@@ -6,6 +6,7 @@ import { isSoundEnabled, setSoundEnabled } from "../services/sound";
 import { useGameStore } from "../stores/game";
 import { useLinkStore } from "../stores/link";
 import { useManualStore } from "../stores/manual";
+import { useNavStore } from "../stores/nav";
 import { usePageStore, type PageId } from "../stores/page";
 import { useThemeStore } from "../stores/theme";
 import { useViewStore } from "../stores/view";
@@ -25,14 +26,13 @@ const theme = useThemeStore();
 const game = useGameStore();
 const link = useLinkStore();
 const manual = useManualStore();
+const nav = useNavStore();
 const view = useViewStore();
 const soundOn = ref(isSoundEnabled());
 
 /** 顶部页面入口：后续新增页面只要在这里加一项，再在 App 里接上视图 */
 const items: { id: PageId; label: string; hint: string }[] = [
   { id: "analysis", label: "分析", hint: "局面分析：棋盘、引擎与棋谱" },
-  { id: "play", label: "对弈", hint: "人机对弈（页面建设中）" },
-  { id: "library", label: "棋盘库", hint: "棋谱与局面收藏（页面建设中）" },
   { id: "puzzle", label: "题库", hint: "杀法题库：每题唯一解的连将杀练习" }
 ];
 
@@ -46,6 +46,18 @@ function toggleLinkMode() {
 }
 
 const linkDisabled = computed(() => !game.ready || manual.open);
+
+/** 只要棋盘不在最新局面（观战推演 / 回看历史着法推演），就给一个回实战的出口 */
+const trialing = computed(() => link.deviated || nav.trialing);
+/** 角标：观战推演显示实战已走的步数，本地回看推演显示当前停在第几手 */
+const trialBadge = computed(() =>
+  link.deviated ? link.pendingRealMoves : nav.cursor + 1
+);
+const trialHint = computed(() =>
+  link.deviated
+    ? `推演中 · 实战已走 ${link.pendingRealMoves} 步，点击或按 Esc 回到最新实战局面（连线不断）`
+    : `推演中 · 当前停在第 ${nav.cursor + 1} 手，点击或按 Esc 回到最新实战局面`
+);
 
 function toggleSound() {
   soundOn.value = !soundOn.value;
@@ -84,16 +96,6 @@ async function openGithub() {
             <circle cx="10.5" cy="10.5" r="5.5" />
             <path d="M14.5 14.5 20 20" />
           </template>
-          <template v-else-if="item.id === 'play'">
-            <circle cx="7" cy="7.5" r="2.3" />
-            <path d="M3.5 18c0-3.4 1.6-5.8 3.5-5.8s3.5 2.4 3.5 5.8" />
-            <circle cx="17" cy="7.5" r="2.3" />
-            <path d="M13.5 18c0-3.4 1.6-5.8 3.5-5.8s3.5 2.4 3.5 5.8" />
-          </template>
-          <template v-else-if="item.id === 'library'">
-            <path d="M4 5.5c2.7-1.3 5.3-1.3 8 .8v11c-2.7-2.1-5.3-2.1-8-.8V5.5Z" />
-            <path d="M20 5.5c-2.7-1.3-5.3-1.3-8 .8v11c2.7-2.1 5.3-2.1 8-.8V5.5Z" />
-          </template>
           <template v-else>
             <path d="M6 20V4" />
             <path d="M6 4h11l-2.6 3.6L17 11H6" />
@@ -103,7 +105,7 @@ async function openGithub() {
       </button>
     </div>
 
-    <!-- 棋盘库下面的操作入口：和工具栏的连线模式 / 连线 / 纯净模式共用同一份状态 -->
+    <!-- 页面入口下面的操作入口：和工具栏的连线模式 / 连线 / 纯净模式共用同一份状态 -->
     <div class="nav-group nav-sub">
       <button
         class="nav-item"
@@ -134,13 +136,13 @@ async function openGithub() {
         <span class="nav-label">{{ link.running ? "停止" : "连线" }}</span>
       </button>
 
-      <!-- 观战推演：本地棋盘已偏离目标窗口。点这里或按 Esc 回到最新实战局面，连线保持连接 -->
+      <!-- 推演：本地棋盘已不在最新局面。点这里或按 Esc 回到最新局面，连线保持连接 -->
       <button
-        v-if="link.deviated"
+        v-if="trialing"
         class="nav-item deviating"
         type="button"
-        :title="`推演中 · 实战已走 ${link.pendingRealMoves} 步，点击或按 Esc 回到最新实战局面（连线不断）`"
-        @click="link.exitDeviation()"
+        :title="trialHint"
+        @click="nav.exitTrial()"
       >
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M4 12h12" />
@@ -148,8 +150,11 @@ async function openGithub() {
           <path d="M5.5 5v14" opacity="0.55" />
         </svg>
         <span class="nav-label">回实战</span>
-        <span class="nav-dot">{{ link.pendingRealMoves }}</span>
+        <span class="nav-dot">{{ trialBadge }}</span>
       </button>
+
+      <!-- 连线 / 回实战 与「纯净」之间加一条细分隔线：连线类操作和视图开关分开 -->
+      <div class="nav-sep" aria-hidden="true"></div>
 
       <button
         class="nav-item"
@@ -279,10 +284,34 @@ async function openGithub() {
   gap: 4px;
 }
 
-/* 棋盘库下面这组操作入口，用一条细分隔线和页面入口分开 */
+/* 页面入口下面这组操作入口，用一条细分隔线和页面入口分开 */
 .nav-sub {
   margin-top: 3px;
-  padding-top: 6px;
+}
+
+/* 组与组之间的细分隔线：与 .nav-sep 同款，两侧内缩 3px，不顶到栏边
+   （下边距按各组 gap 折算，让线和按钮之间的空隙和原来一致） */
+.nav-sub::before,
+.nav-foot::before {
+  content: "";
+  display: block;
+  height: 0;
+  margin: 0 3px;
+  border-top: 1px solid var(--divider);
+}
+
+.nav-sub::before {
+  margin-bottom: 2px;
+}
+
+.nav-foot::before {
+  margin-bottom: 3px;
+}
+
+/* 组内细分隔线：和 .nav-sub 顶部那条同款，两侧略内缩，夹在连线类操作与「纯净」之间 */
+.nav-sep {
+  height: 0;
+  margin: 4px 3px;
   border-top: 1px solid var(--divider);
 }
 
@@ -470,7 +499,5 @@ async function openGithub() {
   flex-direction: column;
   align-items: stretch;
   gap: 3px;
-  padding-top: 6px;
-  border-top: 1px solid var(--divider);
 }
 </style>

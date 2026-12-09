@@ -86,9 +86,7 @@ export const useLinkStore = defineStore("link", {
     /** 实战线着法（从 liveStartFen 起，实战实际走过的每一步） */
     liveMoves: [] as string[],
     /** 实战线在本地走不通（平台悔棋/识别抖动），退出推演时以最新识别为准 */
-    liveDesync: false,
-    /** 进入推演之前的评分序列，回实战时拼回去，局势图不断档 */
-    deviationScores: [] as (number | null)[]
+    liveDesync: false
   }),
   getters: {
     running(state): boolean {
@@ -139,6 +137,19 @@ export const useLinkStore = defineStore("link", {
       watch(
         () => game.playSeq,
         () => this.observeLocalMove(),
+        { flush: "post" }
+      );
+      // 回看历史着法（推演）一开始就算离开实战线：之后平台上的真实着法只累积到实战线，
+      // 不落到正在回看的盘面上。推演若从别处退出（导航直接还原快照），这里同步收掉推演态。
+      watch(
+        () => game.trialMode,
+        (trial) => {
+          if (trial) {
+            if (this.running && this.mode === "watch") this.enterDeviation();
+            return;
+          }
+          if (this.deviated && !game.replayMode) this.resetDeviation();
+        },
         { flush: "post" }
       );
     },
@@ -277,8 +288,6 @@ export const useLinkStore = defineStore("link", {
       const game = useGameStore();
       this.deviated = true;
       this.pendingRealMoves = 0;
-      // 记下进入推演前的评分序列：之后的 game.scores 属于推演线，不能拿来拼实战
-      this.deviationScores = [...game.scores].slice(0, this.liveMoves.length + 1);
       if (!game.gameOver) {
         game.message = "推演中（实战局面在后台跟进）";
       }
@@ -303,10 +312,10 @@ export const useLinkStore = defineStore("link", {
       this.deviated = false;
       this.pendingRealMoves = 0;
       const moves = [...this.liveMoves];
-      const scores = this.deviationScores;
+      // 实战线的评分：推演着法只往后追加 null，前缀仍是实战各步的分，按长度裁掉推演部分
+      const scores = [...game.scores].slice(0, moves.length + 1);
       const base = this.liveStartFen || game.startFen;
       const lastFen = this.liveFen;
-      this.deviationScores = [];
       // 切换期间压住 pushState / 自动停止判定，避免半途状态被当成实战局面
       this.applying = true;
       try {
@@ -342,7 +351,6 @@ export const useLinkStore = defineStore("link", {
       this.deviated = false;
       this.pendingRealMoves = 0;
       this.liveDesync = false;
-      this.deviationScores = [];
     },
     async applyMode() {
       if (!this.running) return;

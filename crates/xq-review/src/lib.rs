@@ -304,7 +304,9 @@ pub fn mate_lost(mate_before: Option<i32>, mate_after: Option<i32>, best: bool) 
         return false;
     }
     // 子局面是对方视角：mate < 0 表示对方被将死，杀还在。
-    if mate_after.is_some_and(|m| m < 0) {
+    // mate == 0 是引擎对「无着可走局面」的专用输出（`info depth 0 score mate 0`），
+    // 也是「对方已被将死」，同样说明杀还在，不能算丢杀。
+    if mate_after.is_some_and(|m| m <= 0) {
         return false;
     }
     !best
@@ -447,5 +449,9 @@ mod tests {
         assert!(!mate_lost(Some(3), None, true));
         assert!(!mate_lost(Some(3), Some(-2), false));
         assert!(!mate_lost(None, Some(4), false));
+        // mate 0 = 引擎对「已被将死局面」的专用输出，也要算杀还在
+        assert!(!mate_lost(Some(2), Some(0), false));
+        // 走前已被将死（mate 0）不是丢杀
+        assert!(!mate_lost(Some(0), Some(0), false));
     }
 }

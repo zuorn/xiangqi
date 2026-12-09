@@ -20,8 +20,8 @@ const ERROR_TEXT: Record<string, string> = {
   analysis_unavailable: "复盘分析需要在桌面端运行。",
   start_engine_failed: "引擎启动失败，检查路径与协议设置。",
   handshake_timeout: "引擎握手超时，可能路径不对或引擎不支持 UCI/UCCI。",
-  no_info: "引擎没有返回评分，换一个引擎或降低档位再试。",
-  timeout: "某个局面搜索超时，已中断。",
+  no_info: "有局面连续拿不到评分，换个引擎或把档位调低再分析一次。",
+  timeout: "有局面搜索超时，连续失败已中止分析。",
   cancelled: "已取消。"
 };
 
@@ -85,22 +85,40 @@ function go(ply: number) {
       <span v-if="review.hasResult" class="summary-line">
         红 {{ review.red?.accuracy ?? 0 }}% · 黑 {{ review.black?.accuracy ?? 0 }}%
       </span>
-      <button class="mini" type="button" @click="review.closePanel()">关闭</button>
+      <button
+        class="icon-close"
+        type="button"
+        title="关闭"
+        aria-label="关闭"
+        @click="review.closePanel()"
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path
+            d="M3.6 3.6l8.8 8.8M12.4 3.6l-8.8 8.8"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          />
+        </svg>
+      </button>
     </header>
 
     <div class="mode-row">
-      <button
-        v-for="mode in MODES"
-        :key="mode.id"
-        class="mode"
-        :class="{ active: review.mode === mode.id }"
-        type="button"
-        :title="mode.hint"
-        :disabled="review.running"
-        @click="review.setMode(mode.id)"
-      >
-        {{ mode.label }}
-      </button>
+      <div class="mode-track" role="group" aria-label="分析档位">
+        <button
+          v-for="mode in MODES"
+          :key="mode.id"
+          class="mode"
+          :class="{ on: review.mode === mode.id }"
+          type="button"
+          :title="mode.hint"
+          :disabled="review.running"
+          @click="review.setMode(mode.id)"
+        >
+          {{ mode.label }}
+        </button>
+      </div>
       <button
         v-if="!review.running"
         class="start"
@@ -228,41 +246,82 @@ function go(ply: number) {
   font-variant-numeric: tabular-nums;
 }
 
-.mini {
+.icon-close {
   flex: none;
-  padding: 3px 8px;
-  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
   border-radius: 6px;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.icon-close:hover {
   background: var(--bg-elevated);
   color: var(--fg);
-  font-size: 12px;
-  cursor: pointer;
+}
+
+.icon-close:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .mode-row {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 }
 
-.mode {
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-elevated);
-  color: var(--fg-dim);
-  font-size: 12px;
-  cursor: pointer;
+/* 三个档位做成一体式分段控件：灰底轨道 + 亮色胶囊 + 蓝字，跟设置页同一套观感 */
+.mode-track {
+  display: inline-flex;
+  align-items: stretch;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg-sunken);
 }
 
-.mode.active {
-  border-color: var(--accent);
-  color: var(--accent);
+.mode {
+  min-width: 56px;
+  height: 24px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mode:hover:not(:disabled):not(.on) {
+  color: var(--fg);
+}
+
+.mode.on {
+  background: var(--bg-panel);
+  color: #7fa8ff;
+  font-weight: 600;
+  box-shadow: 0 1px 2px var(--shadow-color), 0 2px 6px -3px var(--shadow-color);
 }
 
 .mode:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
+}
+
+:root[data-theme="light"] .mode.on {
+  color: #2c6ef2;
 }
 
 .start {

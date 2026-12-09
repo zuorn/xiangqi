@@ -84,6 +84,16 @@ try {
     }
   }
 
+  # 覆盖配置必须把运行时 DLL 映射进 bundle.resources：这行曾被误删，0.0.4 安装版因此不带 dll。
+  $resKey = '../target/ort/onnxruntime.dll'
+  $ciResources = (Get-Content $ciConf -Raw | ConvertFrom-Json).bundle.resources
+  if (-not $ciResources.PSObject.Properties[$resKey]) {
+    throw "$ciConf 的 bundle.resources 缺少 $resKey 映射，打出来的安装包不会带上 onnxruntime.dll"
+  }
+  if ((Get-Item $ortDll).Length -lt 5MB) {
+    throw "$ortDll 体积异常：$((Get-Item $ortDll).Length) 字节"
+  }
+
   # ---------- 2) 构建（release + NSIS 安装包，资源按 CI 覆盖配置打进程序目录）----------
   if (-not $SkipBuild) {
     Write-Host '构建中（首次约 10-20 分钟）...'
@@ -104,11 +114,31 @@ try {
 
   # ---------- 4a) 安装版 ----------
   if ($Target -in @('installer', 'all')) {
+    # NSIS 从 release 目录取 bundle.resources，dll 不在就说明打包配置没生效
+    $staged = Join-Path $releaseDir 'onnxruntime.dll'
+    if (-not (Test-Path $staged)) {
+      throw "tauri 未把 onnxruntime.dll 复制到 $releaseDir，安装包会缺运行时 DLL"
+    }
+
     $nsis = Get-ChildItem -Path @('target/release/bundle/nsis', 'src-tauri/target/release/bundle/nsis') `
-      -Filter '*-setup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+      -Filter '*-setup.exe' -ErrorAction SilentlyContinue |
+      Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $nsis) { throw '未找到 NSIS 安装包' }
     Copy-Item $nsis.FullName (Join-Path $out $nsis.Name) -Force
     Write-Host ("安装版: {0}" -f (Join-Path $out $nsis.Name))
+
+    # 安装包内容校验：NSIS 本质是压缩包，7z 能直接列出内部文件
+    $sevenZip = (Get-Command 7z -ErrorAction SilentlyContinue).Source
+    if (-not $sevenZip) { $sevenZip = 'C:\Program Files\7-Zip\7z.exe' }
+    if (Test-Path $sevenZip) {
+      $list = (& $sevenZip l $nsis.FullName) -join "`n"
+      if ($list -notmatch 'onnxruntime\.dll') {
+        throw "安装包 $($nsis.Name) 内没有 onnxruntime.dll"
+      }
+      Write-Host '安装包内容校验通过：包含 onnxruntime.dll'
+    } else {
+      Write-Warning '未找到 7z，跳过安装包内容校验（release 目录内 dll 已确认存在）'
+    }
 
     # 自动更新签名（有私钥时才有），发布时需要和安装包一起挂到 Release
     $sig = "$($nsis.FullName).sig"

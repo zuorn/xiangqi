@@ -223,10 +223,37 @@ fn run_review(app: &AppHandle, cancel: &Arc<AtomicBool>, req: &ReviewRequest) ->
     apply_options(&mut session, &rx, &req.protocol, &req.options)?;
 
     let mut evals: Vec<Option<ProbeOutcome>> = Vec::with_capacity(positions.len());
+    let mut failed = 0u32;
     for (index, pos) in positions.iter().enumerate() {
         check_cancel(cancel)?;
-        let outcome = probe(&mut session, &rx, &pos.fen, depth, None, cancel)?;
-        evals.push(Some(outcome));
+        // 无着可走的局面（行棋方已被将死）：引擎只会回 `bestmove (none)`，
+        // 没有任何可用分。这里直接按「行棋方输」给 mate 0，不启引擎。
+        // 绝大多数棋谱以绝杀收尾，不特判的话每次复盘都会卡在最后一格。
+        let outcome = if !has_legal_move(&pos.grid, pos.red_go) {
+            Some(ProbeOutcome {
+                score: Score::Mate(0),
+                best: None,
+                second: None,
+            })
+        } else {
+            match probe(&mut session, &rx, &pos.fen, depth, None, cancel) {
+                Ok(outcome) => Some(outcome),
+                // 用户取消：整盘立刻停
+                Err(e) if e == "cancelled" => return Err(e),
+                // 引擎进程没了：后面的局面也没得算
+                Err(e) if e == "engine_dead" => return Err(e),
+                // 单个局面拿不到分：留空继续，别让一格拖垮整盘；
+                // 连续三次都失败说明引擎本身有问题，直接报错。
+                Err(e) => {
+                    failed += 1;
+                    if failed >= 3 {
+                        return Err(e);
+                    }
+                    None
+                }
+            }
+        };
+        evals.push(outcome);
         // 每分析完一个局面报一次，进度条不会「一跳到底」
         let _ = app.emit(
             "review://scan",
@@ -278,7 +305,8 @@ fn run_review(app: &AppHandle, cancel: &Arc<AtomicBool>, req: &ReviewRequest) ->
             red: pos.red_go,
             before: round1(before),
             after: round1(after),
-            loss: round1(before - after),
+            // 走成绝杀时 after 会顶到上界，比 before 高，损失按 0 记（负损失没意义）
+            loss: round1((before - after).max(0.0)),
             class,
             badge: None,
             best_mv: current.best.clone(),
@@ -366,6 +394,14 @@ fn check_cancel(cancel: &Arc<AtomicBool>) -> Result<(), String> {
     } else {
         Ok(())
     }
+}
+
+/// 这个局面还有没有真正合法的着法。`tactic_list` 只给伪合法着法（不判送将），
+/// 所以还要逐着过一遍 `try_move`，否则「被将死」的局面会被当成还有着可走。
+fn has_legal_move(grid: &Grid, red_go: bool) -> bool {
+    tactic_list(grid, red_go)
+        .into_iter()
+        .any(|step| try_move(grid, step.start, step.end).is_ok())
 }
 
 fn build_positions(fen: &str, moves: &[String]) -> Result<Vec<Position>, String> {
@@ -482,7 +518,10 @@ fn probe(
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(line) => {
                 if let Some(info) = parse_info(&line) {
-                    if info.multipv.unwrap_or(1) != 1 || info.pv.is_empty() {
+                    // 只收 MultiPV 1 的分。注意不能要求 pv 非空：
+                    // 无着可走的局面皮卡鱼只回 `info depth 0 score mate 0`（不带 pv），
+                    // 用 pv 卡条件会把唯一的分扔掉，进而在 bestmove 处判成 no_info。
+                    if info.multipv.unwrap_or(1) != 1 {
                         continue;
                     }
                     if let Some(score) = Score::from_parts(info.score_cp, info.score_mate) {
