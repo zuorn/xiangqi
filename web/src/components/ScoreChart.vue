@@ -118,8 +118,12 @@ function draw() {
   ctx.font = "10px 'Segoe UI', 'Microsoft YaHei UI', sans-serif";
   ctx.textBaseline = "middle";
 
+  // 是否已经有评估数据：没有的话空态里不该出现中间那条 0 线
+  const hasData = scores.some((s) => s != null);
+
   // 横向网格：非零线用浅色虚线
   for (let t = -3; t <= 3; t++) {
+    if (t === 0 && !hasData) continue;
     const y = yOf(step * t);
     ctx.save();
     ctx.strokeStyle = t === 0 ? zeroColor : gridColor;

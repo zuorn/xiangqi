@@ -87,6 +87,7 @@ const title = computed(() => {
 
 <style scoped>
 .eval-bar {
+  position: relative;
   flex: none;
   align-self: stretch;
   width: var(--eval-w, 20px);
@@ -124,13 +125,29 @@ const title = computed(() => {
   background: var(--eval-track);
 }
 
-/* 无评分：整条中性白，没有红黑分割 */
+/* 无评分：整条取棋盘最外圈的边框色（--board-frame 由棋盘采样注入），
+   跟棋盘木框连成一片，不再是中间纸面色 */
 .eval-bar.neutral {
-  border-color: var(--eval-neutral);
-  background: var(--eval-neutral);
+  border-color: var(--board-frame, var(--board-bg, var(--eval-neutral)));
+  background: var(--board-frame, var(--board-bg, var(--eval-neutral)));
 }
 
+.eval-bar.neutral .eval-vbar__red,
 .eval-bar.neutral .eval-vbar__black {
-  background: var(--eval-neutral);
+  background: var(--board-frame, var(--board-bg, var(--eval-neutral)));
+}
+
+/* 中线：不顶到两端，留出内边距；取棋盘河界字（RCHESS）的颜色，随主题动态变化 */
+.eval-bar.neutral::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 50%;
+  width: 3px;
+  transform: translateX(-50%);
+  background: var(--eval-neutral-line);
+  background: var(--board-river, var(--eval-neutral-line));
+  pointer-events: none;
 }
 </style>

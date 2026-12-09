@@ -940,6 +940,22 @@ function paintSkinBoard(c: Ctx, skin: BoardSkinPaint) {
 }
 
 /**
+ * 河界字（「楚河漢界」/「RCHESS」）实际使用的颜色。
+ * 评估条的中线要用它——换棋盘主题、皮肤或自定义底图都会跟着变，
+ * 所以这里必须和 paintBoard 走同一套判定，不能写死某个色值。
+ */
+export function riverTone(opts: PaintBoardOptions): string {
+  if (opts.themeId === "skin" && opts.skin && opts.skin.img.naturalWidth > 0) {
+    return sampleImageLuminance(opts.skin.img) < 0.5 ? CUSTOM_DARK.river : CUSTOM_LIGHT.river;
+  }
+  if (opts.themeId === "custom" && opts.customImg && opts.customImg.naturalWidth > 0) {
+    return sampleImageLuminance(opts.customImg) < 0.5 ? CUSTOM_DARK.river : CUSTOM_LIGHT.river;
+  }
+  const palette = boardThemeById(opts.themeId) ?? boardThemeById(DEFAULT_BOARD_THEME_ID)!;
+  return palette.river;
+}
+
+/**
  * 一次性画好整张棋盘（底纹 + 格线 + 河界字）。
  * 产物可缓存成离屏 canvas，动画帧只贴图。
  */

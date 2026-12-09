@@ -51,8 +51,9 @@
   --eval-w: 20px;
   --eval-track: #6b7078;
   --eval-red: #dc5e50;
-  /* 还没有评分时的中性色：整条填白，不再是红黑对半 */
-  --eval-neutral: #f0ede4;
+  /* 还没有评分时的中性态：跟棋盘木色一致，中间一根竖线，不再是纯白 */
+  --eval-neutral: #443428;
+  --eval-neutral-line: rgba(214, 186, 152, 0.45);
   color-scheme: dark;
 }
 
@@ -107,7 +108,9 @@
   --chart-tip-border: #cfd4dc;
   --eval-track: #47494e;
   --eval-red: #c2564e;
-  --eval-neutral: #f0ede4;
+  --eval-neutral: #d3a977;
+  /* 中线取深棕，不用黑：和截图上那条木色细线一致 */
+  --eval-neutral-line: rgba(122, 86, 52, 0.72);
   color-scheme: light;
 }
 
@@ -379,6 +382,17 @@ body.resizing-row * {
    摆棋时棋盘右侧是面板，不再是窗口边缘，圆角保留。 */
 .game-shell.pure:not(.editing) .board-canvas {
   border-radius: 0;
+}
+
+/* 同一条边上的评估条也跟着改直角，否则它那两端的圆角会翘在棋盘直角外面 */
+.game-shell.pure:not(.editing) .eval-bar {
+  border-radius: 0;
+}
+
+/* 纯净模式下底部工具栏和左侧导航栏同底色：中间那根 1px 竖线隐去，
+   两块看起来连成一体（保留 1px 占位，避免布局左右跳 1 个像素） */
+.game-shell.pure .side-nav {
+  border-right-color: transparent;
 }
 
 .title {

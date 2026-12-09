@@ -5,6 +5,7 @@ import {
   BOARD,
   loadBoardVisual,
   paintBoard,
+  riverTone,
   type BoardVisual
 } from "../services/boardTheme";
 import {
@@ -1134,9 +1135,61 @@ function ensureBase(): HTMLCanvasElement | null {
 // 棋盘底色：把纯棋盘背景缩成 8×8 取平均，抹掉格线与楚河字，
 // 只留下这块棋盘的木纹主色，写进 --board-bg 供棋子盒等部件沿用同一主题色。
 let bgAvgCanvas: HTMLCanvasElement | null = null;
+/** 棋盘最外圈边框色：四边各取几点像素求均值（避开圆角与高光）。 */
+function sampleFrameTone(bg: HTMLCanvasElement): string | null {
+  try {
+    const g = bg.getContext("2d", { willReadFrequently: true });
+    if (!g) return null;
+    const w = bg.width;
+    const h = bg.height;
+    // 贴在边框内侧几像素处采样，格线与纸面都还够不着
+    const inset = Math.max(1, Math.round(Math.min(w, h) * 0.006));
+    const pts: Array<[number, number]> = [];
+    for (const f of [0.25, 0.5, 0.75]) {
+      const yy = Math.round(h * f);
+      const xx = Math.round(w * f);
+      pts.push([inset, yy], [w - 1 - inset, yy], [xx, inset], [xx, h - 1 - inset]);
+    }
+    let r = 0;
+    let gg = 0;
+    let b = 0;
+    let n = 0;
+    for (const [x, y] of pts) {
+      const d = g.getImageData(x, y, 1, 1).data;
+      if (d[3] < 200) continue;
+      r += d[0];
+      gg += d[1];
+      b += d[2];
+      n++;
+    }
+    if (!n) return null;
+    return `rgb(${Math.round(r / n)}, ${Math.round(gg / n)}, ${Math.round(b / n)})`;
+  } catch {
+    return null;
+  }
+}
+
 function syncBoardBaseColor(bg: HTMLCanvasElement) {
   const host = canvas.value?.closest<HTMLElement>(".board-col");
   if (!host) return;
+  // 最外圈边框色：评估条整条取它，跟棋盘木框连成一块，而不是棋盘中间的纸面色
+  const frame = sampleFrameTone(bg);
+  if (frame) host.style.setProperty("--board-frame", frame);
+  else host.style.removeProperty("--board-frame");
+  // 河界字色单独抛给外部（评估条中线用）：主题 / 皮肤 / 自定义底图一变就跟着变
+  try {
+    host.style.setProperty(
+      "--board-river",
+      riverTone({
+        themeId: boardVisual.themeId,
+        customImg: boardVisual.customImg,
+        skin: boardVisual.skin,
+        riverText: "RCHESS"
+      })
+    );
+  } catch {
+    host.style.removeProperty("--board-river");
+  }
   if (!bgAvgCanvas) bgAvgCanvas = document.createElement("canvas");
   bgAvgCanvas.width = 8;
   bgAvgCanvas.height = 8;

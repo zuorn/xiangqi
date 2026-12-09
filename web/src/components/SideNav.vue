@@ -291,8 +291,7 @@ async function openGithub() {
 
 /* 组与组之间的细分隔线：与 .nav-sep 同款，两侧内缩 3px，不顶到栏边
    （下边距按各组 gap 折算，让线和按钮之间的空隙和原来一致） */
-.nav-sub::before,
-.nav-foot::before {
+.nav-sub::before {
   content: "";
   display: block;
   height: 0;
@@ -302,10 +301,6 @@ async function openGithub() {
 
 .nav-sub::before {
   margin-bottom: 2px;
-}
-
-.nav-foot::before {
-  margin-bottom: 3px;
 }
 
 /* 组内细分隔线：和 .nav-sub 顶部那条同款，两侧略内缩，夹在连线类操作与「纯净」之间 */
