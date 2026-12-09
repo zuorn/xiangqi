@@ -51,6 +51,8 @@
   --eval-w: 20px;
   --eval-track: #6b7078;
   --eval-red: #dc5e50;
+  /* 还没有评分时的中性色：整条填白，不再是红黑对半 */
+  --eval-neutral: #f0ede4;
   color-scheme: dark;
 }
 
@@ -105,6 +107,7 @@
   --chart-tip-border: #cfd4dc;
   --eval-track: #47494e;
   --eval-red: #c2564e;
+  --eval-neutral: #f0ede4;
   color-scheme: light;
 }
 

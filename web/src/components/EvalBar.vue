@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
 import { useNavStore } from "../stores/nav";
@@ -9,30 +9,65 @@ const game = useGameStore();
 const nav = useNavStore();
 const engine = useEngineStore();
 
-// 与局势图、棋谱共用当前步：scores 下标 0 为初始局面，第 k 步对应下标 k。
-// 停止引擎后用最后一次评分兜底，避免评估条瞬间回到初始 50/50。
-const score = computed(() => {
-  const index = Math.max(0, Math.min(game.scores.length - 1, nav.cursor + 1));
-  const current = game.scores[index] ?? null;
-  if (current != null) return current;
-  if (!engine.analyzing && nav.atEnd) return engine.lastScore;
-  return null;
-});
+/**
+ * 评估条显示的分数。规则：
+ * 1. 只有「全新一局、从没算出过分」时才回到默认白；
+ * 2. 一旦有过分数就一直保留，等下一个分数直接替换；
+ * 3. 每走一步引擎都会重启并把 lastScore 清空，这段空窗期绝不能回落成白，
+ *    否则条子会一闪一闪地清空。
+ */
+const score = ref<number | null>(null);
+
+watch(
+  () => [
+    game.scores.join(","),
+    nav.cursor,
+    engine.lastScore,
+    engine.analyzing,
+    nav.atEnd,
+    game.history.length,
+    game.scores.length,
+  ],
+  () => {
+    // 与局势图、棋谱共用当前步：scores 下标 0 为初始局面，第 k 步对应下标 k。
+    const index = Math.max(0, Math.min(game.scores.length - 1, nav.cursor + 1));
+    const current = game.scores[index] ?? null;
+    if (current != null) {
+      score.value = current;
+      return;
+    }
+    // 该步还没出分（刚走完一步、引擎在重算）：先拿引擎最新一次顶着
+    if (nav.atEnd && engine.lastScore != null) {
+      score.value = engine.lastScore;
+      return;
+    }
+    // 真正的新局且没任何评估 → 默认白
+    const fresh = game.history.length === 0 && game.scores.length <= 1;
+    if (fresh && game.scores[0] == null) score.value = null;
+    // 其余情况（该步还没算出来）保持上一次的分数
+  },
+  { immediate: true }
+);
 
 // xiangqiai.com eval-vbar 逻辑：chess.com 风格压缩映射
 // red% = 100 / (1 + exp(-score / 400))，+50 分约 53.15%
 // 绝杀必须画满：绝杀分是大整数哨兵，若继续走压缩映射会被夹到 ±1000 只能到 92.4%。
 const redPercent = computed(() => {
   const s = score.value;
-  if (s == null) return 50;
+  // 还没出评分：不打红条，整条走中性白（和参考站默认态一致），
+  // 否则会出现一半红一半黑的「假均势」，容易被误读成已经评估过。
+  if (s == null) return 0;
   if (isMateScore(s)) return s > 0 ? 100 : 0;
   const cp = Math.max(-1000, Math.min(1000, s));
   return 100 / (1 + Math.exp(-cp / 400));
 });
 
+/** 无评分 = 中性态：整条白 */
+const neutral = computed(() => score.value == null);
+
 const title = computed(() => {
   const s = score.value;
-  if (s == null) return "局势均势";
+  if (s == null) return "还没有评估结果";
   if (isMateScore(s)) return s > 0 ? "红方绝杀" : "黑方绝杀";
   return s >= 0 ? `红方优势 +${s}` : `黑方优势 +${Math.abs(s)}`;
 });
@@ -41,7 +76,7 @@ const title = computed(() => {
 <template>
   <div
     class="eval-bar"
-    :class="{ flipped: game.flipped }"
+    :class="{ flipped: game.flipped, neutral }"
     :title="title"
     aria-hidden="true"
   >
@@ -87,5 +122,15 @@ const title = computed(() => {
   flex: 1 1 auto;
   width: 100%;
   background: var(--eval-track);
+}
+
+/* 无评分：整条中性白，没有红黑分割 */
+.eval-bar.neutral {
+  border-color: var(--eval-neutral);
+  background: var(--eval-neutral);
+}
+
+.eval-bar.neutral .eval-vbar__black {
+  background: var(--eval-neutral);
 }
 </style>
