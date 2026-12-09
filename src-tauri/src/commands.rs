@@ -1,7 +1,7 @@
 use serde::Serialize;
 use xq_core::{
-    board_to_fen, fen_to_board, hanging_pieces, is_red, step_for_board, try_move, Grid,
-    MoveError, INIT_FEN,
+    board_to_fen, fen_to_board, hanging_pieces, in_bounds, is_red, move_hints as core_move_hints,
+    step_for_board, try_move, Grid, MoveError, Point, INIT_FEN,
 };
 
 #[derive(Debug, Serialize)]
@@ -103,6 +103,46 @@ pub fn threats(fen: String) -> Result<ThreatResult, String> {
         .map(|p| ThreatPoint { x: p.x, y: p.y })
         .collect();
     Ok(ThreatResult { threatened })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveHintPoint {
+    x: i32,
+    y: i32,
+    capture: Option<char>,
+    danger: u8,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveHintResult {
+    hints: Vec<MoveHintPoint>,
+}
+
+/// 选中棋子后的落点提示：合法落点 + 每个落点走进去会被吃的程度（0 安全 / 1 交换 / 2 亏子）。
+#[tauri::command]
+pub fn move_hints(fen: String, from_x: i32, from_y: i32) -> Result<MoveHintResult, String> {
+    let (grid, red_go) = parse_fen(&fen)?;
+    let from = Point::new(from_x, from_y);
+    if !in_bounds(from) {
+        return Err("bad_from".into());
+    }
+    let piece = grid[from_y as usize][from_x as usize];
+    // 只给轮到走棋的一方提示；点到敌方棋子时返回空表。
+    if piece == ' ' || is_red(piece) != red_go {
+        return Ok(MoveHintResult { hints: Vec::new() });
+    }
+    let hints = core_move_hints(&grid, from)
+        .into_iter()
+        .map(|h| MoveHintPoint {
+            x: h.x,
+            y: h.y,
+            capture: h.captured,
+            danger: h.danger,
+        })
+        .collect();
+    Ok(MoveHintResult { hints })
 }
 
 #[cfg(test)]

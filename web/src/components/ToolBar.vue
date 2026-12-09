@@ -63,15 +63,22 @@ const engineDepth = computed(() => {
   return d == null ? null : `深 ${d}`;
 });
 
-/** 首选变例的第一个着法（中文记谱，按行棋方着色） */
-const engineFirstMove = computed(() => {
+/** 首选变例展示几个着法：纯净模式没有侧栏，靠这三步看出引擎的主线思路 */
+const PURE_ECHO_MOVES = 3;
+
+/** 首选变例的前三步着法（中文记谱，按行棋方逐着交替着色，与引擎面板一致） */
+const engineMoves = computed(() => {
   const line = engineLine.value;
-  if (!line) return null;
+  if (!line) return [] as { text: string; red: boolean }[];
   // 引擎给的是中文记谱（黑方为全角数字），显示时统一转成汉字；没有时退回坐标着法
   const source = (line.cn ? toChineseNumerals(line.cn) : line.pv.join("  ")).trim();
-  const first = source.split(/\s+/).filter(Boolean)[0];
-  if (!first) return null;
-  return { text: first, red: engine.searchRedToMove };
+  if (!source) return [];
+  const redFirst = engine.searchRedToMove;
+  return source
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, PURE_ECHO_MOVES)
+    .map((text, i) => ({ text, red: redFirst ? i % 2 === 0 : i % 2 === 1 }));
 });
 
 /** 悬浮提示：分数 · 深度 · 完整着法串 */
@@ -227,9 +234,9 @@ function swapMove() {
     class="tool-buttons-container tool-buttons-container--labels"
     :class="{ compact, pure: pureMode }"
   >
-    <!-- 纯净模式：左侧只显示引擎分数、深度和首选着法；停下分析后保留最后结果 -->
+    <!-- 纯净模式：左侧只显示引擎分数、深度和首选变例的前三步；停下分析后保留最后结果 -->
     <span
-      v-if="pureMode && (engineScore || engineDepth || engineFirstMove)"
+      v-if="pureMode && (engineScore || engineDepth || engineMoves.length)"
       class="tool-engine-echo"
       :title="engineEchoTitle || undefined"
     >
@@ -243,10 +250,11 @@ function swapMove() {
         class="echo-depth"
       >{{ engineDepth }}</span>
       <span
-        v-if="engineFirstMove"
+        v-for="(mv, i) in engineMoves"
+        :key="i"
         class="echo-move"
-        :class="{ red: engineFirstMove.red }"
-      >{{ engineFirstMove.text }}</span>
+        :class="{ red: mv.red }"
+      >{{ mv.text }}</span>
     </span>
 
     <button

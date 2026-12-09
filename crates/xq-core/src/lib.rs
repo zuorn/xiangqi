@@ -11,7 +11,8 @@ pub use board::{
     Point, Step, EMPTY, INIT_FEN,
 };
 pub use moves::{
-    apply_move, can_go, hanging_pieces, is_jiang, is_sha, step_for_board, step_for_engine,
-    tactic_list, threatened_pieces, try_move, MoveError, MoveOutcome,
+    apply_move, can_go, hanging_pieces, is_jiang, is_sha, legal_targets, move_danger, move_hints,
+    step_for_board, step_for_engine, tactic_list, threatened_pieces, try_move, MoveError, MoveHint,
+    MoveOutcome,
 };
 pub use notation::{cn_to_step, translate, translate_pv};

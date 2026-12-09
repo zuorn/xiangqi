@@ -48,6 +48,8 @@ export interface BoardPrefs {
   selectionStyle: SelectionStyle;
   /** 受威胁且无保护的己方棋子标红晕 */
   showThreat: boolean;
+  /** 选中棋子后标出全部合法落点，并标出走进去会被吃的点 */
+  moveHints: boolean;
   /** 棋盘上下两侧标出九条纵线的线路编号（红/黑各按自己的从右到左一~九） */
   coords: boolean;
   /** 光圈（选中光晕 / 落子流光）旋转速度 */
@@ -70,6 +72,7 @@ export const DEFAULT_BOARD_PREFS: BoardPrefs = {
   lastMoveMark: "ring",
   selectionStyle: "lift",
   showThreat: true,
+  moveHints: true,
   coords: true,
   ringSpeed: "normal",
   haloStrength: 64,
@@ -128,6 +131,8 @@ function loadBoard(): BoardPrefs {
         ? (saved.selectionStyle as SelectionStyle)
         : "lift",
       showThreat: saved.showThreat !== false,
+      // 与威胁红晕分开：只想看落点、不想看红晕的人可以各自开关
+      moveHints: saved.moveHints !== false,
       coords: saved.coords !== false,
       ringSpeed: rings.includes(saved.ringSpeed as RingSpeed)
         ? (saved.ringSpeed as RingSpeed)

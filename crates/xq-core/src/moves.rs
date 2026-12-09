@@ -722,6 +722,151 @@ pub fn step_for_board(mv: &str) -> Option<Step> {
     ))
 }
 
+/// 子力相对价值（车 9、马 4、炮 4.5、象士 2、兵 1、过河兵 2、将 0），
+/// 与网页版皮卡鱼「落点会被吃」提示的净子力口径一致。
+fn piece_value(piece: char, y: i32) -> f32 {
+    match piece.to_ascii_lowercase() {
+        'r' => 9.0,
+        'n' => 4.0,
+        'c' => 4.5,
+        'b' | 'a' => 2.0,
+        'p' => {
+            // 红兵过河到 row<=4、黑卒过河到 row>=5，价值翻倍。
+            let crossed = if is_red(piece) { y <= 4 } else { y >= 5 };
+            if crossed {
+                2.0
+            } else {
+                1.0
+            }
+        }
+        _ => 0.0,
+    }
+}
+
+/// 一个合法落点及其危险等级：`0` 安全、`1` 会被吃但不亏（交换或对方亏子）、`2` 会亏子。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveHint {
+    pub x: i32,
+    pub y: i32,
+    /// 目标格上被吃的棋子；空表示落在空格。
+    pub captured: Option<char>,
+    pub danger: u8,
+}
+
+/// 某一方的合法落点：走法规则成立，且不送将（含将帅照面）。
+pub fn legal_targets(grid: &Grid, from: Point) -> Vec<Point> {
+    let mut list = Vec::new();
+    if !in_bounds(from) {
+        return list;
+    }
+    if grid[from.y as usize][from.x as usize] == EMPTY {
+        return list;
+    }
+    for y in 0..10 {
+        for x in 0..9 {
+            let to = Point::new(x, y);
+            if to == from {
+                continue;
+            }
+            if can_go(grid, from, to) && try_move(grid, from, to).is_ok() {
+                list.push(to);
+            }
+        }
+    }
+    list
+}
+
+/// 走完这一步后，目标格是否会被对方反吃（用于把"有根子"的损失折价）。
+fn can_recapture(grid: &Grid, to: Point) -> bool {
+    let target = grid[to.y as usize][to.x as usize];
+    if target == EMPTY {
+        return false;
+    }
+    let red = is_red(target);
+    for y in 0..10 {
+        for x in 0..9 {
+            let c = grid[y][x];
+            if c == EMPTY || is_red(c) == red {
+                continue;
+            }
+            let from = Point::new(x as i32, y as i32);
+            if can_go(grid, from, to) && try_move(grid, from, to).is_ok() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 走到某一格之后，对方能在这格上取得的净子力收益：
+/// 没有攻击者 → `0`；吃到的子抵得上损失 → `1`；净亏子 → `2`。
+pub fn move_danger(grid: &Grid, from: Point, to: Point) -> u8 {
+    if !in_bounds(from) || !in_bounds(to) {
+        return 0;
+    }
+    let piece = grid[from.y as usize][from.x as usize];
+    if piece == EMPTY || piece.to_ascii_lowercase() == 'k' {
+        return 0;
+    }
+    let next = match try_move(grid, from, to) {
+        Ok((g, _)) => g,
+        Err(_) => return 0,
+    };
+    let captured = grid[to.y as usize][to.x as usize];
+    let gain = if captured == EMPTY {
+        0.0
+    } else {
+        piece_value(captured, to.y)
+    };
+    // 移动子按目标格计价值：兵过河后立刻按 2 分算。
+    let own = piece_value(piece, to.y);
+    let enemy_red = !is_red(piece);
+    let mut worst: Option<f32> = None;
+    for y in 0..10 {
+        for x in 0..9 {
+            let c = next[y][x];
+            if c == EMPTY || is_red(c) != enemy_red {
+                continue;
+            }
+            let attacker = Point::new(x as i32, y as i32);
+            if !can_go(&next, attacker, to) {
+                continue;
+            }
+            // 攻击者吃掉这颗子后能否被我方吃回：能吃回就只亏"兑子差额"。
+            let mut after = next;
+            after[to.y as usize][to.x as usize] = c;
+            after[y][x] = EMPTY;
+            let loss = if can_recapture(&after, to) {
+                own - piece_value(c, attacker.y)
+            } else {
+                own
+            };
+            worst = Some(worst.map_or(loss, |w| w.max(loss)));
+        }
+    }
+    match worst {
+        None => 0,
+        Some(w) if gain - w >= -0.5 => 1,
+        Some(_) => 2,
+    }
+}
+
+/// UI 入口：枚举某个棋子的全部落点，并给每个落点标出危险等级。
+pub fn move_hints(grid: &Grid, from: Point) -> Vec<MoveHint> {
+    legal_targets(grid, from)
+        .into_iter()
+        .map(|to| {
+            let captured = grid[to.y as usize][to.x as usize];
+            MoveHint {
+                x: to.x,
+                y: to.y,
+                captured: (captured != EMPTY).then_some(captured),
+                danger: move_danger(grid, from, to),
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -893,5 +1038,55 @@ mod tests {
         assert_eq!(step_for_engine(step), "h2e2");
         assert_eq!(step_for_board("k9k0"), None);
         assert_eq!(step_for_board("abc"), None);
+    }
+
+    #[test]
+    fn move_hints_skip_self_check_and_own_occupied_targets() {
+        // 红车挡在黑车与红帅之间：横走让出纵线就是送将，不该出现在落点里。
+        let g = board("3rk4/9/9/9/9/9/9/9/3R5/3K5 w - - 0 1");
+        let hints = move_hints(&g, p(3, 8));
+        assert!(!hints.iter().any(|h| h.x == 2 && h.y == 8));
+        assert!(hints.iter().any(|h| h.x == 3 && h.y == 7));
+        assert!(hints.iter().any(|h| h.x == 3 && h.y == 6));
+    }
+
+    #[test]
+    fn move_hints_flag_squares_where_the_piece_gets_taken() {
+        // 黑马咬住 d5：红车走到 d5 会被白吃 → 2
+        let mut g = [[EMPTY; 9]; 10];
+        g[0][4] = 'k';
+        g[9][3] = 'K';
+        g[2][4] = 'n';
+        g[8][3] = 'R';
+        let hints = move_hints(&g, p(3, 8));
+        let d5 = hints.iter().find(|h| h.x == 3 && h.y == 4).expect("rook can reach d5");
+        assert_eq!(d5.danger, 2);
+
+        // 换成黑车、并让红马守住 d5：黑车吃过来会被吃回，只算交换 → 1
+        g[2][4] = EMPTY;
+        g[0][3] = 'r';
+        g[6][2] = 'N';
+        let defended = move_hints(&g, p(3, 8));
+        let d5 = defended
+            .iter()
+            .find(|h| h.x == 3 && h.y == 4)
+            .expect("rook can reach d5");
+        assert_eq!(d5.danger, 1);
+    }
+
+    #[test]
+    fn move_hints_mark_captures_with_target_piece() {
+        let mut g = [[EMPTY; 9]; 10];
+        g[0][4] = 'k';
+        g[9][3] = 'K';
+        g[4][0] = 'r';
+        g[8][0] = 'R';
+        let hints = move_hints(&g, p(0, 8));
+        let target = hints
+            .iter()
+            .find(|h| h.x == 0 && h.y == 4)
+            .expect("红车应能直取黑车");
+        assert_eq!(target.captured, Some('r'));
+        assert_eq!(target.danger, 0);
     }
 }

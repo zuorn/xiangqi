@@ -140,6 +140,32 @@ async function toggleEdit() {
   requestAnimationFrame(clampAllPanels);
 }
 
+/** 「取消」摆棋：直接退出编辑，不动当前棋局 */
+function cancelEdit() {
+  edit.cancel();
+  ctxPos.value = undefined;
+  requestAnimationFrame(clampAllPanels);
+}
+
+/** 摆棋时按 Esc 等同「取消」：静默退回原局面，不弹确认 */
+function onEditKeydown(e: KeyboardEvent) {
+  if (!edit.active || e.key !== "Escape" || e.defaultPrevented) return;
+  // 弹窗 / 设置页有自己的 Esc 语义，先让给它们
+  if (settingsOpen.value || saveOpen.value || importOpen.value || shortcutsOpen.value || updates.open) return;
+  const target = e.target;
+  if (
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+      target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT")
+  ) {
+    return;
+  }
+  e.preventDefault();
+  cancelEdit();
+}
+
 /** 完成摆棋：把摆好的局面载入棋局（历史、评分都从这一步重新开始） */
 async function applyEdit() {
   if (!edit.kingsOk) {
@@ -200,6 +226,23 @@ watch(
     else game.threatMap = {};
   },
   { immediate: true, deep: true }
+);
+
+/** 落点提示：选中棋子后标出可走位置与「走进去会被吃」的点 */
+const moveHints = computed(() =>
+  edit.active || !prefs.board.moveHints ? [] : game.hints
+);
+
+watch(
+  () => [game.selected?.x ?? -1, game.selected?.y ?? -1, game.fen, prefs.board.moveHints] as const,
+  () => {
+    if (prefs.board.moveHints) void game.refreshHints();
+    else {
+      game.hints = [];
+      game.hintKey = "";
+    }
+  },
+  { immediate: true }
 );
 
 const SIDE_MIN = 264;
@@ -268,14 +311,19 @@ function setVarIfChanged(el: HTMLElement | null, name: string, value: string) {
   el.style.setProperty(name, value);
 }
 
+/** 右侧面板是否收起：纯净模式（不在摆棋时）、以及摆棋但窗口窄到按钮挪到棋盘下方 */
+const sideCollapsed = computed(
+  () => (view.pure && !edit.active) || (edit.active && !editWide.value)
+);
+
 function fitSideToBoard() {
   const body = document.querySelector<HTMLElement>(".game-body");
   // 停在占位页时棋盘区被收起，宽高都是 0：量下去只会把宽度写成 0px
   if (!body || !body.clientWidth) return;
   if (!bodyWidth.value) bodyWidth.value = body.clientWidth;
-  // 没有右侧面板的情况：纯净模式、以及摆棋时功能按钮已经挪到棋盘下方的窄窗口。
-  // 这时棋盘可以用掉整行宽度。
-  const noSide = view.pure || (edit.active && !editWide.value);
+  // 没有右侧面板的情况：纯净模式（且没在摆棋）、以及摆棋时功能按钮已经挪到棋盘下方的窄窗口。
+  // 这时棋盘可以用掉整行宽度；纯净模式下摆棋时右侧面板要留着，见 sideCollapsed。
+  const noSide = sideCollapsed.value;
   // 棋盘能用的最大宽度（相当于面板收到最窄时），作为宽度上限：
   // 不能直接用当前棋盘列宽度，否则棋盘一旦占满列宽，窗口变高时棋盘就再也长不大了。
   setVarIfChanged(
@@ -417,10 +465,12 @@ watch(
   (pure) => {
     const body = document.querySelector<HTMLElement>(".game-body");
     if (body) {
+      // 纯净模式、且没在摆棋时侧栏才是收起的；纯净下摆棋要留出右侧面板
+      const collapsed = pure && !edit.active;
       setVarIfChanged(
         body,
         "--board-avail-w",
-        `${pure ? body.clientWidth : body.clientWidth - SIDE_MIN - SIDE_SPLITTER}px`
+        `${collapsed ? body.clientWidth : body.clientWidth - SIDE_MIN - SIDE_SPLITTER}px`
       );
     }
     requestAnimationFrame(clampAllPanels);
@@ -466,6 +516,8 @@ onMounted(() => {
       !shortcutsOpen.value &&
       !updates.open
   });
+  // 摆棋模式的 Esc 取消：单独挂一层，右侧面板与棋盘下方两种摆棋布局都生效
+  window.addEventListener("keydown", onEditKeydown);
 
   const body = document.querySelector<HTMLElement>(".game-body");
   if (body) {
@@ -487,6 +539,7 @@ onBeforeUnmount(() => {
   boardObserver?.disconnect();
   endRowResize();
   detachShortcuts?.();
+  window.removeEventListener("keydown", onEditKeydown);
   ["game.new", "game.import", "game.save", "game.edit", "help.shortcuts"].forEach(
     unregisterShortcutHandler
   );
@@ -494,7 +547,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="game-shell" :class="{ pure: view.pure }">
+  <main class="game-shell" :class="{ pure: view.pure, editing: edit.active }">
     <SideNav
       :settings-open="settingsOpen"
       @navigate="goPage"
@@ -538,6 +591,7 @@ onBeforeUnmount(() => {
                 :show-threat="prefs.board.showThreat"
                 :show-coords="prefs.board.coords"
                 :threatened="edit.active ? [] : threatened"
+                :move-hints="moveHints"
                 :ring-speed="prefs.board.ringSpeed"
                 :halo-strength="prefs.board.haloStrength"
                 :halo-width="prefs.board.haloWidth"
@@ -561,7 +615,12 @@ onBeforeUnmount(() => {
         </section>
         <div v-if="!edit.active || editWide" class="side-splitter" aria-hidden="true" />
         <aside v-if="!edit.active || editWide" class="side-area">
-          <EditPanel v-if="edit.active" variant="side" />
+          <EditPanel
+            v-if="edit.active"
+            variant="side"
+            @finish="applyEdit"
+            @cancel="cancelEdit"
+          />
           <template v-else>
             <EnginePanel
               v-show="!review.open"

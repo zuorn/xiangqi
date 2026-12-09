@@ -35,13 +35,11 @@ export function attachShortcuts(opts: { isActive: () => boolean }): () => void {
     for (const def of SHORTCUT_DEFS) {
       const combo = prefs.shortcuts.bindings[def.id] ?? def.combo;
       if (!matchCombo(e, combo)) continue;
-      // 「回实战」只在推演/回看中拦截：其余时候放行，别抢弹窗/右键菜单的 Esc
-      if (
-        def.id === "link.exitDeviation" &&
-        !useLinkStore().deviated &&
-        !useGameStore().trialMode
-      ) {
-        continue;
+      // 「回实战」只在推演/回看中拦截：其余时候放行，别抢弹窗/右键菜单的 Esc；
+      // 摆棋模式下 Esc 是「取消摆棋」，这里必须让位
+      if (def.id === "link.exitDeviation") {
+        if (useEditStore().active) continue;
+        if (!useLinkStore().deviated && !useGameStore().trialMode) continue;
       }
       e.preventDefault();
       e.stopPropagation();

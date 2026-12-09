@@ -92,6 +92,7 @@ function setBoard(patch: {
   tips?: boolean;
   animateSpeed?: AnimateSpeed;
   showThreat?: boolean;
+  moveHints?: boolean;
   coords?: boolean;
   haloStrength?: number;
   haloWidth?: number;
@@ -762,7 +763,7 @@ function openIssues() {
             </div>
 
             <div class="card">
-              <div class="row last">
+              <div class="row">
                 <div class="row-text">
                   <span class="row-label">威胁提示</span>
                   <span class="row-hint">受威胁且无保护的己方棋子标红晕</span>
@@ -772,6 +773,20 @@ function openIssues() {
                     type="checkbox"
                     :checked="prefs.board.showThreat"
                     @change="setBoard({ showThreat: ($event.target as HTMLInputElement).checked })"
+                  />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
+              </div>
+              <div class="row last">
+                <div class="row-text">
+                  <span class="row-label">落点提示</span>
+                  <span class="row-hint">选中棋子后标出可走位置，走进去会被吃的点标红</span>
+                </div>
+                <label class="switch">
+                  <input
+                    type="checkbox"
+                    :checked="prefs.board.moveHints"
+                    @change="setBoard({ moveHints: ($event.target as HTMLInputElement).checked })"
                   />
                   <span class="switch-track"><span class="switch-thumb"></span></span>
                 </label>

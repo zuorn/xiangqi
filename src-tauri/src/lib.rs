@@ -50,6 +50,7 @@ pub fn run() {
             commands::new_game,
             commands::play_move,
             commands::threats,
+            commands::move_hints,
             engine::engine_settings,
             engine::engine_add,
             engine::engine_remove,

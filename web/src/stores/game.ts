@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { inTauri, ipc } from "../services/ipc";
+import type { MoveHint } from "../services/ipc";
 import { manualIpc } from "../services/manual";
 import { playSound } from "../services/sound";
 import { waitBoardIdle } from "../services/boardAnimation";
@@ -112,7 +113,11 @@ export const useGameStore = defineStore("game", {
     lastMoveSource: "user" as MoveSource,
     error: "",
     /** 受威胁棋子坐标表（"x,y" → true），由威胁提示开关触发后台刷新 */
-    threatMap: {} as ThreatMap
+    threatMap: {} as ThreatMap,
+    /** 选中棋子的落点提示（合法落点 + 危险等级），由落点提示开关触发 */
+    hints: [] as MoveHint[],
+    /** 这些提示对应的缓存键：`fen|起点`，避免重复点同一颗子时反复请求 */
+    hintKey: ""
   }),
   getters: {
     turn(state): Side {
@@ -750,6 +755,32 @@ export const useGameStore = defineStore("game", {
         this.threatMap = map;
       } catch {
         this.threatMap = {};
+      }
+    },
+    /**
+     * 拉取当前选中棋子的落点提示。
+     * 请求返回时如果局面或选中已经变化，就丢弃这次结果，避免旧提示在新局面上闪一下。
+     */
+    async refreshHints() {
+      const sel = this.selected;
+      if (!sel || !inTauri() || !this.ready || this.gameOver || this.readOnly) {
+        this.hints = [];
+        this.hintKey = "";
+        return;
+      }
+      const key = `${this.fen}|${sel.x},${sel.y}`;
+      if (this.hintKey === key) return;
+      try {
+        const result = await ipc.moveHints(this.fen, sel.x, sel.y);
+        const current = this.selected
+          ? `${this.fen}|${this.selected.x},${this.selected.y}`
+          : "";
+        if (current !== key) return;
+        this.hints = result.hints ?? [];
+        this.hintKey = key;
+      } catch {
+        this.hints = [];
+        this.hintKey = "";
       }
     },
     async playEngineMove(mv: string): Promise<boolean> {

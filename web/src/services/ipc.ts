@@ -31,6 +31,18 @@ export interface ThreatResult {
   threatened: { x: number; y: number }[];
 }
 
+/** 落点提示：danger 0 安全 / 1 会被吃但不亏 / 2 会亏子；capture 为落点上的棋子。 */
+export interface MoveHint {
+  x: number;
+  y: number;
+  capture: string | null;
+  danger: number;
+}
+
+export interface MoveHintResult {
+  hints: MoveHint[];
+}
+
 export function inTauri(): boolean {
   return "__TAURI_INTERNALS__" in window;
 }
@@ -39,6 +51,8 @@ export const ipc = {
   newGame: (fen?: string) => invoke<GameState>("new_game", { fen: fen ?? null }),
   playMove: (fen: string, mv: string) => invoke<MoveResult>("play_move", { fen, mv }),
   threats: (fen: string) => invoke<ThreatResult>("threats", { fen }),
+  moveHints: (fen: string, fromX: number, fromY: number) =>
+    invoke<MoveHintResult>("move_hints", { fen, fromX, fromY }),
   recognizeImage: (path: string) =>
     invoke<RecognizeResult>("recognize_image", { path })
 };

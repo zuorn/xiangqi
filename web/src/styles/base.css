@@ -336,9 +336,10 @@ body.resizing-row * {
 
 /* 纯净模式：只保留工具栏和棋盘。侧栏、拖拽分隔条、局势图，
    以及棋盘下方的导航条一起收起，棋盘按整个窗口的剩余空间放大。
-   左侧导航栏任何时候都在，不随纯净模式收起。 */
-.game-shell.pure .side-splitter,
-.game-shell.pure .side-area,
+   左侧导航栏任何时候都在，不随纯净模式收起。
+   摆棋（.editing）时右侧面板是例外：里面是「取消 / 完成」和摆棋工具，必须留着。 */
+.game-shell.pure:not(.editing) .side-splitter,
+.game-shell.pure:not(.editing) .side-area,
 .game-shell.pure .score-chart,
 .game-shell.pure .nav-bar {
   display: none;
@@ -346,8 +347,8 @@ body.resizing-row * {
 
 /* 纯净模式下工具栏挪到棋盘正下方：正文与左侧导航栏之间不再留 8px 缝，
    工具栏左缘直接贴住导航栏；右侧也不再留 10px 外留白，
-   棋盘右缘直接顶到窗口右边。 */
-.game-shell.pure {
+   棋盘右缘直接顶到窗口右边。摆棋时右侧还有面板，外留白照旧保留。 */
+.game-shell.pure:not(.editing) {
   gap: 0;
   padding-right: 0;
 }
@@ -371,8 +372,9 @@ body.resizing-row * {
 }
 
 /* 棋盘右缘、上缘直接贴着窗口边缘时，棋盘自身的圆角会在角落露出底色，
-   看起来仍像留了缝：纯净模式下把棋盘四角改成直角。 */
-.game-shell.pure .board-canvas {
+   看起来仍像留了缝：纯净模式下把棋盘四角改成直角。
+   摆棋时棋盘右侧是面板，不再是窗口边缘，圆角保留。 */
+.game-shell.pure:not(.editing) .board-canvas {
   border-radius: 0;
 }
 

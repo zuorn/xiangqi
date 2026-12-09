@@ -7,6 +7,9 @@ import { useEditStore } from "../stores/edit";
 /** side = 放在右侧面板里；dock = 放在棋盘下方的那一排 */
 const props = defineProps<{ variant: "side" | "dock" }>();
 
+/** 面板顶部的「取消 / 完成」交给 App.vue 落到棋局上，摆棋状态本身仍由 store 管 */
+const emit = defineEmits<{ cancel: []; finish: [] }>();
+
 const edit = useEditStore();
 
 interface EditAction {
@@ -125,6 +128,19 @@ function run(id: string) {
 <template>
   <div class="edit-panel" :class="`edit-panel--${props.variant}`">
     <template v-if="props.variant === 'side'">
+      <!-- 右侧面板最上面：取消摆棋 / 完成摆棋 -->
+      <header class="edit-head">
+        <button class="edit-head-btn" type="button" @click="emit('cancel')">取消</button>
+        <button
+          class="edit-head-btn edit-head-btn--primary"
+          type="button"
+          title="把摆好的局面载入棋局"
+          @click="emit('finish')"
+        >
+          完成
+        </button>
+      </header>
+
       <section class="edit-group">
         <h4 class="edit-group-title">局面</h4>
         <div class="edit-actions edit-actions--list">
@@ -296,6 +312,47 @@ function run(id: string) {
 
 .edit-panel--side .edit-group {
   gap: 9px;
+}
+
+/* 顶部动作条：与下方功能按钮同一套尺寸（高度、字号、圆角、描边、阴影一致），
+   两个按钮各占一半、铺满面板宽度 */
+.edit-head {
+  display: flex;
+  gap: 8px;
+}
+
+.edit-head-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  color: var(--fg);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(20, 12, 2, 0.06);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.edit-head-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.edit-head-btn:active {
+  transform: translateY(1px);
+}
+
+.edit-head-btn--primary {
+  border-color: var(--accent);
+  background: rgba(200, 64, 47, 0.2);
+  font-weight: 600;
+}
+
+.edit-head-btn--primary:hover {
+  background: rgba(200, 64, 47, 0.3);
 }
 
 .edit-panel--side .edit-btn {

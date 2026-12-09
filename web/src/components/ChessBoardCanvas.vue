@@ -58,6 +58,8 @@ const props = defineProps<{
   haloWidth?: number;
   /** 受威胁棋子坐标集合（由上层按当前行棋方计算） */
   threatened?: CellPoint[];
+  /** 落点提示：选中棋子的每个合法落点与危险等级（0 安全 / 1 会被吃不亏 / 2 亏子） */
+  moveHints?: { x: number; y: number; danger: number; capture: string | null }[];
   /** 棋盘上下两侧是否标出线路编号（九条纵线） */
   showCoords?: boolean;
   /** 自定义棋盘皮肤底图（绝对路径 / data URL）；空串用程序化木纹棋盘 */
@@ -216,6 +218,8 @@ let spriteEpoch = 0;
 // 标记动画的时间基准：落子完成时刻（涟漪起点）、选中时刻（弹起起点）。
 let markerEpoch = 0;
 let selEpoch = 0;
+// 落点提示淡入的时间基准：换一颗子时重新计，避免提示硬闪出来。
+let hintEpoch = 0;
 
 // 吃子特效：落点闪白 + 金色“吃”印章 + 放射金光，约 0.56s。
 const EAT_MS = 470;
@@ -322,6 +326,8 @@ function hasAnimatedMarkers(): boolean {
   // 吃子特效与落点「亮起—收拢」属于走棋过场，跟随动画速度设置。
   if (captureFx && now - captureFx.start < EAT_MS) return true;
   if (markerEpoch && now - markerEpoch < SEL_ANIM_MS) return true;
+  // 落点提示的淡入只有一百来毫秒，跟着选中一起亮起来就行。
+  if (hintEpoch && now - hintEpoch < HINT_FADE_MS) return true;
   // 持续呼吸类的效果跟随系统「减少动画」。
   if (!decorOn()) return false;
   // 选中棋子的弹簧抬手只有 340ms，抬到位之后就是静态画面；
@@ -1492,6 +1498,88 @@ function drawDropTarget(c: CanvasRenderingContext2D, cell: CellPoint) {
   c.restore();
 }
 
+/* ---------------- 落点提示 ----------------
+ *
+ * 选中棋子后标出全部合法落点：空格用小圆点、吃子用贴合棋子外沿的细环，颜色沿用参考站的苔绿。
+ * 走进去会被吃的落点分两种画法：
+ * - 落点上有对方棋子：借用「受威胁」的暖红柔光，浓淡跟着设置里的光晕深浅/粗细一起变；
+ * - 落点是空格：红环 + 中心红点，深红=亏子、淡红=交换。
+ * 数据来自 props（后端算好），逻辑坐标存，翻转 / 镜像交给 viewX / viewY。
+ */
+const HINT_DOT = "146, 190, 105";
+const HINT_RED = "206, 40, 44";
+const HINT_FADE_MS = 120;
+
+function drawHintDot(
+  c: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  color: string,
+  alpha: number
+) {
+  const r = PIECE * 0.085;
+  c.save();
+  c.globalAlpha *= alpha;
+  c.beginPath();
+  c.arc(cx, cy, r, 0, Math.PI * 2);
+  c.fillStyle = `rgb(${color})`;
+  c.fill();
+  c.restore();
+}
+
+function drawHintRing(
+  c: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  color: string,
+  alpha: number
+) {
+  c.save();
+  c.globalAlpha *= alpha;
+  c.strokeStyle = `rgb(${color})`;
+  c.lineWidth = Math.max(1.5, PIECE * 0.032);
+  c.beginPath();
+  c.arc(cx, cy, radius, 0, Math.PI * 2);
+  c.stroke();
+  c.restore();
+}
+
+function drawMoveHints(c: CanvasRenderingContext2D, now: number) {
+  const list = props.moveHints ?? [];
+  if (!list.length) return;
+  const fade = hintEpoch ? easeOutQuad(Math.min(1, (now - hintEpoch) / HINT_FADE_MS)) : 1;
+  for (const hint of list) {
+    const cx = POS + PIECE * viewX(hint.x);
+    const cy = POS + PIECE * viewY(hint.y);
+    if (hint.capture) {
+      // 落点上是对方棋子：一律用「受威胁」同款红晕，先晕后子，
+      // 让光晕内缘压在这颗棋子下面，跟设置页预览、受威胁棋子完全一致。
+      c.save();
+      c.globalAlpha = fade;
+      drawThreatGlow(c, cx, cy);
+      c.restore();
+      blitPiece(c, cx, cy, hint.capture);
+      continue;
+    }
+    if (hint.danger > 0) {
+      // 空格危险点：红环 + 中心红点，深红亏子、淡红交换
+      const alpha = (hint.danger >= 2 ? 0.62 : 0.36) * fade;
+      drawHintRing(c, cx, cy, PIECE * 0.3, HINT_RED, alpha);
+      c.save();
+      c.globalAlpha = alpha;
+      c.beginPath();
+      c.arc(cx, cy, PIECE * 0.11, 0, Math.PI * 2);
+      c.fillStyle = `rgb(${HINT_RED})`;
+      c.fill();
+      c.restore();
+      continue;
+    }
+    // 空的可走点
+    drawHintDot(c, cx, cy, HINT_DOT, 0.5 * fade);
+  }
+}
+
 function drawTips(c: CanvasRenderingContext2D) {
   const list = props.tips ?? [];
   if (!list.length) return;
@@ -1876,6 +1964,9 @@ function draw() {
 
   drawMovingPieces(ctx, now, sel);
 
+  // 落点提示画在棋子之上：吃子环要压住棋子外沿才像“套住”，又要在箭头之下。
+  drawMoveHints(ctx, now);
+
   // 拖拽中：光标所在格亮一圈，提示松手会落在哪里
   if (dragState.active && dragState.cell) drawDropTarget(ctx, dragState.cell);
 
@@ -2116,6 +2207,15 @@ watch(
 watch(
   () => [props.flipped, props.tips, props.lastMoveMark, props.selectionStyle, props.showThreat, props.threatened, props.ringSpeed, props.showCoords, props.haloStrength, props.haloWidth],
   () => requestDraw(),
+  { deep: true }
+);
+// 落点提示换了一批（换了选中的子 / 局面变了）：重新计淡入起点，下一帧从头亮起。
+watch(
+  () => props.moveHints,
+  () => {
+    hintEpoch = decorOn() && props.selected ? performance.now() : 0;
+    requestDraw();
+  },
   { deep: true }
 );
 // 动画速度切到「关」时，正在滑的棋子立刻落定，避免停在半路。
