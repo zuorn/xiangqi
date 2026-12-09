@@ -9,10 +9,14 @@ import { useLinkStore } from "./link";
 import { useNavStore } from "./nav";
 import { useSettingsStore } from "./settings";
 
-/** 走后要等到这个深度才定档：浅分（深度 1–2）会把好棋算成漏着 */
-const MIN_AFTER_DEPTH = 12;
-/** 走前基准的最低深度：引擎刚启动时的 1–2 层同样不可信 */
-const MIN_BEFORE_DEPTH = 6;
+/** 定档深度：8 层。实测皮卡鱼同一局面 8 层与 18 层只差 1–4cp（<1 个胜率点），
+ *  跨不过任何一条档位边界，再往上加层数是纯花时间。前后两边必须同档 */
+const MIN_AFTER_DEPTH = 8;
+/** 走前基准同门槛，保持「基准与结果一个档」 */
+const MIN_BEFORE_DEPTH = 8;
+/** 2 秒兜底时能接受的最低深度：不到就宁可改走补搜，也不拿浅分定档。
+ *  比正式门槛低一点，是因为现成的 6–7 层分只差不到 1 个点，比重新起进程补搜划算 */
+const MIN_FORCE_DEPTH = 6;
 /** 等不到目标深度时的兜底时间，到点就用现有分定档。
  *  连线对战时对方走得快，4 秒太长（会转补搜再撞 STEP_BUSY），2 秒能落到更多手 */
 const SETTLE_MAX_MS = 2000;
@@ -34,6 +38,15 @@ interface Pending {
   fenBefore: string;
   afterFen: string;
   before: Before;
+}
+
+/** 一手待补搜的活：排在队列里，同一时刻只跑一个 */
+interface QueueStep {
+  ply: number;
+  mv: string;
+  red: boolean;
+  fenBefore: string;
+  afterFen: string;
 }
 
 /** 一手已经算出来的评价：棋盘角标和棋谱列表共用同一份数据 */
@@ -59,7 +72,10 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
   let stagedFen = "";
   let pending: Pending | null = null;
   let settleTimer: number | null = null;
-  /** 只在换棋谱 / 新开局时自增：异步结果回来时据它判断这盘棋还在不在 */
+  /** 补搜队列：同一时刻只跑一个，还在排队的旧任务会被更新的一手顶掉 */
+  let queued: QueueStep | null = null;
+  let queueBusy = false;
+  /** 只在换棋谱 / 新开局 / 悔棋时自增：异步结果回来时据它判断这手还算不算数 */
   let epoch = 0;
 
   function clearTimer() {
@@ -72,6 +88,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     staged = null;
     stagedFen = "";
     pending = null;
+    queued = null;
     records.value = {};
     lastRatedPly.value = -1;
     epoch++;
@@ -127,7 +144,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     if (!stale) return;
     pending = null;
     clearTimer();
-    void stepRate(stale.ply, stale.mv, stale.red, stale.fenBefore, stale.afterFen);
+    stepRate(stale.ply, stale.mv, stale.red, stale.fenBefore, stale.afterFen);
   }
 
   function write(ply: number, mv: string, red: boolean, text: string, tone: GlyphTone) {
@@ -138,7 +155,8 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
   }
 
   /** 落子成功后调用：旧角标先撤，等引擎给出新局面的分再定档 */
-  function begin(ply: number, mv: string, afterFen: string, red: boolean) {    clearTimer();
+  function begin(ply: number, mv: string, afterFen: string, red: boolean) {
+    clearTimer();
     lastRatedPly.value = ply;
     releaseStale();
     const before = staged;
@@ -156,7 +174,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
       return;
     }
     // 没有实时基准（引擎没在分析）：临时起一次补搜，约 1 秒后出结果
-    void stepRate(ply, mv, red, fenBefore, afterFen);
+    stepRate(ply, mv, red, fenBefore, afterFen);
   }
 
   /** 走成杀棋：不用等引擎，直接算最佳 */
@@ -187,11 +205,19 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
       if (force) {
         pending = null;
         clearTimer();
-        void stepRate(job.ply, job.mv, job.red, job.fenBefore, job.afterFen);
+        stepRate(job.ply, job.mv, job.red, job.fenBefore, job.afterFen);
       }
       return;
     }
-    if (!force && (line.depth ?? 0) < MIN_AFTER_DEPTH) return;
+    const depth = line.depth ?? 0;
+    if (!force && depth < MIN_AFTER_DEPTH) return;
+    // 兜底时刻引擎只搜到浅层：这个分和走前的基准不同档，宁可补搜也不用它
+    if (force && depth < MIN_FORCE_DEPTH) {
+      pending = null;
+      clearTimer();
+      stepRate(job.ply, job.mv, job.red, job.fenBefore, job.afterFen);
+      return;
+    }
 
     pending = null;
     clearTimer();
@@ -206,37 +232,87 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
         limits: useSettingsStore().review.limits
       });
       if (mark !== epoch) return;
+      if (import.meta.env.DEV) {
+        console.debug("[live-review] 实时定档", {
+          ply: job.ply,
+          mv: job.mv,
+          beforeDepth: job.before.depth,
+          afterDepth: depth,
+          loss: rate.loss,
+          class: rate.class
+        });
+      }
       write(job.ply, job.mv, job.red, CLASS_TEXT[rate.class], CLASS_TONE[rate.class]);
     } catch {
       // 算不出来这一步就不标，不编一个出来
     }
   }
 
-  async function stepRate(
+  /** 补搜入口：只入队，真正的会话启动交给 drainStepQueue 串行处理 */
+  function stepRate(
     ply: number,
     mv: string,
     red: boolean,
     fenBefore: string,
     afterFen: string
   ) {
+    queued = { ply, mv, red, fenBefore, afterFen };
+    void drainStepQueue();
+  }
+
+  /** 排队的旧任务被新的一手顶掉就够了，没必要把过期着法挨个算一遍 */
+  async function drainStepQueue() {
+    if (queueBusy) return;
+    queueBusy = true;
+    try {
+      while (queued) {
+        const job = queued;
+        queued = null;
+        await runStepRate(job);
+      }
+    } finally {
+      queueBusy = false;
+    }
+  }
+
+  async function runStepRate(job: QueueStep) {
     const cfg = engine.selectedConfig;
     if (!inTauri() || !cfg) return;
     const mark = epoch;
-    try {
-      const rate = await reviewIpc.stepRate({
-        fenBefore,
-        fenAfter: afterFen,
-        mv,
-        enginePath: cfg.path,
-        options: cfg.options ?? {},
-        protocol: cfg.protocol,
-        depth: 12,
-        limits: useSettingsStore().review.limits
-      });
+    // 后端同一时刻只允许一个补搜会话，被撞上就退让一次再试，
+    // 否则连走两手时第二手会直接空手（拆了闸门又会把引擎进程堆起来）
+    for (let attempt = 0; attempt < 2; attempt++) {
       if (mark !== epoch) return;
-      write(ply, mv, red, CLASS_TEXT[rate.class], CLASS_TONE[rate.class]);
-    } catch {
-      // busy / 引擎起不来：这一步就没有角标，不编一个出来
+      try {
+        const rate = await reviewIpc.stepRate({
+          fenBefore: job.fenBefore,
+          fenAfter: job.afterFen,
+          mv: job.mv,
+          enginePath: cfg.path,
+          options: cfg.options ?? {},
+          protocol: cfg.protocol,
+          depth: 8,
+          limits: useSettingsStore().review.limits
+        });
+        if (mark !== epoch) return;
+        if (import.meta.env.DEV) {
+          console.debug("[live-review] 补搜定档", {
+            ply: job.ply,
+            mv: job.mv,
+            loss: rate.loss,
+            class: rate.class
+          });
+        }
+        write(job.ply, job.mv, job.red, CLASS_TEXT[rate.class], CLASS_TONE[rate.class]);
+        return;
+      } catch (e) {
+        // 只对「闸门被占」重试一次；引擎起不来、局面非法之类的直接放弃
+        if (String(e) === "busy" && attempt === 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, 400));
+          continue;
+        }
+        return;
+      }
     }
   }
 
@@ -249,11 +325,23 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
   // 换局面 / 新开一局 / 载入棋谱：整张表一起作废
   watch(() => game.startFen, () => reset());
 
-  // 悔棋、重开：被悔掉的半回合连同它的评价一起删掉
+  // 悔棋、重开、载入：被悔掉的半回合连同它的评价一起删掉
+  let lastHistoryLen = 0;
   watch(
     () => game.historyVersion,
     () => {
       const len = game.history.length;
+      // 新落子只会让长度变大；长度没变或变短 = 悔棋 / 重开 / 载入。
+      // 只有这种「往回走」的情况才作废飞行中的异步结果，
+      // 否则连走时（每落一子 historyVersion 也自增）会把上一手的分全部作废掉。
+      const rewound = len <= lastHistoryLen;
+      lastHistoryLen = len;
+      if (rewound) {
+        epoch++;
+        staged = null;
+        stagedFen = "";
+        queued = null;
+      }
       const cur = records.value;
       const stale = Object.keys(cur)
         .map((k) => Number(k))
@@ -263,7 +351,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
         for (const k of stale) delete next[k];
         records.value = next;
       }
-      if (pending && pending.ply >= len) {
+      if (pending && (rewound || pending.ply >= len)) {
         pending = null;
         clearTimer();
       }
