@@ -528,11 +528,23 @@ jobs:
         run: |
           set -euo pipefail
           DEB=$(ls target/release/bundle/deb/*.deb | head -n1)
-          if ! dpkg -c "$DEB" | grep -q "libonnxruntime.so"; then
+          echo "检查 $DEB"
+
+          # 清单先落文件再匹配，不要用 `dpkg -c | grep -q`：
+          # grep -q 命中第一条就关掉管道，dpkg-deb 写 stdout 时收到 EPIPE，
+          # 报 "tar: stdout: write error" 并以 2 退出；再叠加 pipefail，
+          # 整条管道被判失败，库明明在包里也会被误报成缺失。
+          LIST=$(mktemp)
+          trap 'rm -f "$LIST"' EXIT
+          if ! dpkg -c "$DEB" > "$LIST"; then
+            echo "::error::读取 $DEB 的文件清单失败（dpkg -c 退出码非零）"
+            exit 1
+          fi
+          if ! grep -q "libonnxruntime.so" "$LIST"; then
             echo "::error::$DEB 内缺少 libonnxruntime.so：识局与连线会不可用"
             exit 1
           fi
-          dpkg -c "$DEB" | grep "libonnxruntime.so"
+          grep "libonnxruntime.so" "$LIST"
 
 
       - name: Assemble deb + AppImage
