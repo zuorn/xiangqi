@@ -11,7 +11,11 @@ import {
   type LinkStatus
 } from "../services/link";
 import { useEngineStore } from "./engine";
-import { useGameStore } from "./game";
+import {
+  setLocalMoveHook,
+  useGameStore,
+  type LocalMoveInfo
+} from "./game";
 import { useLiveReviewStore } from "./liveReview";
 import { useSettingsStore } from "./settings";
 import type { GlyphTone } from "./review";
@@ -50,8 +54,9 @@ export interface AssistPending {
 }
 
 /** 等评分最多等多久：等不到就按「没有评分」处理，宁可问一句也不默认放行。
- *  比 liveReview 的 2 秒兜底略长，正常情况 0.3–0.6 秒就出分 */
-const ASSIST_RATE_TIMEOUT_MS = 2200;
+ *  分析开着时走实时定档，0.3–0.6 秒就出分；分析关着（辅助走子的默认状态）
+ *  要另起会话补搜，1–2 秒正常，撞上并发闸门再退让 400ms，所以留到 4 秒 */
+const ASSIST_RATE_TIMEOUT_MS = 4000;
 /** 放行之后等实战画面确认落地的最长时间 */
 const ASSIST_SYNC_TIMEOUT_MS = 4000;
 
@@ -172,6 +177,9 @@ export const useLinkStore = defineStore("link", {
       await linkIpc.onInit((p) => void this.handleInit(p));
       await linkIpc.onMove((m) => void this.handleMove(m));
       await linkIpc.onSynced((m) => this.handleSynced(m));
+      // 落子即挂闸门：pushState 的 watcher 建得比落子通知早，
+      // 晚一步去挂就变成「先发出去、再弹窗」了
+      setLocalMoveHook((info) => this.armAssistMove(info));
       watch(
         () =>
           [
@@ -304,10 +312,13 @@ export const useLinkStore = defineStore("link", {
           game.engineRed = false;
           game.engineBlack = false;
           await game.load(p.fen);
-          await engine.start(game.fen, game.history, {
-            ply: game.history.length,
-            redToMove: game.redGo
-          });
+          // 辅助走子默认不开分析：人自己走棋，评分走补搜；想看引擎意见再手动点「分析」
+          if (this.mode === "watch") {
+            await engine.start(game.fen, game.history, {
+              ply: game.history.length,
+              redToMove: game.redGo
+            });
+          }
         } else {
           game.engineRed = !p.reverse;
           game.engineBlack = p.reverse;
@@ -335,7 +346,9 @@ export const useLinkStore = defineStore("link", {
         this.liveMoves = [...this.liveMoves, mv];
         this.liveFen = game.fen;
       }
-      if (this.running && this.mode !== "auto" && !engine.analyzing && !game.gameOver) {
+      // 只有观战需要「分析一直跟着盘面」。辅助走子默认不开分析，也不替用户重开；
+      // 用户手动点开了分析的话，落子那边的 onPositionChanged 会自己接着算。
+      if (this.running && this.mode === "watch" && !engine.analyzing && !game.gameOver) {
         await engine.start(game.fen, game.history, {
           ply: game.history.length,
           redToMove: game.redGo
@@ -343,14 +356,10 @@ export const useLinkStore = defineStore("link", {
       }
       await this.pushState();
     },
-    /** 本地成功落子后的判定：观战模式进推演，辅助走子交给评分闸门 */
+    /** 本地成功落子后的判定：观战模式进推演（辅助走子在 setLocalMoveHook 里同步处理） */
     observeLocalMove() {
-      if (!this.running || this.mode === "auto" || this.applying) return;
+      if (!this.running || this.mode !== "watch" || this.applying) return;
       if (useGameStore().lastMoveSource === "link") return;
-      if (this.mode === "assist") {
-        this.onAssistMove();
-        return;
-      }
       this.enterDeviation();
     },
     /** 进入推演：实战基准与实战线保持不动，此后不再把本地局面写给后端 */
@@ -406,7 +415,7 @@ export const useLinkStore = defineStore("link", {
         // 以实际落地的局面为新的实战基准：残缺的着法序列不会带到下一次推演
         this.liveStartFen = game.startFen;
         this.liveMoves = [...game.history];
-        if (this.running && this.mode !== "auto" && !game.gameOver) {
+        if (this.running && this.mode === "watch" && !game.gameOver) {
           await engine.start(game.fen, game.history, {
             ply: game.history.length,
             redToMove: game.redGo
@@ -437,10 +446,15 @@ export const useLinkStore = defineStore("link", {
         if (this.mode !== "auto") {
           game.engineRed = false;
           game.engineBlack = false;
-          await engine.start(game.fen, game.history, {
-            ply: game.history.length,
-            redToMove: game.redGo
-          });
+          if (this.mode === "watch") {
+            await engine.start(game.fen, game.history, {
+              ply: game.history.length,
+              redToMove: game.redGo
+            });
+          } else if (!game.gameOver) {
+            // 进辅助走子就把分析留给用户自己决定：默认停着，只做评分
+            game.message = "辅助走子：分析已关，想看引擎意见点顶部「分析」";
+          }
         } else {
           game.engineRed = !this.reverse;
           game.engineBlack = this.reverse;
@@ -520,21 +534,21 @@ export const useLinkStore = defineStore("link", {
     },
     /* ---------------- 辅助走子 ---------------- */
 
-    /** 本地落子后：先锁盘等评分，好着直接放行，坏着弹窗 */
-    onAssistMove() {
+    /**
+     * 落子成功的第一时间挂闸门（由 game.play 同步调用）。
+     * 必须早于 pushState 的 watcher：先进 hold 状态，走后局面才不会被提前写进后端。
+     */
+    armAssistMove(info: LocalMoveInfo) {
       const game = useGameStore();
       if (this.mode !== "assist" || !this.running || this.applying) return;
+      // 平台同步回来的着法不归闸门管
+      if (info.source === "link") return;
       if (this.assistPending || game.assistLocked) return;
-      const mv = game.history[game.history.length - 1];
-      const step = game.lastStep;
-      if (!mv || !step) return;
-      const ply = game.history.length - 1;
-      // 落子之后轮到对方，所以走子方是另一方
       this.assistPending = {
-        ply,
-        mv,
-        red: !game.redGo,
-        fenAfter: game.fen,
+        ply: info.ply,
+        mv: info.mv,
+        red: info.red,
+        fenAfter: info.fen,
         cls: null,
         text: "",
         tone: "good",
@@ -544,12 +558,12 @@ export const useLinkStore = defineStore("link", {
         suggestCn: ""
       };
       this.assistApproved = false;
-      this.assistHoldFen = game.fen;
+      this.assistHoldFen = info.fen;
       this.assistPhase = "rating";
       game.assistLocked = true;
       if (!game.gameOver) game.message = "评分中…";
       const token = ++this.assistToken;
-      void this.judgeAssist(token, ply);
+      void this.judgeAssist(token, info.ply);
     },
     /** 等这一手的评分，按档位决定放行还是问人 */
     async judgeAssist(token: number, ply: number) {

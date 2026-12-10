@@ -57,6 +57,22 @@ function moveString(from: CellPoint, to: CellPoint): string {
   return `${col(from.x)}${9 - from.y}${col(to.x)}${9 - to.y}`;
 }
 
+/** 一手落子成功后的同步通知。辅助走子靠它「落子即挂闸门」——
+ *  必须早于 pushState 的 watcher，否则走后局面已经先发给后端了。 */
+export interface LocalMoveInfo {
+  ply: number;
+  mv: string;
+  red: boolean;
+  fen: string;
+  source: MoveSource;
+}
+
+let localMoveHook: ((info: LocalMoveInfo) => void) | null = null;
+
+export function setLocalMoveHook(fn: ((info: LocalMoveInfo) => void) | null) {
+  localMoveHook = fn;
+}
+
 function isRedChar(ch: string): boolean {
   return ch >= "A" && ch <= "Z";
 }
@@ -436,6 +452,14 @@ export const useGameStore = defineStore("game", {
           if (result.mate) live.markBest(ply, mv, moverRed);
           else live.begin(ply, mv, this.fen, moverRed);
         }
+        // 落子成功就同步通知：要在任何 watcher 之前把辅助走子的闸门挂上
+        localMoveHook?.({
+          ply: this.history.length - 1,
+          mv,
+          red: moverRed,
+          fen: this.fen,
+          source
+        });
         // 只有真正落子成功才标记来源：观战模式靠它区分「实战同步」与「本地推演」
         this.lastMoveSource = source;
         this.playSeq++;
