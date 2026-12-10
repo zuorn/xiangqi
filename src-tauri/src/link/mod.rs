@@ -124,6 +124,8 @@ struct LinkState {
     last_click: Option<Instant>,
     /// 上一次点出去的那手棋（棋盘坐标，未做翻转），用于挡住同一手的重复点击
     last_click_move: Option<(i32, i32, i32, i32)>,
+    /// 已经点出去、但还没在画面上看到落地的那一手：识别回同一局面时回执给前端
+    awaiting_ack: Option<(i32, i32, i32, i32)>,
 }
 
 impl LinkState {
@@ -142,6 +144,7 @@ impl LinkState {
             board: None,
             last_click: None,
             last_click_move: None,
+            awaiting_ack: None,
         }
     }
 }
@@ -220,6 +223,19 @@ fn emit_move(app: &AppHandle, action: &Action) {
     );
 }
 
+/// 点出去的那一手在画面上确认落地了：辅助走子据此解锁棋盘。
+fn emit_synced(app: &AppHandle, mv: (i32, i32, i32, i32)) {
+    let _ = app.emit(
+        "link://synced",
+        MovePayload {
+            x1: mv.0,
+            y1: mv.1,
+            x2: mv.2,
+            y2: mv.3,
+        },
+    );
+}
+
 #[tauri::command]
 pub fn link_start(
     app: AppHandle,
@@ -245,6 +261,7 @@ pub fn link_start(
     inner.hwnd = None;
     inner.last_click = None;
     inner.last_click_move = None;
+    inner.awaiting_ack = None;
     let session = inner.session;
     let shared = state.inner.clone();
     drop(inner);
@@ -430,6 +447,16 @@ fn run(app: AppHandle, shared: Arc<Mutex<LinkState>>, stop: Arc<AtomicBool>, ses
                 return;
             }
             if same_grid(&board2, &engine_board) {
+                let acked = {
+                    let mut inner = lock(&shared);
+                    if inner.session != session {
+                        return;
+                    }
+                    inner.awaiting_ack.take()
+                };
+                if let Some(mv) = acked {
+                    emit_synced(&app, mv);
+                }
                 continue;
             }
 
@@ -545,6 +572,7 @@ fn run(app: AppHandle, shared: Arc<Mutex<LinkState>>, stop: Arc<AtomicBool>, ses
                     if !update_session(&shared, session, |s| {
                         s.last_click = Some(Instant::now());
                         s.last_click_move = Some(mv);
+                        s.awaiting_ack = Some(mv);
                     }) {
                         return;
                     }

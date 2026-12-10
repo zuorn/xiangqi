@@ -687,7 +687,10 @@ async function openGithub() {
 
 .mode-pop {
   position: fixed;
-  z-index: 60;
+  /* 挂到 body 上，层级要高于内容区页面（设置页 z-index 1200），
+     否则在设置页里点连线模式，弹层会被设置页整层盖住；
+     仍低于各类弹窗遮罩（1400），弹窗打开时不会被它穿透上来 */
+  z-index: 1250;
   width: 206px;
   display: flex;
   flex-direction: column;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import AssistPrompt from "./components/AssistPrompt.vue";
 import BookPanel from "./components/BookPanel.vue";
 import ChessBoardCanvas from "./components/ChessBoardCanvas.vue";
 import EditPanel from "./components/EditPanel.vue";
@@ -671,6 +672,7 @@ onBeforeUnmount(() => {
     </div>
 
     <UpdateDialog v-if="updates.open" @close="updates.close()" />
+    <AssistPrompt />
     <ShortcutsDialog v-if="shortcutsOpen" @close="shortcutsOpen = false" @edit="editShortcuts" />
     <SaveShareDialog v-if="saveOpen" :anchor="saveAnchor" @close="closeSavePanel" />
     <ImportDialog v-if="importOpen" :anchor="importAnchor" @close="closeImport" />

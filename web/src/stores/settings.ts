@@ -9,6 +9,7 @@ const BOARD_KEY = "ui.boardPrefs";
 const SKIN_KEY = "ui.skinPrefs";
 const SHORTCUT_KEY = "ui.shortcuts";
 const REVIEW_KEY = "ui.reviewPrefs";
+const ASSIST_KEY = "ui.assistPrefs";
 
 /** 走子动画速度：关 / 快 / 标准 / 慢。"off" 等价于关闭动画。 */
 export type AnimateSpeed = "off" | "fast" | "normal" | "slow";
@@ -236,6 +237,25 @@ export const DEFAULT_REVIEW_PREFS: ReviewPrefs = {
   limits: { ...REVIEW_PRESETS.standard }
 };
 
+/** 辅助走子：走完一手先看评分，好着同步到实战、坏着拦下来问一句 */
+export interface AssistPrefs {
+  /** 软着（?!）也算可放行。关掉之后软着和错着一样先弹窗 */
+  allowInaccuracy: boolean;
+}
+
+export const DEFAULT_ASSIST_PREFS: AssistPrefs = { allowInaccuracy: true };
+
+function loadAssist(): AssistPrefs {
+  try {
+    const raw = localStorage.getItem(ASSIST_KEY);
+    if (!raw) return { ...DEFAULT_ASSIST_PREFS };
+    const saved = JSON.parse(raw) as Partial<AssistPrefs>;
+    return { allowInaccuracy: saved.allowInaccuracy !== false };
+  } catch {
+    return { ...DEFAULT_ASSIST_PREFS };
+  }
+}
+
 /** 五个阈值必须是有限正数且递增，否则整组作废（后端也会再兜一次） */
 function sanitizeLimits(value: unknown): ReviewLimits | null {
   if (!value || typeof value !== "object") return null;
@@ -286,7 +306,8 @@ export const useSettingsStore = defineStore("settings", {
     board: loadBoard(),
     skin: loadSkin(),
     shortcuts: loadShortcuts(),
-    review: loadReview()
+    review: loadReview(),
+    assist: loadAssist()
   }),
   actions: {
     setBoard(patch: Partial<BoardPrefs>) {
@@ -324,6 +345,14 @@ export const useSettingsStore = defineStore("settings", {
         limits: { ...DEFAULT_REVIEW_PREFS.limits }
       };
       localStorage.setItem(REVIEW_KEY, JSON.stringify(this.review));
+    },
+    setAssist(patch: Partial<AssistPrefs>) {
+      this.assist = { ...this.assist, ...patch };
+      localStorage.setItem(ASSIST_KEY, JSON.stringify(this.assist));
+    },
+    resetAssist() {
+      this.assist = { ...DEFAULT_ASSIST_PREFS };
+      localStorage.setItem(ASSIST_KEY, JSON.stringify(this.assist));
     }
   }
 });

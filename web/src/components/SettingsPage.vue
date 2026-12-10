@@ -222,10 +222,16 @@ const GLYPH_BADGES: { chip: string; name: string; desc: string; tone: GlyphTone 
   }
 ];
 
-/** 这个面板的「恢复默认」同时管箭头和走子评分 */
+/** 这个面板的「恢复默认」同时管箭头、走子评分与辅助走子 */
 function resetArrows() {
   prefs.resetBoard();
   prefs.resetReview();
+  prefs.resetAssist();
+}
+
+/** 辅助走子：软着是否放行（默认放行） */
+function saveAssist(allowInaccuracy: boolean) {
+  prefs.setAssist({ allowInaccuracy });
 }
 
 /* 动画速度分段选项 */
@@ -1306,6 +1312,22 @@ function openIssues() {
                   </li>
                 </ul>
               </div>
+              <div class="row">
+                <div class="row-text">
+                  <span class="row-label">软着也放行</span>
+                  <span class="row-hint">
+                    辅助走子模式下，评到软着（?!）也照常同步到实战；关掉之后软着和错着一样先弹窗，由你决定同步还是悔棋
+                  </span>
+                </div>
+                <label class="switch">
+                  <input
+                    type="checkbox"
+                    :checked="prefs.assist.allowInaccuracy"
+                    @change="saveAssist(($event.target as HTMLInputElement).checked)"
+                  />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
+              </div>
               <p class="block-note">
                 角标一直挂在落点上，直到你再走下一步才换；对方走子期间不会消失。悔掉这手、或那颗子被吃掉时会隐藏。
                 着法列表用同一套标记，只标妙手、绝佳、谱着、软着、错着、漏着、错失良机。
@@ -1314,7 +1336,7 @@ function openIssues() {
 
             <footer class="panel-foot">
               <button class="btn ghost" type="button" @click="resetArrows">恢复默认</button>
-              <span class="panel-tip">默认：手绘推演箭头开启、橙色、标准粗细；走子评分标准档</span>
+              <span class="panel-tip">默认：手绘推演箭头开启、橙色、标准粗细；走子评分标准档；辅助走子软着放行</span>
             </footer>
           </div>
 

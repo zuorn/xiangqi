@@ -111,6 +111,8 @@ export const useGameStore = defineStore("game", {
     playSeq: 0,
     /** 最近一次成功落子的来源 */
     lastMoveSource: "user" as MoveSource,
+    /** 辅助走子判定中 / 弹窗未决：锁盘，不接受新的落子 */
+    assistLocked: false,
     error: "",
     /** 受威胁棋子坐标表（"x,y" → true），由威胁提示开关触发后台刷新 */
     threatMap: {} as ThreatMap,
@@ -157,6 +159,8 @@ export const useGameStore = defineStore("game", {
         this.gameOver = false;
         this.replayMode = false;
         this.trialMode = false;
+        // 换了一盘棋，辅助走子那一手的判定就不作数了，别把盘锁着
+        this.assistLocked = false;
         this.startFen = state.fen;
         this.oneShotSide = null;
         this.lastEngineMove = null;
@@ -343,7 +347,9 @@ export const useGameStore = defineStore("game", {
       return this.rows[y]?.charAt(x) ?? " ";
     },
     clickCell(x: number, y: number) {
-      if (!this.ready || this.gameOver || this.readOnly) return;
+      // assistLocked：辅助走子正在等评分 / 等确认，先别接受下一步
+      // （只看人点的落子，连线同步回来的着法不受影响）
+      if (!this.ready || this.gameOver || this.readOnly || this.assistLocked) return;
       // 引擎方行棋、且引擎正在思考时锁定棋盘；引擎空闲（含卡死未响应）时允许人接管。
       const engine = useEngineStore();
       if (this.enginePlays(this.turn) && (engine.awaitingMove || engine.analyzing)) return;
@@ -372,6 +378,8 @@ export const useGameStore = defineStore("game", {
       source: MoveSource = "user"
     ): Promise<boolean> {
       if (this.readOnly) return false;
+      // 辅助走子判定期间不接受新的落子（人点的、引擎出的都挡；连线同步回来的着法照旧放行）
+      if (this.assistLocked && source !== "link") return false;
       // 任何一步落子都会让「上一步由引擎走出」的状态失效，引擎自己走棋后再单独标记。
       this.lastEngineMove = null;
       // 三次重复换着的退回着法也跟着一步落子作废，避免留到后面的局面里误用。
@@ -647,6 +655,23 @@ export const useGameStore = defineStore("game", {
       } catch {
         return false;
       }
+    },
+    /**
+     * 辅助走子的悔棋：撤掉刚走的那一手，回到走前局面并重新开算。
+     * 这一手判定没通过时从来没有写到实战侧，所以只是本地回退，不涉及外部补偿。
+     */
+    async undoAssistMove(): Promise<boolean> {
+      if (!this.history.length) return false;
+      const ok = await this.undoLastPly();
+      if (!ok) return false;
+      const engine = useEngineStore();
+      engine.clearLines();
+      engine.onPositionChanged(this.fen, this.history, {
+        ply: this.history.length,
+        redToMove: this.redGo
+      });
+      this.message = this.redGo ? "悔棋：红方走棋" : "悔棋：黑方走棋";
+      return true;
     },
     /** 换着失败要退回原样时，先留一份棋盘快照 */
     captureState(): SwapSnapshot {

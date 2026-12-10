@@ -38,5 +38,8 @@ export const linkIpc = {
   onInit: (cb: (p: LinkInit) => void) =>
     listen<LinkInit>("link://init", (e) => cb(e.payload)),
   onMove: (cb: (m: LinkMove) => void) =>
-    listen<LinkMove>("link://move", (e) => cb(e.payload))
+    listen<LinkMove>("link://move", (e) => cb(e.payload)),
+  /** 点出去的那一手已经在实战画面上确认落地（辅助走子用） */
+  onSynced: (cb: (m: LinkMove) => void) =>
+    listen<LinkMove>("link://synced", (e) => cb(e.payload))
 };

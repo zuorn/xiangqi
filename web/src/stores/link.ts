@@ -1,6 +1,8 @@
 import { defineStore } from "pinia";
 import { watch } from "vue";
 import { inTauri, ipc } from "../services/ipc";
+import type { MoveClass } from "../services/review";
+import { manualIpc } from "../services/manual";
 import {
   linkIpc,
   type LinkConfig,
@@ -10,15 +12,48 @@ import {
 } from "../services/link";
 import { useEngineStore } from "./engine";
 import { useGameStore } from "./game";
+import { useLiveReviewStore } from "./liveReview";
+import { useSettingsStore } from "./settings";
+import type { GlyphTone } from "./review";
 
 /**
  * 连线模式：
  * - watch  观战分析：只跟进目标窗口的棋，本地不动手
  * - auto   自动走子：引擎执一方，自动点到目标窗口
- * - assist 辅助走子：只做提示、由人来点（功能待接，行为暂同观战）
+ * - assist 辅助走子：人走棋，先看评分，好着照自动走子那样点出去，坏着拦下来问一句
  */
 export type LinkMode = "auto" | "watch" | "assist";
 export type LinkStatusName = "idle" | "picking" | "scanning" | "linked" | "error";
+
+/** 辅助走子的阶段：只有 idle 时棋盘才接受落子 */
+export type AssistPhase = "idle" | "rating" | "prompting" | "syncing";
+
+/** 一手等着判定（是否同步到实战）的着法 */
+export interface AssistPending {
+  ply: number;
+  mv: string;
+  /** 走这手的是否红方：决定点出去时后端该把谁当「我方」 */
+  red: boolean;
+  /** 这一手走完的局面：批准时对一下，盘面换了就不发了 */
+  fenAfter: string;
+  cls: MoveClass | null;
+  text: string;
+  tone: GlyphTone;
+  /** 相对走前的胜率损失（百分点） */
+  loss: number | null;
+  /** 走前局面的引擎首选，弹窗里提示本来该走哪一手 */
+  bestMv: string | null;
+  /** 这一手的中文记谱 */
+  cn: string;
+  /** 引擎首选的中文记谱 */
+  suggestCn: string;
+}
+
+/** 等评分最多等多久：等不到就按「没有评分」处理，宁可问一句也不默认放行。
+ *  比 liveReview 的 2 秒兜底略长，正常情况 0.3–0.6 秒就出分 */
+const ASSIST_RATE_TIMEOUT_MS = 2200;
+/** 放行之后等实战画面确认落地的最长时间 */
+const ASSIST_SYNC_TIMEOUT_MS = 4000;
 
 const SETTINGS_KEY = "ui.linkSettings";
 const MODE_KEY = "ui.linkMode";
@@ -96,7 +131,20 @@ export const useLinkStore = defineStore("link", {
     /** 实战线着法（从 liveStartFen 起，实战实际走过的每一步） */
     liveMoves: [] as string[],
     /** 实战线在本地走不通（平台悔棋/识别抖动），退出推演时以最新识别为准 */
-    liveDesync: false
+    liveDesync: false,
+    /* ---------------- 辅助走子 ---------------- */
+    /** 判定阶段；idle 以外都锁着盘，不接受新的落子 */
+    assistPhase: "idle" as AssistPhase,
+    /** 等着判定的那一手；同步完成后清空 */
+    assistPending: null as AssistPending | null,
+    /** 已经批准：允许把这一手的局面写进后端、点出去 */
+    assistApproved: false,
+    /** 拦住 pushState 的局面：判定没通过之前，走后局面不能发给后端 */
+    assistHoldFen: "",
+    /** 判定序号：悔棋、重连、切模式时自增，用来作废飞行中的异步结果 */
+    assistToken: 0,
+    /** 同步确认的兜底计时器 */
+    assistTimer: 0
   }),
   getters: {
     running(state): boolean {
@@ -107,7 +155,11 @@ export const useLinkStore = defineStore("link", {
       );
     },
     watchLinked(state): boolean {
-      return state.status !== "idle" && state.mode !== "auto";
+      return state.status !== "idle" && state.mode === "watch";
+    },
+    /** 辅助走子是否正在等判定或等确认（棋盘锁着） */
+    assistBusy(state): boolean {
+      return state.assistPhase !== "idle";
     }
   },
   actions: {
@@ -119,6 +171,7 @@ export const useLinkStore = defineStore("link", {
       await linkIpc.onStatus((s) => this.handleStatus(s));
       await linkIpc.onInit((p) => void this.handleInit(p));
       await linkIpc.onMove((m) => void this.handleMove(m));
+      await linkIpc.onSynced((m) => this.handleSynced(m));
       watch(
         () =>
           [
@@ -155,7 +208,7 @@ export const useLinkStore = defineStore("link", {
         () => game.trialMode,
         (trial) => {
           if (trial) {
-            if (this.running && this.mode !== "auto") this.enterDeviation();
+            if (this.running && this.mode === "watch") this.enterDeviation();
             return;
           }
           if (this.deviated && !game.replayMode) this.resetDeviation();
@@ -198,6 +251,8 @@ export const useLinkStore = defineStore("link", {
     },
     setMode(mode: LinkMode) {
       if (this.mode === mode) return;
+      // 换模式时把没判定完的那一手收掉，避免锁着盘换到别的模式
+      this.cancelAssist();
       this.mode = mode;
       localStorage.setItem(MODE_KEY, mode);
       void this.applyMode();
@@ -212,6 +267,7 @@ export const useLinkStore = defineStore("link", {
     cleanup() {
       const game = useGameStore();
       const engine = useEngineStore();
+      this.cancelAssist();
       this.reverse = false;
       this.resetDeviation();
       game.engineRed = false;
@@ -236,6 +292,7 @@ export const useLinkStore = defineStore("link", {
       this.applying = true;
       try {
         // 重新识别即新的实战基准：推演作废，实战线从这盘重新计数
+        this.cancelAssist();
         this.resetDeviation();
         this.liveStartFen = p.fen;
         this.liveFen = p.fen;
@@ -286,10 +343,14 @@ export const useLinkStore = defineStore("link", {
       }
       await this.pushState();
     },
-    /** 本地成功落子后的判定：观战模式下非连线来源即视为推演 */
+    /** 本地成功落子后的判定：观战模式进推演，辅助走子交给评分闸门 */
     observeLocalMove() {
       if (!this.running || this.mode === "auto" || this.applying) return;
       if (useGameStore().lastMoveSource === "link") return;
+      if (this.mode === "assist") {
+        this.onAssistMove();
+        return;
+      }
       this.enterDeviation();
     },
     /** 进入推演：实战基准与实战线保持不动，此后不再把本地局面写给后端 */
@@ -364,8 +425,9 @@ export const useLinkStore = defineStore("link", {
     },
     async applyMode() {
       if (!this.running) return;
-      // 推演中切到「自动走子」前先回到实战局面：否则会拿推演盘面去点目标窗口
-      if (this.deviated && this.mode === "auto") await this.exitDeviation();
+      // 推演中切到「自动走子」前先回到实战局面：否则会拿推演盘面去点目标窗口；
+      // 辅助走子也不认推演盘面，同样先回实战线。
+      if (this.deviated && this.mode !== "watch") await this.exitDeviation();
       if (!this.running) return;
       const game = useGameStore();
       const engine = useEngineStore();
@@ -395,39 +457,227 @@ export const useLinkStore = defineStore("link", {
       if (game.gameOver) return;
       // 观战分析不再因为「引擎空闲 / 分析被内部停掉」自动断线：
       // 推演时会反复停起引擎，断线只由手动停止、窗口丢失、识别失败或新局/编辑触发。
+      if (this.mode === "assist") {
+        // 辅助走子由人决定走哪一手，引擎只负责评分：执子开着会绕过评分闸门
+        if (game.engineRed || game.engineBlack) {
+          game.engineRed = false;
+          game.engineBlack = false;
+          if (!game.gameOver) game.message = "辅助走子：引擎只评分，不执子";
+        }
+        return;
+      }
       if (this.mode !== "auto") return;
       // 自动走子：引擎方被关掉就停连线，避免没人点目标窗口。
       if (this.reverse ? !game.engineBlack : !game.engineRed) {
         void this.stop();
       }
     },
-    async pushState() {
+    async pushState(force = false) {
       if (!this.running) return;
       // 推演中本地 FEN 属于本地分支，不能当成实战盘面写回后端
       if (this.deviated) return;
       const game = useGameStore();
       const engine = useEngineStore();
       if (!game.fen) return;
+      // 回看 / 推演时的局面不是实战盘面，别写回去
+      if (this.mode === "assist" && (game.replayMode || game.trialMode)) return;
+      // 辅助走子的闸门：这一手的评分还没点头，走后局面不能发给后端，
+      // 否则后端立刻判 flag 2 把它点出去，就没有「先判后发」了。
+      if (
+        !force &&
+        this.mode === "assist" &&
+        this.assistHoldFen &&
+        this.assistHoldFen === game.fen &&
+        !this.assistApproved
+      ) {
+        return;
+      }
       // 观战模式没有人点目标窗口：robotBlack 恒为 false，盘面对比只按「对方走棋」判读。
       // 自动走子模式用引擎方；绝杀着一落子 game.play() 会把引擎方清空（停掉自动对弈），
       // 这时若把 robotBlack 传成 false，引擎这手绝杀会被后端当成“对方已走棋”（flag 1），
       // 永远点不到目标平台，所以对局结束后改用连线初始化时的 reverse 还原本局引擎方。
+      // 辅助走子按「这一手是谁走的」传：后端据此把这一手当成本方该点出去的着法。
       const robotBlack =
-        this.mode !== "auto"
-          ? false
-          : game.gameOver
+        this.mode === "auto"
+          ? game.gameOver
             ? this.reverse
-            : game.engineBlack;
+            : game.engineBlack
+          : this.mode === "assist"
+            ? this.assistPending
+              ? !this.assistPending.red
+              : this.reverse
+            : false;
       try {
         await linkIpc.update(
           game.fen,
           engine.awaitingMove,
-          this.mode !== "auto",
+          this.mode === "watch",
           robotBlack
         );
       } catch {
         // 局面暂不可解析时忽略，下一次变更会重试
       }
+    },
+    /* ---------------- 辅助走子 ---------------- */
+
+    /** 本地落子后：先锁盘等评分，好着直接放行，坏着弹窗 */
+    onAssistMove() {
+      const game = useGameStore();
+      if (this.mode !== "assist" || !this.running || this.applying) return;
+      if (this.assistPending || game.assistLocked) return;
+      const mv = game.history[game.history.length - 1];
+      const step = game.lastStep;
+      if (!mv || !step) return;
+      const ply = game.history.length - 1;
+      // 落子之后轮到对方，所以走子方是另一方
+      this.assistPending = {
+        ply,
+        mv,
+        red: !game.redGo,
+        fenAfter: game.fen,
+        cls: null,
+        text: "",
+        tone: "good",
+        loss: null,
+        bestMv: null,
+        cn: "",
+        suggestCn: ""
+      };
+      this.assistApproved = false;
+      this.assistHoldFen = game.fen;
+      this.assistPhase = "rating";
+      game.assistLocked = true;
+      if (!game.gameOver) game.message = "评分中…";
+      const token = ++this.assistToken;
+      void this.judgeAssist(token, ply);
+    },
+    /** 等这一手的评分，按档位决定放行还是问人 */
+    async judgeAssist(token: number, ply: number) {
+      const live = useLiveReviewStore();
+      // 杀棋那一手 liveReview 会直接给 ★，通道一致，这里不用特判
+      const rec = await live.waitRate(ply, ASSIST_RATE_TIMEOUT_MS);
+      if (token !== this.assistToken) return;
+      const pending = this.assistPending;
+      const game = useGameStore();
+      if (!pending) return;
+      if (rec) {
+        pending.cls = rec.cls;
+        pending.text = rec.text;
+        pending.tone = rec.tone;
+        pending.loss = rec.loss;
+        pending.bestMv = rec.bestMv;
+      }
+      if (this.assistDecision(pending.cls) === "sync") {
+        void this.approveAssist();
+        return;
+      }
+      // 只有要弹窗才去算中文记谱，好着放行这条路上不多花一次 IPC
+      void this.fillAssistNotation(pending);
+      this.assistPhase = "prompting";
+      if (!game.gameOver) game.message = "这手评分不好，先别同步";
+    },
+    /** 好着放行、坏着弹窗的口径：软着由设置页的开关决定 */
+    assistDecision(cls: MoveClass | null): "sync" | "prompt" {
+      if (!cls) return "prompt";
+      if (cls === "best" || cls === "excellent" || cls === "good") return "sync";
+      if (cls === "inaccuracy") {
+        return useSettingsStore().assist.allowInaccuracy ? "sync" : "prompt";
+      }
+      return "prompt";
+    },
+    /** 弹窗里的中文记谱：这一手 + 引擎首选，算不出来就只显示坐标 */
+    async fillAssistNotation(pending: AssistPending) {
+      const game = useGameStore();
+      try {
+        const moves = game.history.slice(0, pending.ply + 1);
+        const cn = await manualIpc.annotate(game.startFen, moves);
+        if (this.assistPending === pending) pending.cn = cn[cn.length - 1] ?? "";
+        if (pending.bestMv) {
+          const alt = await manualIpc.annotate(game.startFen, [
+            ...moves.slice(0, -1),
+            pending.bestMv
+          ]);
+          if (this.assistPending === pending) {
+            pending.suggestCn = alt[alt.length - 1] ?? "";
+          }
+        }
+      } catch {
+        // 记谱只是弹窗里的提示，失败不影响判定
+      }
+    },
+    /** 确认同步：把这一手写进后端，后端据盘面对比点出去 */
+    async approveAssist() {
+      const pending = this.assistPending;
+      if (!pending) return;
+      const game = useGameStore();
+      // 判定期间用户跳去看历史了、或者换了局面：这一手不再发出去，收摊
+      if (game.replayMode || game.trialMode || this.deviated) {
+        this.cancelAssist();
+        return;
+      }
+      if (pending.fenAfter !== game.fen) {
+        this.cancelAssist();
+        return;
+      }
+      this.assistApproved = true;
+      this.assistPhase = "syncing";
+      if (!game.gameOver) game.message = "已放行，正在同步实战…";
+      this.clearAssistTimer();
+      this.assistTimer = window.setTimeout(() => {
+        this.assistTimer = 0;
+        if (this.assistPhase !== "syncing") return;
+        this.finishAssist("没等到实战落子，请看一眼目标窗口");
+      }, ASSIST_SYNC_TIMEOUT_MS);
+      await this.pushState(true);
+    },
+    /** 悔棋：这一手从没写出去过，本地撤掉重走 */
+    async abortAssist() {
+      const game = useGameStore();
+      if (!this.assistPending) return;
+      this.assistToken++;
+      this.clearAssistTimer();
+      this.assistPhase = "idle";
+      this.assistPending = null;
+      this.assistApproved = false;
+      this.assistHoldFen = "";
+      const ok = await game.undoAssistMove();
+      game.assistLocked = false;
+      if (!ok) game.message = "悔棋失败";
+    },
+    /** 后端回报：点出去的那一手已经在画面上落地 */
+    handleSynced(m: LinkMove) {
+      const pending = this.assistPending;
+      if (!pending) return;
+      const mv = coordMove({ x: m.x1, y: m.y1 }, { x: m.x2, y: m.y2 });
+      if (mv !== pending.mv) return;
+      this.finishAssist("已同步实战");
+    },
+    /** 收尾：解锁，清掉待判定的这一手 */
+    finishAssist(message?: string) {
+      const game = useGameStore();
+      this.clearAssistTimer();
+      this.assistToken++;
+      this.assistPhase = "idle";
+      this.assistPending = null;
+      this.assistApproved = false;
+      this.assistHoldFen = "";
+      game.assistLocked = false;
+      if (message && !game.gameOver) game.message = message;
+    },
+    /** 断线 / 换模式 / 重新识别：没判定完的这一手直接作废，但不撤棋 */
+    cancelAssist() {
+      const game = useGameStore();
+      this.clearAssistTimer();
+      this.assistToken++;
+      this.assistPhase = "idle";
+      this.assistPending = null;
+      this.assistApproved = false;
+      this.assistHoldFen = "";
+      game.assistLocked = false;
+    },
+    clearAssistTimer() {
+      if (this.assistTimer) window.clearTimeout(this.assistTimer);
+      this.assistTimer = 0;
     }
   }
 });

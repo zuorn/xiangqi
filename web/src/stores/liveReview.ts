@@ -1,7 +1,7 @@
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { inTauri } from "../services/ipc";
-import { reviewIpc } from "../services/review";
+import { reviewIpc, type MoveClass } from "../services/review";
 import { CLASS_TEXT, CLASS_TONE, endCell, type BoardGlyph, type GlyphTone } from "./review";
 import { useEngineStore } from "./engine";
 import { useGameStore, type MoveSource, type Side } from "./game";
@@ -49,13 +49,19 @@ interface QueueStep {
   afterFen: string;
 }
 
-/** 一手已经算出来的评价：棋盘角标和棋谱列表共用同一份数据 */
-interface Rated {
+/** 一手已经算出来的评价：棋盘角标、棋谱列表与辅助走子的判定共用同一份数据 */
+export interface Rated {
   ply: number;
   mv: string;
   red: boolean;
   text: string;
   tone: GlyphTone;
+  /** 档位原始标识：辅助走子据此决定放行还是拦下来 */
+  cls: MoveClass;
+  /** 相对走前的胜率损失（百分点）；补搜失败或杀棋路径可能为空 */
+  loss: number | null;
+  /** 走前局面的引擎首选，弹窗里提示「本来该走哪一手」 */
+  bestMv: string | null;
 }
 
 export const useLiveReviewStore = defineStore("liveReview", () => {
@@ -77,6 +83,15 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
   let queueBusy = false;
   /** 只在换棋谱 / 新开局 / 悔棋时自增：异步结果回来时据它判断这手还算不算数 */
   let epoch = 0;
+  /** 辅助走子在这里等「这一手评完了」；超时、悔棋、重开都会把它清空 */
+  const waiters = new Map<number, (rec: Rated | null) => void>();
+
+  function flushWaiters(rec: Rated | null) {
+    if (!waiters.size) return;
+    const list = [...waiters.values()];
+    waiters.clear();
+    for (const fn of list) fn(rec);
+  }
 
   function clearTimer() {
     if (settleTimer != null) window.clearTimeout(settleTimer);
@@ -92,6 +107,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     records.value = {};
     lastRatedPly.value = -1;
     epoch++;
+    flushWaiters(null);
   }
 
   /**
@@ -147,11 +163,53 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     stepRate(stale.ply, stale.mv, stale.red, stale.fenBefore, stale.afterFen);
   }
 
-  function write(ply: number, mv: string, red: boolean, text: string, tone: GlyphTone) {
+  function write(
+    ply: number,
+    mv: string,
+    red: boolean,
+    text: string,
+    tone: GlyphTone,
+    cls: MoveClass,
+    extra?: { loss?: number | null; bestMv?: string | null }
+  ) {
     if (!Number.isFinite(ply) || ply < 0 || !text) return;
     // 结果回来时这手已经被悔掉了：不入表，免得和后面的同号着一手混在一起
     if (game.history.length < ply + 1) return;
-    records.value = { ...records.value, [ply]: { ply, mv, red, text, tone } };
+    const rec: Rated = {
+      ply,
+      mv,
+      red,
+      text,
+      tone,
+      cls,
+      loss: extra?.loss ?? null,
+      bestMv: extra?.bestMv ?? null
+    };
+    records.value = { ...records.value, [ply]: rec };
+    const waiter = waiters.get(ply);
+    if (waiter) {
+      waiters.delete(ply);
+      waiter(rec);
+    }
+  }
+
+  /**
+   * 等某一手评完（辅助走子用）。
+   * 超时返回 null，交给调用方按「拿不到评分」处理，不编一个档位出来。
+   */
+  function waitRate(ply: number, timeoutMs: number): Promise<Rated | null> {
+    const done = records.value[ply];
+    if (done) return Promise.resolve(done);
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        waiters.delete(ply);
+        resolve(null);
+      }, Math.max(0, timeoutMs));
+      waiters.set(ply, (rec) => {
+        window.clearTimeout(timer);
+        resolve(rec);
+      });
+    });
   }
 
   /** 落子成功后调用：旧角标先撤，等引擎给出新局面的分再定档 */
@@ -184,7 +242,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     releaseStale();
     pending = null;
     staged = null;
-    write(ply, mv, red, CLASS_TEXT.best, CLASS_TONE.best);
+    write(ply, mv, red, CLASS_TEXT.best, CLASS_TONE.best, "best", { loss: 0 });
   }
 
   /** 取引擎对指定局面的首行分；局面不对或还没出分返回 null */
@@ -242,7 +300,10 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
           class: rate.class
         });
       }
-      write(job.ply, job.mv, job.red, CLASS_TEXT[rate.class], CLASS_TONE[rate.class]);
+      write(job.ply, job.mv, job.red, CLASS_TEXT[rate.class], CLASS_TONE[rate.class], rate.class, {
+        loss: rate.loss,
+        bestMv: job.before.bestMv
+      });
     } catch {
       // 算不出来这一步就不标，不编一个出来
     }
@@ -303,7 +364,9 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
             class: rate.class
           });
         }
-        write(job.ply, job.mv, job.red, CLASS_TEXT[rate.class], CLASS_TONE[rate.class]);
+        write(job.ply, job.mv, job.red, CLASS_TEXT[rate.class], CLASS_TONE[rate.class], rate.class, {
+          loss: rate.loss
+        });
         return;
       } catch (e) {
         // 只对「闸门被占」重试一次；引擎起不来、局面非法之类的直接放弃
@@ -341,6 +404,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
         staged = null;
         stagedFen = "";
         queued = null;
+        flushWaiters(null);
       }
       const cur = records.value;
       const stale = Object.keys(cur)
@@ -414,6 +478,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     begin,
     markBest,
     drop,
-    reset
+    reset,
+    waitRate
   };
 });
