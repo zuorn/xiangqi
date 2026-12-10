@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "../services/ipc";
 import { isSoundEnabled, setSoundEnabled } from "../services/sound";
 import { useGameStore } from "../stores/game";
-import { useLinkStore } from "../stores/link";
+import { useLinkStore, type LinkMode } from "../stores/link";
 import { useManualStore } from "../stores/manual";
 import { useNavStore } from "../stores/nav";
 import { usePageStore, type PageId } from "../stores/page";
@@ -36,14 +36,76 @@ const items: { id: PageId; label: string; hint: string }[] = [
   { id: "puzzle", label: "题库", hint: "杀法题库：每题唯一解的连将杀练习" }
 ];
 
-/** 连线模式：自动走子 / 观战分析，和工具栏那个按钮同一套状态 */
+/** 连线模式：观战分析 / 自动走子 / 辅助走子，和工具栏那个按钮同一套状态 */
 const linkModeLabel = computed(() =>
-  link.mode === "watch" ? "观战分析" : "自动走子"
+  link.mode === "watch" ? "观战分析" : link.mode === "auto" ? "自动走子" : "辅助走子"
+);
+const linkModeShort = computed(() =>
+  link.mode === "watch" ? "观战" : link.mode === "auto" ? "走子" : "辅助"
 );
 
-function toggleLinkMode() {
-  link.setMode(link.mode === "watch" ? "auto" : "watch");
+/** 模式弹层：点按钮在右侧浮出，选完自动收起 */
+const modeOpen = ref(false);
+const modeWrap = ref<HTMLElement | null>(null);
+const modePop = ref<HTMLElement | null>(null);
+/** 弹层是 fixed 定位（挂在 body 上，避开侧栏滚动容器的裁剪），这里记它算出来的位置 */
+const popPos = ref({ left: 0, top: 0 });
+/** 弹层估算高度，用来防止贴到窗口底部被切掉 */
+const POP_H = 92;
+
+function placeMenu() {
+  const btn = modeWrap.value?.querySelector("button");
+  if (!btn) return;
+  const rect = btn.getBoundingClientRect();
+  const top = Math.min(
+    Math.max(8, rect.top - 6),
+    Math.max(8, window.innerHeight - POP_H - 8)
+  );
+  popPos.value = { left: rect.right + 9, top };
 }
+
+function toggleModeMenu() {
+  if (linkDisabled.value) return;
+  if (!modeOpen.value) placeMenu();
+  modeOpen.value = !modeOpen.value;
+}
+
+function pickMode(mode: LinkMode) {
+  link.setMode(mode);
+  modeOpen.value = false;
+}
+
+function onModeOutside(e: MouseEvent) {
+  if (!modeOpen.value) return;
+  const target = e.target;
+  if (!(target instanceof Node)) return;
+  if (modeWrap.value?.contains(target) || modePop.value?.contains(target)) return;
+  modeOpen.value = false;
+}
+
+function onModeEsc(e: KeyboardEvent) {
+  if (e.key !== "Escape" || !modeOpen.value) return;
+  modeOpen.value = false;
+}
+
+/** 窗口一动（缩放 / 侧栏滚动）就收起，避免弹层跟按钮错位 */
+function onModeReflow() {
+  if (modeOpen.value) modeOpen.value = false;
+}
+
+onMounted(() => {
+  document.addEventListener("mousedown", onModeOutside);
+  document.addEventListener("keydown", onModeEsc);
+  window.addEventListener("resize", onModeReflow);
+  window.addEventListener("scroll", onModeReflow, true);
+});
+
+onUnmounted(() => {
+  document.removeEventListener("mousedown", onModeOutside);
+  document.removeEventListener("keydown", onModeEsc);
+  window.removeEventListener("resize", onModeReflow);
+  window.removeEventListener("scroll", onModeReflow, true);
+});
 
 const linkDisabled = computed(() => !game.ready || manual.open);
 
@@ -107,19 +169,108 @@ async function openGithub() {
 
     <!-- 页面入口下面的操作入口：和工具栏的连线模式 / 连线 / 纯净模式共用同一份状态 -->
     <div class="nav-group nav-sub">
-      <button
-        class="nav-item"
-        type="button"
-        :class="{ 'mode-auto': link.mode === 'auto' }"
-        :title="`连线模式：${linkModeLabel}（点击切换 自动走子 / 观战分析）`"
-        @click="toggleLinkMode"
-      >
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-        </svg>
-        <span class="nav-label">{{ link.mode === "watch" ? "观战" : "走子" }}</span>
-      </button>
+      <div ref="modeWrap" class="mode-wrap">
+        <button
+          class="nav-item"
+          type="button"
+          :class="{ 'mode-auto': link.mode === 'auto', 'mode-assist': link.mode === 'assist' }"
+          :disabled="linkDisabled"
+          :aria-expanded="modeOpen"
+          aria-haspopup="menu"
+          :title="`连线模式：${linkModeLabel}（点击选择 观战分析 / 自动走子 / 辅助走子）`"
+          @click="toggleModeMenu"
+        >
+          <!-- 图标跟着模式走：观战=眼睛、自动=闪电、辅助=本地落子后外发 -->
+          <svg
+            v-if="link.mode === 'watch'"
+            class="nav-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path d="M2 12s3.7-6.5 10-6.5S22 12 22 12s-3.7 6.5-10 6.5S2 12 2 12Z" />
+            <circle cx="12" cy="12" r="3.2" />
+          </svg>
+          <svg
+            v-else-if="link.mode === 'auto'"
+            class="nav-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path d="M13 2 4.5 13.5H10l-1 8.5L19 10.5h-5.5z" />
+          </svg>
+          <!-- 辅助走子：本地棋盘上落子，再把着法同步到实战 -->
+          <svg v-else class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="2.5" y="5" width="8" height="14" rx="2" />
+            <circle cx="6.5" cy="12" r="1.8" />
+            <path d="M13.5 12h4.5" />
+            <path d="M15.4 9.4 18.6 12 15.4 14.6" />
+          </svg>
+          <span class="nav-label">{{ linkModeShort }}</span>
+        </button>
+
+        <!-- 右侧浮出的模式选择：两行分段式，和参考站同一个观感。
+             侧栏本身是滚动容器（overflow 裁切），所以弹层挂到 body 上用 fixed 定位。 -->
+        <Teleport to="body">
+          <div
+            v-if="modeOpen"
+            ref="modePop"
+            class="mode-pop"
+            role="menu"
+            aria-label="连线模式"
+            :style="{ left: `${popPos.left}px`, top: `${popPos.top}px` }"
+          >
+            <div class="mode-row">
+            <button
+              class="mode-opt"
+              type="button"
+              role="menuitemradio"
+              :aria-checked="link.mode === 'watch'"
+              :class="{ on: link.mode === 'watch' }"
+              @click="pickMode('watch')"
+            >
+              <svg class="mode-ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M2 12s3.7-6.5 10-6.5S22 12 22 12s-3.7 6.5-10 6.5S2 12 2 12Z" />
+                <circle cx="12" cy="12" r="3.2" />
+              </svg>
+              <span>观战分析</span>
+            </button>
+            <button
+              class="mode-opt mode-opt--auto"
+              type="button"
+              role="menuitemradio"
+              :aria-checked="link.mode === 'auto'"
+              :class="{ on: link.mode === 'auto' }"
+              @click="pickMode('auto')"
+            >
+              <svg class="mode-ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M13 2 4.5 13.5H10l-1 8.5L19 10.5h-5.5z" />
+              </svg>
+              <span>自动走子</span>
+            </button>
+          </div>
+          <div class="mode-row">
+            <button
+              class="mode-opt mode-opt--assist"
+              type="button"
+              role="menuitemradio"
+              :aria-checked="link.mode === 'assist'"
+              :class="{ on: link.mode === 'assist' }"
+              @click="pickMode('assist')"
+            >
+              <svg class="mode-ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="2.5" y="5" width="8" height="14" rx="2" />
+                <circle cx="6.5" cy="12" r="1.8" />
+                <path d="M13.5 12h4.5" />
+                <path d="M15.4 9.4 18.6 12 15.4 14.6" />
+              </svg>
+              <span>辅助走子</span>
+            </button>
+          </div>
+          </div>
+        </Teleport>
+      </div>
 
       <button
         class="nav-item"
@@ -439,7 +590,8 @@ async function openGithub() {
 /* 选中项左侧那条细指示线，和工具栏的底部指示线同一套语义 */
 .nav-item.active::before,
 .nav-tool.active::before,
-.nav-item.mode-auto::before {
+.nav-item.mode-auto::before,
+.nav-item.mode-assist::before {
   content: "";
   position: absolute;
   left: 0;
@@ -457,9 +609,27 @@ async function openGithub() {
   box-shadow: 0 0 6px rgba(var(--state-cyan-rgb), 0.6);
 }
 
+/* 辅助走子用绿色：只给提示、由人来点，和青色的自动走子区分 */
+.nav-item.mode-assist {
+  border-color: rgba(var(--state-green-rgb), 0.5);
+  background: linear-gradient(
+    180deg,
+    rgba(var(--state-green-rgb), 0.2),
+    rgba(var(--state-green-rgb), 0.06)
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: var(--state-green-fg);
+}
+
+.nav-item.mode-assist::before {
+  background: var(--state-green-fg);
+  box-shadow: 0 0 6px rgba(var(--state-green-rgb), 0.6);
+}
+
 .nav-item.active .nav-label,
 .nav-tool.active .nav-label,
-.nav-item.mode-auto .nav-label {
+.nav-item.mode-auto .nav-label,
+.nav-item.mode-assist .nav-label {
   color: inherit;
 }
 
@@ -494,5 +664,97 @@ async function openGithub() {
   flex-direction: column;
   align-items: stretch;
   gap: 3px;
+}
+
+/* ---------------- 连线模式弹层 ----------------
+ * 点侧栏按钮后贴着按钮右侧浮出：外层一张卡片，里面按行分段，
+ * 选中项用白胶囊 + 状态色，选完自动收起。 */
+/* 连线模式按钮外面多包了一层（用来挂弹层定位），
+   这里让它和 .nav-group 里的其它按钮完全同构：纵向 flex、撑满列宽、不参与收缩，
+   否则按钮会退回按内容宽度排，左边的图标就跟上面几颗对不齐。 */
+.mode-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: none;
+  min-width: 0;
+}
+
+.mode-wrap > .nav-item {
+  width: 100%;
+}
+
+.mode-pop {
+  position: fixed;
+  z-index: 60;
+  width: 206px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.24);
+}
+
+.mode-row {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--bg-sunken);
+}
+
+.mode-opt {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.mode-opt:not(.on):hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.mode-opt.on {
+  border-color: var(--divider);
+  background: var(--bg-panel);
+  color: var(--state-blue-fg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+.mode-opt.on.mode-opt--auto {
+  color: var(--state-cyan-fg);
+}
+
+.mode-opt.on.mode-opt--assist {
+  color: var(--state-green-fg);
+}
+
+.mode-ico {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 </style>

@@ -33,6 +33,8 @@
   --state-cyan-fg: #9adcf0;
   --state-red-rgb: 235, 105, 88;
   --state-red-fg: #ff9b8e;
+  --state-green-rgb: 96, 186, 128;
+  --state-green-fg: #a6e6bd;
   /* 红黑两方在文字上的代表色：红方偏亮红，黑方用浅冷灰，保证深色底可读 */
   --side-red: #ff8f82;
   --side-black: #cfd3d9;
@@ -91,6 +93,8 @@
   --state-cyan-fg: #1d7f9c;
   --state-red-rgb: 200, 64, 47;
   --state-red-fg: #c0392b;
+  --state-green-rgb: 43, 138, 74;
+  --state-green-fg: #2f8a4e;
   /* 浅色底：红方用正红、黑方用接近墨黑，避免“黑方”发灰不像黑色 */
   --side-red: #c0392b;
   --side-black: #1f2329;

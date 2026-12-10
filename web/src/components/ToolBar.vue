@@ -155,7 +155,7 @@ const canSave = computed(
 );
 // 观战连线时棋盘用于本地推演：执红/执黑、出着、换着都只在本地生效，不会点目标窗口，
 // 所以照常可用；只有「自动走子」模式要整组禁用，避免和平台的着法抢着走。
-const linkBlocksPlay = computed(() => link.running && link.mode !== "watch");
+const linkBlocksPlay = computed(() => link.running && link.mode === "auto");
 // 摆棋时棋局本身被冻结：执红/执黑、分析、出着、换着、新局一律不可用，
 // 避免摆到一半被引擎或新局覆盖。
 const sideDisabled = computed(

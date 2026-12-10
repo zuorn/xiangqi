@@ -11,7 +11,13 @@ import {
 import { useEngineStore } from "./engine";
 import { useGameStore } from "./game";
 
-export type LinkMode = "auto" | "watch";
+/**
+ * 连线模式：
+ * - watch  观战分析：只跟进目标窗口的棋，本地不动手
+ * - auto   自动走子：引擎执一方，自动点到目标窗口
+ * - assist 辅助走子：只做提示、由人来点（功能待接，行为暂同观战）
+ */
+export type LinkMode = "auto" | "watch" | "assist";
 export type LinkStatusName = "idle" | "picking" | "scanning" | "linked" | "error";
 
 const SETTINGS_KEY = "ui.linkSettings";
@@ -66,10 +72,14 @@ function loadSettings(): LinkConfig {
 export const useLinkStore = defineStore("link", {
   state: () => ({
     settings: loadSettings(),
-    // 默认观战：连上目标窗口先只看不走，点「连线模式」才切到自动走子
-    mode: (localStorage.getItem(MODE_KEY) === "auto"
-      ? "auto"
-      : "watch") as LinkMode,
+    // 默认观战：连上目标窗口先只看不走，再按需切到自动走子 / 辅助走子
+    mode: (
+      localStorage.getItem(MODE_KEY) === "auto"
+        ? "auto"
+        : localStorage.getItem(MODE_KEY) === "assist"
+          ? "assist"
+          : "watch"
+    ) as LinkMode,
     status: "idle" as LinkStatusName,
     message: "",
     reverse: false,
@@ -97,7 +107,7 @@ export const useLinkStore = defineStore("link", {
       );
     },
     watchLinked(state): boolean {
-      return state.status !== "idle" && state.mode === "watch";
+      return state.status !== "idle" && state.mode !== "auto";
     }
   },
   actions: {
@@ -145,7 +155,7 @@ export const useLinkStore = defineStore("link", {
         () => game.trialMode,
         (trial) => {
           if (trial) {
-            if (this.running && this.mode === "watch") this.enterDeviation();
+            if (this.running && this.mode !== "auto") this.enterDeviation();
             return;
           }
           if (this.deviated && !game.replayMode) this.resetDeviation();
@@ -233,7 +243,7 @@ export const useLinkStore = defineStore("link", {
         this.reverse = p.reverse;
         game.flipped = p.reverse;
         await engine.stop(false);
-        if (this.mode === "watch") {
+        if (this.mode !== "auto") {
           game.engineRed = false;
           game.engineBlack = false;
           await game.load(p.fen);
@@ -256,7 +266,7 @@ export const useLinkStore = defineStore("link", {
       const engine = useEngineStore();
       const mv = coordMove({ x: m.x1, y: m.y1 }, { x: m.x2, y: m.y2 });
       // 观战推演中：实战着法只累积到实战线，不动棋盘、不打断推演与正在跑的分析
-      if (this.running && this.mode === "watch" && this.deviated) {
+      if (this.running && this.mode !== "auto" && this.deviated) {
         await this.recordRealMove(mv);
         return;
       }
@@ -264,11 +274,11 @@ export const useLinkStore = defineStore("link", {
         { x: m.x1, y: m.y1 },
         { x: m.x2, y: m.y2 }
       );
-      if (applied && this.mode === "watch") {
+      if (applied && this.mode !== "auto") {
         this.liveMoves = [...this.liveMoves, mv];
         this.liveFen = game.fen;
       }
-      if (this.running && this.mode === "watch" && !engine.analyzing && !game.gameOver) {
+      if (this.running && this.mode !== "auto" && !engine.analyzing && !game.gameOver) {
         await engine.start(game.fen, game.history, {
           ply: game.history.length,
           redToMove: game.redGo
@@ -278,7 +288,7 @@ export const useLinkStore = defineStore("link", {
     },
     /** 本地成功落子后的判定：观战模式下非连线来源即视为推演 */
     observeLocalMove() {
-      if (!this.running || this.mode !== "watch" || this.applying) return;
+      if (!this.running || this.mode === "auto" || this.applying) return;
       if (useGameStore().lastMoveSource === "link") return;
       this.enterDeviation();
     },
@@ -335,7 +345,7 @@ export const useLinkStore = defineStore("link", {
         // 以实际落地的局面为新的实战基准：残缺的着法序列不会带到下一次推演
         this.liveStartFen = game.startFen;
         this.liveMoves = [...game.history];
-        if (this.running && this.mode === "watch" && !game.gameOver) {
+        if (this.running && this.mode !== "auto" && !game.gameOver) {
           await engine.start(game.fen, game.history, {
             ply: game.history.length,
             redToMove: game.redGo
@@ -355,14 +365,14 @@ export const useLinkStore = defineStore("link", {
     async applyMode() {
       if (!this.running) return;
       // 推演中切到「自动走子」前先回到实战局面：否则会拿推演盘面去点目标窗口
-      if (this.deviated && this.mode !== "watch") await this.exitDeviation();
+      if (this.deviated && this.mode === "auto") await this.exitDeviation();
       if (!this.running) return;
       const game = useGameStore();
       const engine = useEngineStore();
       this.applying = true;
       try {
         await engine.stop(false);
-        if (this.mode === "watch") {
+        if (this.mode !== "auto") {
           game.engineRed = false;
           game.engineBlack = false;
           await engine.start(game.fen, game.history, {
@@ -403,7 +413,7 @@ export const useLinkStore = defineStore("link", {
       // 这时若把 robotBlack 传成 false，引擎这手绝杀会被后端当成“对方已走棋”（flag 1），
       // 永远点不到目标平台，所以对局结束后改用连线初始化时的 reverse 还原本局引擎方。
       const robotBlack =
-        this.mode === "watch"
+        this.mode !== "auto"
           ? false
           : game.gameOver
             ? this.reverse
@@ -412,7 +422,7 @@ export const useLinkStore = defineStore("link", {
         await linkIpc.update(
           game.fen,
           engine.awaitingMove,
-          this.mode === "watch",
+          this.mode !== "auto",
           robotBlack
         );
       } catch {
