@@ -48,6 +48,8 @@ export function inTauri(): boolean {
 }
 
 export const ipc = {
+  /** 首帧画好了：让 Rust 显示主窗口（启动时窗口是隐藏的，避免先闪默认尺寸再跳变） */
+  uiReady: () => invoke<void>("ui_ready"),
   newGame: (fen?: string) => invoke<GameState>("new_game", { fen: fen ?? null }),
   playMove: (fen: string, mv: string) => invoke<MoveResult>("play_move", { fen, mv }),
   threats: (fen: string) => invoke<ThreatResult>("threats", { fen }),

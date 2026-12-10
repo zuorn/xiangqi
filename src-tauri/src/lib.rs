@@ -14,6 +14,24 @@ fn app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+#[tauri::command]
+fn ui_ready(app: tauri::AppHandle) {
+    // 窗口在 tauri.conf.json 里是 visible=false：Rust 侧先把上次的尺寸/位置恢复好，
+    // 前端把第一帧（主题、背景）画完再调这个命令显示窗口。
+    // 这样启动时不会先露出一个默认尺寸的窗口、再跳成上次关闭时的大小。
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("main") {
+        // 隐藏窗口上的最大化只是样式标记：显示后再补一次 maximize，
+        // 保证窗口一露出来就是上次关闭时的最大化状态（已经最大化时是空操作）。
+        let maximized = window.is_maximized().unwrap_or(false);
+        let _ = window.show();
+        let _ = window.set_focus();
+        if maximized {
+            let _ = window.maximize();
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -27,14 +45,45 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        // 记忆窗口大小/位置/最大化状态，退出时落盘，下次启动自动恢复
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // 记忆窗口大小/位置/最大化状态，退出时落盘，下次启动自动恢复。
+        // 启动恢复（on_window_ready）这里跳过，改到 setup 里手动做：
+        // 配置里的窗口是隐藏的，恢复完成、前端首帧画好后才由 ui_ready 显示。
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .skip_initial_state("main")
+                .build(),
+        )
         .manage(engine::EngineManager::new())
         .manage(books::BookManager::new())
         .manage(link::LinkManager::new())
         .manage(review::ReviewManager::default())
         .setup(|app| {
             use tauri::Manager;
+            // 把上次关闭时的窗口尺寸/位置/最大化状态恢复好，但不在这里显示窗口
+            // （不带 VISIBLE 标志），等前端首帧画好调 ui_ready 再 show，避免尺寸跳变。
+            {
+                use tauri_plugin_window_state::{StateFlags, WindowExt};
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.restore_state(
+                        StateFlags::SIZE
+                            | StateFlags::POSITION
+                            | StateFlags::MAXIMIZED
+                            | StateFlags::FULLSCREEN,
+                    );
+                }
+            }
+            // 兜底：前端万一报错没发 ui_ready，3 秒后也把窗口显示出来，别让用户对着看不见的窗口
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    if let Some(window) = handle.get_webview_window("main") {
+                        if !window.is_visible().unwrap_or(true) {
+                            let _ = window.show();
+                        }
+                    }
+                });
+            }
             if xq_engine::engine_log_enabled() {
                 // dev 下把引擎收发日志打到终端：> 是发给引擎的命令，< 是引擎返回的行
                 eprintln!("[engine] 引擎日志已开启（RCHESS_ENGINE_LOG=0 可关闭）");
@@ -45,6 +94,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_version,
+            ui_ready,
             update::updater_flavor,
             update::open_external,
             commands::new_game,

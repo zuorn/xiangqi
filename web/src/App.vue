@@ -34,6 +34,7 @@ import { useUpdateStore } from "./stores/update";
 import { useViewStore } from "./stores/view";
 import { attachShortcuts } from "./services/shortcutDispatcher";
 import { registerShortcutHandler, unregisterShortcutHandler } from "./services/shortcuts";
+import { inTauri, ipc } from "./services/ipc";
 
 const game = useGameStore();
 const edit = useEditStore();
@@ -495,6 +496,13 @@ let detachShortcuts: (() => void) | null = null;
 
 onMounted(() => {
   theme.init();
+  // 窗口在 Rust 侧启动时是隐藏的，尺寸/位置已恢复好：等主题和背景这一帧画出来，
+  // 再让窗口显示，避免先看到默认尺寸的窗口、再跳到上次关闭时的大小。
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (inTauri()) void ipc.uiReady().catch(() => {});
+    })
+  );
   void game.load();
   void link.init();
   void updates.init();

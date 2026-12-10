@@ -33,7 +33,7 @@ const PIECE_PREVIEW_PIECES: Array<[string, number, number]> = [
 const emit = defineEmits<{ close: [] }>();
 
 const props = defineProps<{
-  initialTab?: "board" | "engine" | "arrows" | "link" | "about" | "shortcuts";
+  initialTab?: "board" | "engine" | "arrows" | "review" | "link" | "about" | "shortcuts";
 }>();
 
 const prefs = useSettingsStore();
@@ -42,12 +42,13 @@ const game = useGameStore();
 const link = useLinkStore();
 const updates = useUpdateStore();
 
-type TabId = "board" | "engine" | "arrows" | "link" | "about" | "shortcuts";
+type TabId = "board" | "engine" | "arrows" | "review" | "link" | "about" | "shortcuts";
 
 const tabs: { id: TabId; label: string; hint: string; color: string; icon: string }[] = [
   { id: "board", label: "棋盘与棋子", hint: "棋盘、棋子主题", color: "#d9813f", icon: "board" },
   { id: "engine", label: "引擎设置", hint: "引擎、思考时间、深度", color: "#2f7de1", icon: "chip" },
   { id: "arrows", label: "箭头与标记", hint: "推演箭头、颜色与粗细", color: "#c2622e", icon: "arrow" },
+  { id: "review", label: "走子评分", hint: "灵敏度、角标与辅助", color: "#3f8f6b", icon: "chart" },
   { id: "link", label: "连线设置", hint: "扫描与点击节奏", color: "#2c8a79", icon: "cursor" },
   { id: "shortcuts", label: "键盘快捷键", hint: "翻谱、引擎、棋局与显示", color: "#5b6ee1", icon: "keyboard" },
   { id: "about", label: "关于", hint: "版本与更新", color: "#7c5cdb", icon: "info" }
@@ -222,9 +223,13 @@ const GLYPH_BADGES: { chip: string; name: string; desc: string; tone: GlyphTone 
   }
 ];
 
-/** 这个面板的「恢复默认」同时管箭头、走子评分与辅助走子 */
+/** 「箭头与标记」面板的「恢复默认」只管箭头样式 */
 function resetArrows() {
   prefs.resetBoard();
+}
+
+/** 「走子评分」面板的「恢复默认」：评分阈值与辅助走子的软着策略 */
+function resetReview() {
   prefs.resetReview();
   prefs.resetAssist();
 }
@@ -1206,7 +1211,7 @@ function openIssues() {
           <div v-else-if="active === 'arrows'" class="panel">
             <header class="panel-head">
               <h2>箭头与标记</h2>
-              <p class="panel-desc">棋盘上箭头与标记类显示项的开关和样式，以及走子评分的灵敏度。</p>
+              <p class="panel-desc">棋盘上箭头与标记类显示项的开关和样式。</p>
             </header>
 
             <div class="card block">
@@ -1268,14 +1273,29 @@ function openIssues() {
               </p>
             </div>
 
+            <footer class="panel-foot">
+              <button class="btn ghost" type="button" @click="resetArrows">恢复默认</button>
+              <span class="panel-tip">默认：手绘推演箭头开启、橙色、标准粗细</span>
+            </footer>
+          </div>
+
+          <!-- 走子评分 -->
+          <div v-else-if="active === 'review'" class="panel">
+            <header class="panel-head">
+              <h2>走子评分</h2>
+              <p class="panel-desc">
+                每步落子后标的角标，以及辅助走子时对软着的处理方式。
+              </p>
+            </header>
+
             <div class="card block">
               <div class="block-head">
-                <span class="block-title">走子评分</span>
+                <span class="block-title">灵敏度</span>
                 <span class="block-sum">{{ levelLabel }}档</span>
               </div>
               <div class="row">
                 <div class="row-text">
-                  <span class="row-label">灵敏度</span>
+                  <span class="row-label">评分尺度</span>
                   <span class="row-hint">
                     自己走完一步，就在落子的右上角标出这步的好坏；档位越严格，稍差一点就降档。实时角标与整盘复盘共用这套阈值
                   </span>
@@ -1312,7 +1332,17 @@ function openIssues() {
                   </li>
                 </ul>
               </div>
-              <div class="row">
+              <p class="block-note">
+                角标一直挂在落点上，直到你再走下一步才换；对方走子期间不会消失。悔掉这手、或那颗子被吃掉时会隐藏。
+                着法列表用同一套标记，只标妙手、绝佳、谱着、软着、错着、漏着、错失良机。
+              </p>
+            </div>
+
+            <div class="card block">
+              <div class="block-head">
+                <span class="block-title">辅助走子</span>
+              </div>
+              <div class="row last">
                 <div class="row-text">
                   <span class="row-label">软着也放行</span>
                   <span class="row-hint">
@@ -1328,15 +1358,11 @@ function openIssues() {
                   <span class="switch-track"><span class="switch-thumb"></span></span>
                 </label>
               </div>
-              <p class="block-note">
-                角标一直挂在落点上，直到你再走下一步才换；对方走子期间不会消失。悔掉这手、或那颗子被吃掉时会隐藏。
-                着法列表用同一套标记，只标妙手、绝佳、谱着、软着、错着、漏着、错失良机。
-              </p>
             </div>
 
             <footer class="panel-foot">
-              <button class="btn ghost" type="button" @click="resetArrows">恢复默认</button>
-              <span class="panel-tip">默认：手绘推演箭头开启、橙色、标准粗细；走子评分标准档；辅助走子软着放行</span>
+              <button class="btn ghost" type="button" @click="resetReview">恢复默认</button>
+              <span class="panel-tip">默认：标准档；辅助走子软着放行</span>
             </footer>
           </div>
 
