@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "./ipc";
 
 /**
@@ -45,8 +46,17 @@ function legacyCopy(text: string): boolean {
   return ok;
 }
 
-/** 读取系统剪贴板文本；读不到时返回空串。 */
+/** 读取系统剪贴板文本；读不到时返回空串。
+ * Tauri 内优先走 Rust 后端：WebView 的 navigator.clipboard.readText
+ * 在 Windows(WebView2)/macOS(WKWebView) 下会被权限策略拦截而静默失败。 */
 export async function readClipboardText(): Promise<string> {
+  if (inTauri()) {
+    try {
+      return await invoke<string>("clipboard_read_text");
+    } catch {
+      // 后端读取失败时再退回 Web API 试一次
+    }
+  }
   try {
     return await navigator.clipboard.readText();
   } catch {

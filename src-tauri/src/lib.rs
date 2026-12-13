@@ -32,6 +32,20 @@ fn ui_ready(app: tauri::AppHandle) {
     }
 }
 
+/// 读取系统剪贴板文本。
+/// WebView 里 navigator.clipboard.readText 在 Windows(WebView2)/macOS(WKWebView)
+/// 会被权限策略拦截而静默失败，前端「从剪贴板粘贴」统一走这里。
+#[tauri::command]
+fn clipboard_read_text() -> Result<String, String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    match clipboard.get_text() {
+        Ok(text) => Ok(text),
+        // 剪贴板为空或里面没有文本格式（比如只有一张图片）：按空文本返回
+        Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -95,6 +109,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_version,
             ui_ready,
+            clipboard_read_text,
             update::updater_flavor,
             update::open_external,
             commands::new_game,

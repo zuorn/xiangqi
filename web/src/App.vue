@@ -209,8 +209,11 @@ function toggleSettings() {
   openSettings("board");
 }
 
-/** 棋盘上的引擎提示箭头按设置页开关过滤 */
-const boardTips = computed(() => (prefs.board.tips ? engine.tips : []));
+/** 棋盘上的引擎提示箭头：既受设置页开关控制，也只在分析真正开着时才显示。
+ *  停下分析保留的最后一批 tips 不再画到棋盘上，做到「开了分析才有箭头」。 */
+const boardTips = computed(() =>
+  prefs.board.tips && engine.analyzing ? engine.tips : []
+);
 
 /** 威胁提示：按设置页开关拉取当前局面被攻击到的己方棋子坐标 */
 const threatened = computed(() => {

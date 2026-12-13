@@ -197,6 +197,17 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
    * 等某一手评完（辅助走子用）。
    * 超时返回 null，交给调用方按「拿不到评分」处理，不编一个档位出来。
    */
+  /**
+   * 评分出分后点亮评估条：辅助走子默认不开引擎分析，改由走子评分提供局面分。
+   * rate 的胜率是本方视角，先翻成红方视角再换成 cp，和 EvalBar 的 sigmoid 同口径。
+   */
+  function publishEval(ply: number, red: boolean, winMover: number | null) {
+    if (winMover == null) return;
+    const winRed = red ? winMover : 100 - winMover;
+    const p = Math.max(0.001, Math.min(0.999, winRed / 100));
+    game.setScore(ply + 1, Math.round(400 * Math.log(p / (1 - p))));
+  }
+
   function waitRate(ply: number, timeoutMs: number): Promise<Rated | null> {
     const done = records.value[ply];
     if (done) return Promise.resolve(done);
@@ -304,6 +315,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
         loss: rate.loss,
         bestMv: job.before.bestMv
       });
+      publishEval(job.ply, job.red, rate.after);
     } catch {
       // 算不出来这一步就不标，不编一个出来
     }
@@ -367,6 +379,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
         write(job.ply, job.mv, job.red, CLASS_TEXT[rate.class], CLASS_TONE[rate.class], rate.class, {
           loss: rate.loss
         });
+        publishEval(job.ply, job.red, rate.after);
         return;
       } catch (e) {
         // 只对「闸门被占」重试一次；引擎起不来、局面非法之类的直接放弃

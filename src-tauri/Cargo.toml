@@ -33,6 +33,9 @@ tauri-plugin-updater = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-fs = "2"
+# 读系统剪贴板文本（右键菜单「从剪贴板粘贴」）：WebView 的 clipboard.readText
+# 在 Windows/macOS 下会被权限策略拦截，改由 Rust 侧读取。只读文本，关掉图片数据特性。
+arboard = { version = "3", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

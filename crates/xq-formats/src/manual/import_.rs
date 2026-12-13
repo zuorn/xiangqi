@@ -7,10 +7,10 @@
 use std::path::Path;
 
 use xq_core::{
-    cn_to_step, fen_to_board, step_for_board, step_for_engine, try_move, INIT_FEN, MoveError,
+    cn_to_step, fen_to_board, step_for_board, step_for_engine, try_move, MoveError, INIT_FEN,
 };
 
-use super::{ChessManual, ManualRecord, parse_pgn_text, read_cbr, read_pgn, read_txq, read_xqf};
+use super::{parse_pgn_text, read_cbr, read_pgn, read_txq, read_xqf, ChessManual, ManualRecord};
 /// 导入结果：起始局面 FEN、主链引擎坐标着法、可选标题。
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportedGame {
@@ -62,18 +62,7 @@ pub fn parse_import_text(raw: &str) -> Result<ImportedGame, String> {
         return Err("empty_text".into());
     }
 
-    // 整段先按 PGN 尝试（含标签、回合号、ICCS / 中文记谱），命中着法即采用。
-    let pgn = parse_pgn_text(text);
-    let pgn_moves = main_line_moves(&pgn);
-    if !pgn_moves.is_empty() {
-        return Ok(ImportedGame {
-            fen: pgn.fen,
-            moves: pgn_moves,
-            name: pgn.name,
-        });
-    }
-
-    // 东萍片段：`FEN#着法-着法-...`。
+    // 东萍片段：`FEN#着法-着法-...`（先处理，避免被下面的空白切分误拆）。
     if let Some((fen, rest)) = text.split_once('#') {
         let fen = fen.trim();
         if fen_to_board(fen).is_none() {
@@ -93,25 +82,32 @@ pub fn parse_import_text(raw: &str) -> Result<ImportedGame, String> {
     }
 
     // 按空白切分：首段若是 FEN 则作为起始局面，其余为着法。
+    // FEN 可带标准字段（行棋方 w/b、易位、过路兵、半/全回合数），这些不是着法，
+    // 必须并入起始局面，否则 "w" 会被当成非法着法而报错。
     let tokens: Vec<&str> = text.split_whitespace().collect();
     let first = tokens.first().copied().unwrap_or("");
-    if tokens.len() > 1 && fen_to_board(first).is_some() {
-        let fen = first;
-        let rest: Vec<String> = tokens[1..].iter().map(|s| s.to_string()).collect();
-        let moves = resolve_moves(fen, &rest)?;
+    if fen_to_board(first).is_some() {
+        let (fen, rest) = split_fen_and_moves(&tokens);
+        let moves = if rest.is_empty() {
+            Vec::new()
+        } else {
+            resolve_moves(&fen, &rest)?
+        };
         return Ok(ImportedGame {
-            fen: fen.to_string(),
+            fen,
             moves,
             name: None,
         });
     }
 
-    // 单段且本身是 FEN：只导入局面，不着法。
-    if fen_to_board(first).is_some() {
+    // 整段按 PGN 尝试（含标签、回合号、ICCS / 中文记谱），命中着法即采用。
+    let pgn = parse_pgn_text(text);
+    let pgn_moves = main_line_moves(&pgn);
+    if !pgn_moves.is_empty() {
         return Ok(ImportedGame {
-            fen: first.to_string(),
-            moves: Vec::new(),
-            name: None,
+            fen: pgn.fen,
+            moves: pgn_moves,
+            name: pgn.name,
         });
     }
 
@@ -130,6 +126,33 @@ pub fn parse_import_text(raw: &str) -> Result<ImportedGame, String> {
         moves,
         name: None,
     })
+}
+
+/// 把按空白切分的 token 拆成「FEN + 着法」。
+/// 首段为棋盘；紧随其后的标准 FEN 字段（行棋方 w/b、`-`、纯数字回合数）
+/// 并入 FEN，其余 token 才是着法。
+fn split_fen_and_moves(tokens: &[&str]) -> (String, Vec<String>) {
+    let mut fen = tokens[0].to_string();
+    let mut i = 1;
+    if matches!(tokens.get(1), Some(&"w") | Some(&"b")) {
+        fen.push(' ');
+        fen.push_str(tokens[1]);
+        i = 2;
+        // 最多再吞 4 个标准字段（易位、过路兵、半回合数、全回合数）。
+        for _ in 0..4 {
+            match tokens.get(i) {
+                Some(t)
+                    if *t == "-" || (!t.is_empty() && t.bytes().all(|b| b.is_ascii_digit())) =>
+                {
+                    fen.push(' ');
+                    fen.push_str(t);
+                    i += 1;
+                }
+                _ => break,
+            }
+        }
+    }
+    (fen, tokens[i..].iter().map(|s| (*s).to_string()).collect())
 }
 
 /// 把混合着法序列（ICCS 坐标或中文记谱）在给定起始局面上逐步落成引擎坐标。
@@ -194,8 +217,7 @@ pub fn imported_to_manual(game: &ImportedGame) -> Result<ChessManual, String> {
 mod tests {
     use super::*;
 
-    const INIT: &str =
-        "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1";
+    const INIT: &str = "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1";
 
     #[test]
     fn parses_plain_chinese_line_from_init() {
@@ -229,5 +251,23 @@ mod tests {
     fn rejects_garbled_text() {
         assert!(parse_import_text("这不是棋谱 abcxyz").is_err());
     }
-}
 
+    #[test]
+    fn imports_fen_with_side_field_only() {
+        let fen = "rnbakabnr/9/1c5c1/p1p1p3p/6p2/2P6/P3P1P1P/1C5C1/9/RNBAKABNR w";
+        let game = parse_import_text(fen).unwrap();
+        assert_eq!(game.fen, fen);
+        assert!(game.moves.is_empty());
+    }
+
+    #[test]
+    fn imports_short_fen_with_moves() {
+        let text = "rnbakabnr/9/1c5c1/p1p1p3p/6p2/2P6/P3P1P1P/1C5C1/9/RNBAKABNR b h2e2 h9g7";
+        let game = parse_import_text(text).unwrap();
+        assert_eq!(
+            game.fen,
+            "rnbakabnr/9/1c5c1/p1p1p3p/6p2/2P6/P3P1P1P/1C5C1/9/RNBAKABNR b"
+        );
+        assert_eq!(game.moves, vec!["h2e2".to_string(), "h9g7".to_string()]);
+    }
+}

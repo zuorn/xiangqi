@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { open, confirm } from "@tauri-apps/plugin-dialog";
-import { manualIpc } from "../services/manual";
+import { manualIpc, importErrorMessage as friendlyError } from "../services/manual";
 import { readClipboardText } from "../services/clipboard";
 import { ipc } from "../services/ipc";
 import { useGameStore } from "../stores/game";
@@ -50,24 +50,6 @@ const FILE_FILTERS = [
 const IMAGE_FILTERS = [
   { name: "图片", extensions: ["png", "jpg", "jpeg", "bmp"] }
 ];
-
-function friendlyError(e: unknown): string {
-  switch (String(e)) {
-    case "bad_fen":
-      return "起始局面无效";
-    case "bad_move":
-    case "illegal":
-      return "含无法解析或不合法的着法";
-    case "self_check":
-      return "着法导致送将，无法回放";
-    case "unparsed_text":
-      return "无法识别这段文本，请粘贴 PGN、FEN 或中文记谱";
-    case "empty_text":
-      return "请先粘贴要导入的棋谱内容";
-    default:
-      return String(e).replace(/^Error: /, "");
-  }
-}
 
 async function applyImport(fen: string, moves: string[], name?: string | null) {
   await manual.close();

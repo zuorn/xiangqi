@@ -110,10 +110,7 @@ pub fn manual_repetition(fen: String, moves: Vec<String>) -> Result<u32, String>
         red_go = !red_go;
         *counts.entry(key(&grid, red_go)).or_insert(0) += 1;
     }
-    Ok(counts
-        .get(&key(&grid, red_go))
-        .copied()
-        .unwrap_or(1))
+    Ok(counts.get(&key(&grid, red_go)).copied().unwrap_or(1))
 }
 
 #[tauri::command]
@@ -125,11 +122,7 @@ pub fn manual_save(fen: String, moves: Vec<String>, path: String) -> Result<usiz
 
 /// 按扩展名导出棋谱：支持 PGN / TXQ / XQF / CBR；其余格式返回明确错误。
 #[tauri::command]
-pub fn manual_save_as(
-    fen: String,
-    moves: Vec<String>,
-    path: String,
-) -> Result<usize, String> {
+pub fn manual_save_as(fen: String, moves: Vec<String>, path: String) -> Result<usize, String> {
     let cm = build_linear(&fen, &moves)?;
     let lower = path.to_lowercase();
     let target = Path::new(&path);
@@ -258,11 +251,18 @@ pub fn manual_export(fen: String, moves: Vec<String>) -> Result<ManualExport, St
         format!("{}#{}", fen, moves.join("-"))
     };
 
+    // 中国象棋 FEN 只需局面与行棋方；去掉棋盘内核附带、国际象棋风格的 " - - 0 1"。
+    let current_fen = board_to_fen(&grid, Some(red_go))
+        .split_whitespace()
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" ");
+
     Ok(ManualExport {
         text,
         fen_moves,
         dongping,
-        current_fen: board_to_fen(&grid, Some(red_go)),
+        current_fen,
         frames,
     })
 }
@@ -289,7 +289,11 @@ mod tests {
         assert_eq!(view.fen, INIT_FEN);
         let mv: Vec<&str> = view.nodes.iter().map(|n| n.mv.as_str()).collect();
         assert_eq!(mv, ["h2e2", "h9g7", "h0g2", "i9h9", "i0h0"]);
-        let cn: Vec<&str> = view.nodes.iter().map(|n| n.cn.as_deref().unwrap_or("")).collect();
+        let cn: Vec<&str> = view
+            .nodes
+            .iter()
+            .map(|n| n.cn.as_deref().unwrap_or(""))
+            .collect();
         assert_eq!(cn[0], "炮二平五");
         assert_eq!(cn[4], "车一平二");
         assert_eq!(view.nodes[0].remark.as_deref(), Some("中炮"));
@@ -298,7 +302,10 @@ mod tests {
 
     #[test]
     fn open_rejects_pgn_with_unparsed_main_line() {
-        assert_eq!(manual_open(fixture("utf8-bom.pgn")).unwrap_err(), "unparsed_moves");
+        assert_eq!(
+            manual_open(fixture("utf8-bom.pgn")).unwrap_err(),
+            "unparsed_moves"
+        );
     }
 
     #[test]
@@ -344,10 +351,7 @@ mod tests {
             .collect();
         // 起始局面算一次；走完一个循环回到原局面是第二次；两个循环第三次。
         assert_eq!(manual_repetition(INIT_FEN.into(), vec![]).unwrap(), 1);
-        assert_eq!(
-            manual_repetition(INIT_FEN.into(), one.clone()).unwrap(),
-            2
-        );
+        assert_eq!(manual_repetition(INIT_FEN.into(), one.clone()).unwrap(), 2);
         assert_eq!(manual_repetition(INIT_FEN.into(), two).unwrap(), 3);
         // 普通着法不重复
         assert_eq!(
@@ -399,6 +403,16 @@ mod tests {
             "illegal"
         );
     }
+
+    #[test]
+    fn export_current_fen_has_no_chess_style_suffix() {
+        let out = manual_export(INIT_FEN.into(), vec![]).unwrap();
+        assert_eq!(
+            out.current_fen,
+            "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w"
+        );
+        assert!(!out.current_fen.contains("- - 0 1"));
+    }
 }
 
 // —— 图片 / 动图导出：在 Rust 侧把逐步局面绘成 PNG / GIF ——
@@ -410,10 +424,20 @@ const BOARD_W: f32 = 2.0 * PADDING + PIECE * 9.0;
 const BOARD_H: f32 = 2.0 * PADDING + PIECE * 10.0;
 
 const PIECE_FILES: &[(&str, &str)] = &[
-    ("r", "chariot"), ("n", "horse"), ("b", "elephant"), ("a", "advisor"),
-    ("k", "king"), ("c", "cannon"), ("p", "pawn"),
-    ("R", "chariot"), ("N", "horse"), ("B", "elephant"), ("A", "advisor"),
-    ("K", "king"), ("C", "cannon"), ("P", "pawn"),
+    ("r", "chariot"),
+    ("n", "horse"),
+    ("b", "elephant"),
+    ("a", "advisor"),
+    ("k", "king"),
+    ("c", "cannon"),
+    ("p", "pawn"),
+    ("R", "chariot"),
+    ("N", "horse"),
+    ("B", "elephant"),
+    ("A", "advisor"),
+    ("K", "king"),
+    ("C", "cannon"),
+    ("P", "pawn"),
 ];
 
 /// 棋子字符 → 贴图索引：0..6 为红方（車馬象士將炮兵），7..13 为黑方。
@@ -429,7 +453,11 @@ fn piece_index(ch: char) -> Option<usize> {
         'p' => 6,
         _ => return None,
     };
-    Some(if ch.is_ascii_uppercase() { idx } else { idx + 7 })
+    Some(if ch.is_ascii_uppercase() {
+        idx
+    } else {
+        idx + 7
+    })
 }
 
 /// 定位一套棋子皮肤的目录：优先用设置里选中的那套，找不到就用第一套可用的。
@@ -440,7 +468,10 @@ fn piece_skin_dir(app: &AppHandle, skin: Option<&str>) -> Option<PathBuf> {
     }
     let dev_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     roots.push(dev_root.join("resources/skins/piece"));
-    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(PathBuf::from))
+    {
         roots.push(dir.join("skins").join("piece"));
     }
 
@@ -478,7 +509,12 @@ fn load_pieces(app: &AppHandle, skin: Option<&str>) -> Vec<Option<PieceSprite>> 
     PIECE_FILES
         .iter()
         .map(|(ch, _)| {
-            let side = if ch.chars().next().map(|c| c.is_ascii_uppercase()).unwrap_or(false) {
+            let side = if ch
+                .chars()
+                .next()
+                .map(|c| c.is_ascii_uppercase())
+                .unwrap_or(false)
+            {
                 "w"
             } else {
                 "b"
@@ -545,11 +581,7 @@ fn draw_lines(canvas: &mut image::RgbaImage) {
     }
 }
 
-fn draw_frame(
-    rows: &[String],
-    sprites: &[Option<PieceSprite>],
-    scale: u32,
-) -> image::RgbaImage {
+fn draw_frame(rows: &[String], sprites: &[Option<PieceSprite>], scale: u32) -> image::RgbaImage {
     let w = (BOARD_W * scale as f32).round() as u32;
     let h = (BOARD_H * scale as f32).round() as u32;
     let mut canvas = image::RgbaImage::new(w, h);
@@ -564,7 +596,9 @@ fn draw_frame(
             let Some(idx) = piece_index(ch) else {
                 continue;
             };
-            let Some(sprite) = &sprites[idx] else { continue };
+            let Some(sprite) = &sprites[idx] else {
+                continue;
+            };
             let cx = (POS + PIECE * col as f32) * scale as f32;
             let cy = (POS + PIECE * row as f32) * scale as f32;
             let resized = image::imageops::resize(
@@ -575,7 +609,12 @@ fn draw_frame(
             );
             let dx = (cx - size as f32 / 2.0).round() as u32;
             let dy = (cy - size as f32 / 2.0).round() as u32;
-            image::imageops::overlay(&mut canvas, &resized, dx.min(w.saturating_sub(size)) as i64, dy.min(h.saturating_sub(size)) as i64);
+            image::imageops::overlay(
+                &mut canvas,
+                &resized,
+                dx.min(w.saturating_sub(size)) as i64,
+                dy.min(h.saturating_sub(size)) as i64,
+            );
         }
     }
     canvas
@@ -619,7 +658,9 @@ pub fn export_gif(
     let sprites = load_pieces(&app, piece_skin.as_deref());
     let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
     let mut encoder = image::codecs::gif::GifEncoder::new_with_speed(file, 20);
-    encoder.set_repeat(image::codecs::gif::Repeat::Infinite).map_err(|e| e.to_string())?;
+    encoder
+        .set_repeat(image::codecs::gif::Repeat::Infinite)
+        .map_err(|e| e.to_string())?;
     for rows in &frames {
         let frame = draw_frame(rows, &sprites, scale);
         encoder

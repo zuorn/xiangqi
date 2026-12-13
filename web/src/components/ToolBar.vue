@@ -194,6 +194,17 @@ async function toggleAnalyze() {
   });
 }
 
+// 连线中只有辅助走子允许手动开/停分析：观战的分析由连线托管（一直跟着盘面），
+// 自动走子引擎在执子，都不让人插手；辅助走子默认关分析，想看引擎意见就点这里。
+const analyzeBlockedByLink = computed(
+  () => link.running && link.mode !== "assist"
+);
+const analyzeTitle = computed(() =>
+  link.running && link.mode === "assist"
+    ? "开 / 停引擎分析（走子评分不受影响）"
+    : "局面分析"
+);
+
 async function playNow() {
   if (!canPlayNow.value) return;
   // 启动引擎只走一步；思考中再次点击则立即取当前最佳着法
@@ -309,9 +320,9 @@ function swapMove() {
     <button
       class="tool-btn-outer"
       type="button"
-      title="局面分析"
+      :title="analyzeTitle"
       :class="{ active: engine.analyzing }"
-      :disabled="!game.ready || game.autoPlaying || link.running || editing"
+      :disabled="!game.ready || game.autoPlaying || analyzeBlockedByLink || editing"
       @click="toggleAnalyze"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">

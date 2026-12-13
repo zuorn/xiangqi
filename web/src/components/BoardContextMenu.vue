@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { manualIpc } from "../services/manual";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { manualIpc, importErrorMessage } from "../services/manual";
 import { copyText, readClipboardText } from "../services/clipboard";
 import { useGameStore } from "../stores/game";
 import { useManualStore } from "../stores/manual";
@@ -55,21 +55,38 @@ async function copyFen() {
     flash("当前局面无效");
     return;
   }
+  // 中国象棋 FEN 只需局面与行棋方；去掉后端/本地可能附带的 " - - 0 1"。
+  fen = fen.trim().split(/\s+/).slice(0, 2).join(" ");
   const ok = await copyText(fen);
   emit("close");
   void ok;
 }
 
+/** 从剪贴板粘贴：读系统剪贴板文本，按 FEN / 棋谱导入，行为与「导入」弹窗一致。
+    失败时菜单留在原地显示原因，成功才关闭。 */
 async function pasteFen() {
-  const clip = (await readClipboardText()).trim();
-  if (!clip) {
-    flash("剪贴板为空");
-    return;
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    const clip = (await readClipboardText()).trim();
+    if (!clip) {
+      flash("剪贴板为空或读取失败");
+      return;
+    }
+    const result = await manualIpc.importText(clip);
+    await manual.close();
+    await game.importGame(result.fen, result.moves);
+    if (game.error) {
+      flash(game.error);
+      return;
+    }
+    if (result.name) manual.name = result.name;
+    emit("close");
+  } catch (e) {
+    flash(importErrorMessage(e));
+  } finally {
+    busy.value = false;
   }
-  emit("close");
-  const result = await manualIpc.importText(clip);
-  await game.importGame(result.fen, result.moves);
-  if (game.error) flash(game.error);
 }
 
 async function saveManual() {
@@ -89,25 +106,39 @@ function openExport() {
   emit("export");
 }
 
-function onDocClick() {
-  emit("close");
+const menuEl = ref<HTMLElement | null>(null);
+
+/** 事件目标是否落在菜单内部：点菜单自身（含禁用项）不应关闭 */
+function insideMenu(target: EventTarget | null): boolean {
+  return menuEl.value != null && target instanceof Node && menuEl.value.contains(target);
+}
+
+/** 在菜单外按下任意鼠标键（左键/右键）都关闭；
+    再次右键棋盘时由棋盘随后在新位置重新弹出菜单 */
+function onDocPointerDown(e: PointerEvent) {
+  if (!insideMenu(e.target)) emit("close");
+}
+
+/** 键盘触发的右键（Shift+F10 / 菜单键）没有 pointerdown，这里兜底 */
+function onDocContextMenu(e: MouseEvent) {
+  if (!insideMenu(e.target)) emit("close");
 }
 
 function onDocKey(e: KeyboardEvent) {
   if (e.key === "Escape") emit("close");
 }
 
-watch(
-  () => props.x,
-  () => {
-    if (props.x == null) return;
-    document.addEventListener("click", onDocClick, true);
-    document.addEventListener("keydown", onDocKey);
-  }
-);
+// 组件由 v-if 挂载，挂载时 x 已有值且不再变化：监听必须在 onMounted 注册。
+// 之前放在 watch(props.x) 里，初次挂载不触发，监听从未装上，菜单点外面关不掉。
+onMounted(() => {
+  document.addEventListener("pointerdown", onDocPointerDown, true);
+  document.addEventListener("contextmenu", onDocContextMenu, true);
+  document.addEventListener("keydown", onDocKey);
+});
 
 onBeforeUnmount(() => {
-  document.removeEventListener("click", onDocClick, true);
+  document.removeEventListener("pointerdown", onDocPointerDown, true);
+  document.removeEventListener("contextmenu", onDocContextMenu, true);
   document.removeEventListener("keydown", onDocKey);
 });
 
@@ -135,10 +166,11 @@ const groups = computed<MenuItem[][]>(() => [
 <template>
   <div
     v-if="x != null && y != null"
+    ref="menuEl"
     class="ctx-menu"
     :style="menuStyle"
     role="menu"
-    @click.stop
+    @contextmenu.prevent
   >
     <div
       v-for="(group, gi) in groups"
@@ -182,7 +214,7 @@ const groups = computed<MenuItem[][]>(() => [
         <span class="ctx-label">{{ item.label }}</span>
       </button>
     </div>
-    <p v-if="notice" class="ctx-notice">{{ notice }}</p>
+    <p v-if="notice" class="ctx-notice" :title="notice">{{ notice }}</p>
   </div>
 </template>
 

@@ -58,3 +58,22 @@ export const manualIpc = {
   exportGif: (frames: string[][], path: string, delayMs?: number, scale?: number, pieceSkin?: string) =>
     invoke<string>("export_gif", { frames, path, delayMs, scale, pieceSkin })
 };
+
+/** 把导入相关的后端错误码转成用户可读文案（导入弹窗与棋盘右键菜单共用）。 */
+export function importErrorMessage(e: unknown): string {
+  switch (String(e)) {
+    case "bad_fen":
+      return "起始局面无效";
+    case "bad_move":
+    case "illegal":
+      return "含无法解析或不合法的着法";
+    case "self_check":
+      return "着法导致送将，无法回放";
+    case "unparsed_text":
+      return "无法识别这段文本，请粘贴 PGN、FEN 或中文记谱";
+    case "empty_text":
+      return "请先粘贴要导入的棋谱内容";
+    default:
+      return String(e).replace(/^Error: /, "");
+  }
+}
