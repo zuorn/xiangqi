@@ -184,9 +184,9 @@ async function applyEdit() {
   requestAnimationFrame(clampAllPanels);
 }
 /** 打开设置页时落在哪个分组：工具栏进来默认棋盘，面板浮层进来直接引擎 */
-const settingsTab = ref<"board" | "engine" | "link" | "about" | "shortcuts">("board");
+const settingsTab = ref<"board" | "engine" | "link" | "about" | "shortcuts" | "sound">("board");
 
-function openSettings(tab: "board" | "engine" | "link" | "about" | "shortcuts" = "board") {
+function openSettings(tab: "board" | "engine" | "link" | "about" | "shortcuts" | "sound" = "board") {
   settingsTab.value = tab;
   settingsOpen.value = true;
 }
@@ -567,6 +567,7 @@ onBeforeUnmount(() => {
       :settings-open="settingsOpen"
       @navigate="goPage"
       @open-settings="toggleSettings"
+      @need-engine="noEngineOpen = true"
     />
 
     <div class="game-main">

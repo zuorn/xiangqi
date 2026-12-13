@@ -3,8 +3,10 @@ import { inTauri, ipc } from "../services/ipc";
 import type { MoveHint } from "../services/ipc";
 import { manualIpc } from "../services/manual";
 import { playSound } from "../services/sound";
+import { speakMove, stopSpeech } from "../services/speech";
 import { waitBoardIdle } from "../services/boardAnimation";
 import { MATE_SCORE } from "../utils/score";
+import { useSettingsStore } from "./settings";
 import {
   parseEngineMove,
   setEngineMoveHandler,
@@ -194,6 +196,7 @@ export const useGameStore = defineStore("game", {
         engine.clearEvaluation();
         engine.clearBans();
         engine.searchFen = "";
+        this.stopNarration();
         if (this.autoPlaying) {
           this.maybeTriggerEngineMove();
         } else if (engine.analyzing) {
@@ -231,6 +234,7 @@ export const useGameStore = defineStore("game", {
         this.repeatFallback = null;
         this.replayMode = true;
         this.trialMode = trial;
+        this.stopNarration();
         this.fen = state.fen;
         this.rows = state.rows;
         this.redGo = state.redGo;
@@ -283,6 +287,7 @@ export const useGameStore = defineStore("game", {
     async importGame(fen: string, moves: string[]) {
       this.error = "";
       await this.stopAutoPlay();
+      this.stopNarration();
       const engine = useEngineStore();
       await engine.stop(false);
       this.engineRed = false;
@@ -339,6 +344,7 @@ export const useGameStore = defineStore("game", {
         this.repeatFallback = null;
         this.oneShotSide = null;
         this.error = "";
+        this.stopNarration();
       this.historyVersion++;
       const engine = useEngineStore();
       engine.clearLines();
@@ -388,6 +394,37 @@ export const useGameStore = defineStore("game", {
         playSound("click");
       }
     },
+    /**
+     * 朗读刚走的这一手（着法朗读）。记谱文案由后端 annotate 给出；
+     * 不播报走子方，只念记谱；绝杀追加「绝杀」。失败不打断对局。
+     */
+    async narrateMove(mv: string, isMate: boolean) {
+      const settings = useSettingsStore();
+      if (!settings.speech.enabled) return;
+      if (this.readOnly) return;
+
+      let cn = "";
+      try {
+        const names = await manualIpc.annotate(this.startFen, this.history);
+        cn = names[names.length - 1] ?? "";
+      } catch {
+        cn = "";
+      }
+      // 后端没给出记谱（纯浏览器调试等场景）：退回坐标串，不强行拼口语。
+      if (!cn) return;
+
+      const pref = settings.speech;
+      const pieces = [cn, isMate ? "绝杀" : ""].filter(Boolean);
+      void speakMove(pieces.join("，"), {
+        lang: pref.lang === "auto" ? "zh-CN" : pref.lang,
+        voiceUri: pref.voiceUri,
+        rate: pref.rate
+      }).catch(() => undefined);
+    },
+    /** 停止当前朗读（切换局面 / 退出回放 / 关闭对局时调用）。 */
+    stopNarration() {
+      stopSpeech();
+    },
     async play(
       from: CellPoint,
       to: CellPoint,
@@ -430,9 +467,11 @@ export const useGameStore = defineStore("game", {
           this.scores[this.scores.length - 1] = this.redGo ? -MATE_SCORE : MATE_SCORE;
           playSound("win");
           void engine.stop();
+          void this.narrateMove(mv, true);
         } else {
           this.message = result.check ? "将军！" : this.redGo ? "红方走棋" : "黑方走棋";
           playSound(result.check ? "check" : capture ? "capture" : "move");
+          void this.narrateMove(mv, false);
           if (this.autoPlaying) {
             if (this.enginePlays(this.turn)) {
               this.maybeTriggerEngineMove();
@@ -673,6 +712,7 @@ export const useGameStore = defineStore("game", {
         this.gameOver = false;
         this.lastEngineMove = null;
         this.repeatFallback = null;
+        this.stopNarration();
         this.historyVersion++;
         this.message = state.redGo ? "红方走棋" : "黑方走棋";
         return true;
@@ -724,6 +764,7 @@ export const useGameStore = defineStore("game", {
       this.gameOver = snap.gameOver;
       this.selected = null;
       this.lastEngineMove = snap.lastEngineMove;
+      this.stopNarration();
       this.historyVersion++;
       useEngineStore().clearLines();
     },

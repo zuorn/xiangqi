@@ -2,7 +2,10 @@ import { defineStore } from "pinia";
 import puzzleFile from "../data/puzzles.json";
 import { inTauri, ipc } from "../services/ipc";
 import { bookIpc } from "../services/book";
+import { manualIpc } from "../services/manual";
 import { playSound } from "../services/sound";
+import { speakMove, stopSpeech } from "../services/speech";
+import { useSettingsStore } from "./settings";
 import type { CellPoint, StepPair } from "./game";
 
 export type PuzzleSide = "red" | "black";
@@ -193,6 +196,7 @@ export const usePuzzleStore = defineStore("puzzle", {
         window.clearTimeout(replyTimer);
         replyTimer = null;
       }
+      stopSpeech();
     },
     saveStats() {
       try {
@@ -294,6 +298,30 @@ export const usePuzzleStore = defineStore("puzzle", {
       if (this.current) void this.load(this.current.id);
     },
     /** 统一出口：Tauri 走规则内核，浏览器预览走本地兜底 */
+    /**
+     * 朗读题库里刚走的一手。记谱文案由后端 annotate 给出，不播报走子方。
+     */
+    async narratePuzzleMove(mv: string, isMate: boolean) {
+      const settings = useSettingsStore();
+      if (!settings.speech.enabled) return;
+
+      let cn = "";
+      try {
+        const names = await manualIpc.annotate(this.current?.fen ?? this.fen, this.history);
+        cn = names[names.length - 1] ?? "";
+      } catch {
+        cn = "";
+      }
+      if (!cn) return;
+
+      const pref = settings.speech;
+      const pieces = [cn, isMate ? "绝杀" : ""].filter(Boolean);
+      void speakMove(pieces.join("，"), {
+        lang: pref.lang === "auto" ? "zh-CN" : pref.lang,
+        voiceUri: pref.voiceUri,
+        rate: pref.rate
+      }).catch(() => undefined);
+    },
     async apply(mv: string): Promise<{ fen: string; rows: string[]; mate: boolean; check: boolean } | null> {
       if (inTauri()) {
         try {
@@ -375,6 +403,7 @@ export const usePuzzleStore = defineStore("puzzle", {
 
       if (mv === expected) {
         playSound(result.check ? "check" : capture ? "capture" : "move");
+        void this.narratePuzzleMove(mv, false);
         // 这一手已经走对，提示归零：下一步重新点“提示”逐级展开
         this.hintFrom = null;
         this.hintLevel = 0;
@@ -389,6 +418,7 @@ export const usePuzzleStore = defineStore("puzzle", {
       // 不是答案，但恰好也能将死：算解出（题面本来允许别的杀法时也不冤枉人）
       if (result.mate) {
         playSound("win");
+        void this.narratePuzzleMove(mv, true);
         this.solvedWithAlternative();
         return;
       }
@@ -398,6 +428,7 @@ export const usePuzzleStore = defineStore("puzzle", {
       this.saveStats();
       this.message = "不是这一步，再想想";
       playSound("check");
+      stopSpeech();
       this.busy = true;
       this.shake += 1;
       await new Promise((resolve) => window.setTimeout(resolve, 620));
@@ -448,6 +479,7 @@ export const usePuzzleStore = defineStore("puzzle", {
       this.message =
         this.stepIndex >= puzzle.moves.length - 1 ? "最后一手：走出绝杀" : "该你了，继续将军";
       playSound("move");
+      void this.narratePuzzleMove(mv, false);
     },
     solve() {
       const puzzle = this.current;

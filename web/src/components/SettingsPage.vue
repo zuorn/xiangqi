@@ -3,6 +3,13 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { REVIEW_LEVELS, useSettingsStore } from "../stores/settings";
+import { isSoundEnabled, setSoundEnabled } from "../services/sound";
+import {
+  speechSupported,
+  listSystemVoices,
+  speakMove,
+  type SpeakOptions
+} from "../services/speech";
 import { useEngineStore } from "../stores/engine";
 import { useGameStore } from "../stores/game";
 import { useLinkStore, DEFAULT_LINK_SETTINGS } from "../stores/link";
@@ -33,7 +40,7 @@ const PIECE_PREVIEW_PIECES: Array<[string, number, number]> = [
 const emit = defineEmits<{ close: [] }>();
 
 const props = defineProps<{
-  initialTab?: "board" | "engine" | "arrows" | "review" | "link" | "about" | "shortcuts";
+  initialTab?: "board" | "engine" | "arrows" | "review" | "link" | "about" | "shortcuts" | "sound";
 }>();
 
 const prefs = useSettingsStore();
@@ -42,7 +49,7 @@ const game = useGameStore();
 const link = useLinkStore();
 const updates = useUpdateStore();
 
-type TabId = "board" | "engine" | "arrows" | "review" | "link" | "about" | "shortcuts";
+type TabId = "board" | "engine" | "arrows" | "review" | "link" | "about" | "shortcuts" | "sound";
 
 const tabs: { id: TabId; label: string; hint: string; color: string; icon: string }[] = [
   { id: "board", label: "棋盘与棋子", hint: "棋盘、棋子主题", color: "#d9813f", icon: "board" },
@@ -50,6 +57,7 @@ const tabs: { id: TabId; label: string; hint: string; color: string; icon: strin
   { id: "arrows", label: "箭头与标记", hint: "推演箭头、颜色与粗细", color: "#c2622e", icon: "arrow" },
   { id: "review", label: "走子评分", hint: "灵敏度、角标与辅助", color: "#3f8f6b", icon: "chart" },
   { id: "link", label: "连线设置", hint: "扫描与点击节奏", color: "#2c8a79", icon: "cursor" },
+  { id: "sound", label: "声音", hint: "落子音效与着法朗读", color: "#8a6bbf", icon: "sound" },
   { id: "shortcuts", label: "键盘快捷键", hint: "翻谱、引擎、棋局与显示", color: "#5b6ee1", icon: "keyboard" },
   { id: "about", label: "关于", hint: "版本与更新", color: "#7c5cdb", icon: "info" }
 ];
@@ -68,6 +76,101 @@ function shortcutCombo(def: ShortcutDef): string[] {
 const active = ref<TabId>(props.initialTab ?? "board");
 const busy = ref(false);
 const linkDraft = reactive({ ...link.settings });
+const soundOn = ref(isSoundEnabled());
+
+function toggleSound(on: boolean) {
+  soundOn.value = on;
+  setSoundEnabled(on);
+}
+
+/* ---------------- 声音（音效 + 着法朗读） ---------------- */
+
+const speechOk = ref(speechSupported());
+const systemVoices = ref<SpeechSynthesisVoice[]>([]);
+const previewing = ref(false);
+const speechError = ref("");
+
+function refreshVoices() {
+  systemVoices.value = listSystemVoices();
+}
+
+onMounted(() => {
+  refreshVoices();
+  // 语音列表异步加载：voiceschanged 后再刷一次
+  if (typeof window !== "undefined" && window.speechSynthesis) {
+    window.speechSynthesis.onvoiceschanged = () => refreshVoices();
+  }
+});
+
+/** 可选音色：跟随界面时列出中文音色，否则列全部；标注本机 / 需联网。 */
+const speechVoiceOptions = computed(() => {
+  const pref = prefs.speech;
+  const zh = systemVoices.value.filter((v) => /^zh/i.test(v.lang));
+  const pool = pref.lang === "auto" && zh.length ? zh : systemVoices.value;
+  return pool.map((v) => ({
+    uri: v.voiceURI,
+    name: v.name,
+    offline: v.localService,
+    lang: v.lang
+  }));
+});
+
+function setSpeechEnabled(on: boolean) {
+  prefs.setSpeech({ enabled: on });
+  if (!on) speechError.value = "";
+}
+
+function setSpeechPatch(patch: Partial<typeof prefs.speech>) {
+  prefs.setSpeech(patch);
+}
+
+/** 试听当前朗读配置；失败给出可读原因。 */
+async function previewSpeech() {
+  const pref = prefs.speech;
+  if (!speechOk.value) {
+    speechError.value = "当前环境不支持系统语音朗读";
+    return;
+  }
+  speechError.value = "";
+  previewing.value = true;
+  const opts: SpeakOptions = {
+    lang: pref.lang === "auto" ? "zh-CN" : pref.lang,
+    voiceUri: pref.voiceUri,
+    rate: pref.rate,
+    startTimeoutMs: 3000
+  };
+  try {
+    const res = await speakMove("车八进七，马二进三，炮二平五", opts);
+    if (!res.spoken) {
+      speechError.value = previewFailureText(res.reason);
+    }
+  } catch {
+    speechError.value = "暂时无法朗读，请重新读取音色后再试";
+  } finally {
+    previewing.value = false;
+  }
+}
+
+function previewFailureText(reason?: string): string {
+  switch (reason) {
+    case "unsupported":
+      return "当前环境不支持系统语音朗读";
+    case "no-voice":
+      return "找不到该语言的音色，可在系统语音设置中安装后重试";
+    case "not-started":
+    case "timeout":
+      return "系统语音尚未回应，请重试";
+    case "cancelled":
+      return "朗读已被打断";
+    default:
+      return "暂时无法朗读，请重新读取音色后再试";
+  }
+}
+
+function resetSpeech() {
+  prefs.resetSpeech();
+  speechError.value = "";
+}
 
 onMounted(() => {
   // 浏览器预览时没有 Tauri 后端，跳过引擎列表刷新
@@ -77,6 +180,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
+  if (typeof window !== "undefined" && window.speechSynthesis) {
+    window.speechSynthesis.onvoiceschanged = null;
+  }
 });
 
 function onKeydown(e: KeyboardEvent) {
@@ -641,6 +747,10 @@ function openIssues() {
               <svg v-else-if="tab.icon === 'arrow'" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 20 18.5 5.5" />
                 <path d="M11.5 5.5H18.5v7" />
+              </svg>
+              <svg v-else-if="tab.icon === 'sound'" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9v6h4l5 4V5L8 9z" />
+                <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
               </svg>
               <svg v-else-if="tab.icon === 'cursor'" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m6 3 12 9-6 1.5L8.5 19 6 3Z" />
@@ -1467,6 +1577,109 @@ function openIssues() {
             <footer class="panel-foot">
               <button class="btn ghost" type="button" @click="resetLink">恢复默认</button>
               <span class="panel-tip">默认：扫描 / 点击 / 走法 / 确认 均为 200ms</span>
+            </footer>
+          </div>
+
+          <!-- 声音 -->
+          <div v-else-if="active === 'sound'" class="panel">
+            <header class="panel-head">
+              <h2>声音</h2>
+              <p class="panel-desc">落子、吃子、将军等提示音，以及把着法念出来的朗读。</p>
+            </header>
+
+            <div class="card">
+              <div class="row">
+                <div class="row-text">
+                  <span class="row-label">落子音效</span>
+                  <span class="row-hint">走子、吃子、将军与绝杀的提示音，与朗读相互独立</span>
+                </div>
+                <label class="switch">
+                  <input
+                    type="checkbox"
+                    :checked="soundOn"
+                    @change="toggleSound(($event.target as HTMLInputElement).checked)"
+                  />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
+              </div>
+              <div class="row last">
+                <div class="row-text">
+                  <span class="row-label">着法朗读</span>
+                  <span class="row-hint">每走一步用系统语音把这手棋念出来，不依赖落子音效</span>
+                </div>
+                <label class="switch">
+                  <input
+                    type="checkbox"
+                    :checked="prefs.speech.enabled"
+                    @change="setSpeechEnabled(($event.target as HTMLInputElement).checked)"
+                  />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="grid-2">
+                <label class="field">
+                  <span class="field-label">系统语音</span>
+                  <span class="input-wrap">
+                    <select
+                      class="input select"
+                      :disabled="!prefs.speech.enabled"
+                      :value="prefs.speech.voiceUri"
+                      @change="setSpeechPatch({ voiceUri: ($event.target as HTMLSelectElement).value })"
+                    >
+                      <option value="">系统默认</option>
+                      <option v-for="v in speechVoiceOptions" :key="v.uri" :value="v.uri">
+                        {{ v.name }}（{{ v.offline ? "本机" : "需联网" }}）
+                      </option>
+                    </select>
+                  </span>
+                  <span class="field-hint">本机音色优先；标记“需联网”的音色可能使用网络连接</span>
+                </label>
+
+                <label class="field">
+                  <span class="field-label">语速（{{ prefs.speech.rate.toFixed(1) }}×）</span>
+                  <span class="input-wrap">
+                    <input
+                      class="slider"
+                      type="range"
+                      min="0.5"
+                      max="2"
+                      step="0.1"
+                      :disabled="!prefs.speech.enabled"
+                      :value="prefs.speech.rate"
+                      @input="setSpeechPatch({ rate: Number(($event.target as HTMLInputElement).value) })"
+                    />
+                  </span>
+                  <span class="field-hint">0.5 最慢，2 最快，默认 1 倍速</span>
+                </label>
+
+                <div class="field">
+                  <span class="field-label">试听</span>
+                  <span class="input-wrap">
+                    <button
+                      class="btn primary-soft"
+                      type="button"
+                      :disabled="!prefs.speech.enabled || previewing"
+                      @click="previewSpeech"
+                    >
+                      {{ previewing ? "朗读中…" : "试听一句" }}
+                    </button>
+                  </span>
+                  <span class="field-hint">按当前音色与语速念一句示例着法</span>
+                </div>
+              </div>
+
+              <p v-if="speechError" class="panel-error">{{ speechError }}</p>
+              <p v-else-if="!speechOk" class="inline-note">
+                当前环境未提供系统语音；可在系统「文字转语音」中安装音色后重试。
+              </p>
+            </div>
+
+            <footer class="panel-foot">
+              <button class="btn ghost" type="button" @click="resetSpeech">恢复默认朗读</button>
+              <span class="panel-tip">默认：朗读关 · 系统默认音色 · 1 倍速</span>
             </footer>
           </div>
 

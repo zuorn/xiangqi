@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "../services/ipc";
 import { isSoundEnabled, setSoundEnabled } from "../services/sound";
 import { useGameStore } from "../stores/game";
+import { useEngineStore } from "../stores/engine";
 import { useLinkStore, type LinkMode } from "../stores/link";
 import { useManualStore } from "../stores/manual";
 import { useNavStore } from "../stores/nav";
@@ -17,6 +18,7 @@ const GITHUB_URL = "https://github.com/zuorn/xiangqi";
 const emit = defineEmits<{
   (e: "navigate", id: PageId): void;
   (e: "open-settings"): void;
+  (e: "need-engine"): void;
 }>();
 
 defineProps<{ settingsOpen?: boolean }>();
@@ -24,6 +26,7 @@ defineProps<{ settingsOpen?: boolean }>();
 const page = usePageStore();
 const theme = useThemeStore();
 const game = useGameStore();
+const engine = useEngineStore();
 const link = useLinkStore();
 const manual = useManualStore();
 const nav = useNavStore();
@@ -108,6 +111,16 @@ onUnmounted(() => {
 });
 
 const linkDisabled = computed(() => !game.ready || manual.open);
+
+/** 连线：尚未添加引擎时点「连线」弹引导弹窗，而不是只在状态栏报错；
+    停止连线不需要引擎，照常放行 */
+function toggleLink() {
+  if (!link.running && !engine.selected) {
+    emit("need-engine");
+    return;
+  }
+  link.toggle();
+}
 
 /** 只要棋盘不在最新局面（观战推演 / 回看历史着法推演），就给一个回实战的出口 */
 const trialing = computed(() => link.deviated || nav.trialing);
@@ -277,8 +290,14 @@ async function openGithub() {
         type="button"
         :class="{ active: link.running }"
         :disabled="linkDisabled"
-        :title="link.running ? '停止连线' : '连线目标窗口'"
-        @click="link.toggle()"
+        :title="
+          link.running
+            ? '停止连线'
+            : engine.selected
+              ? '连线目标窗口'
+              : '连线目标窗口（尚未添加引擎，点击添加）'
+        "
+        @click="toggleLink()"
       >
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <circle cx="12" cy="12" r="7" />
@@ -356,7 +375,7 @@ async function openGithub() {
       <button
         class="nav-tool"
         type="button"
-        :title="`音效开关（当前：${soundOn ? '开' : '关'}）`"
+        :title="`音效开关（当前：${soundOn ? '开' : '关'}）；点击右侧齿轮可调整落子音效与着法朗读`"
         :aria-label="soundOn ? '关闭音效' : '开启音效'"
         @click="toggleSound"
       >

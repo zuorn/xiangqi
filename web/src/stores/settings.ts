@@ -10,6 +10,7 @@ const SKIN_KEY = "ui.skinPrefs";
 const SHORTCUT_KEY = "ui.shortcuts";
 const REVIEW_KEY = "ui.reviewPrefs";
 const ASSIST_KEY = "ui.assistPrefs";
+const SPEECH_KEY = "ui.speechPrefs";
 
 /** 走子动画速度：关 / 快 / 标准 / 慢。"off" 等价于关闭动画。 */
 export type AnimateSpeed = "off" | "fast" | "normal" | "slow";
@@ -245,6 +246,28 @@ export interface AssistPrefs {
 
 export const DEFAULT_ASSIST_PREFS: AssistPrefs = { allowInaccuracy: true };
 
+/**
+ * 着法朗读偏好：与音效（落子/吃子/将军提示音）相互独立，单独开关。
+ * 音色与语速走系统 TTS（Web Speech），选择结果存在本机。
+ */
+export interface SpeechPrefs {
+  /** 朗读总开关 */
+  enabled: boolean;
+  /** 语音语言，"auto" 跟随界面，否则取 BCP-47 码（zh-CN 等） */
+  lang: string;
+  /** 选中音色的 voiceURI；空串表示系统默认 */
+  voiceUri: string;
+  /** 语速 0.5–2 */
+  rate: number;
+}
+
+export const DEFAULT_SPEECH_PREFS: SpeechPrefs = {
+  enabled: false,
+  lang: "auto",
+  voiceUri: "",
+  rate: 1
+};
+
 function loadAssist(): AssistPrefs {
   try {
     const raw = localStorage.getItem(ASSIST_KEY);
@@ -253,6 +276,26 @@ function loadAssist(): AssistPrefs {
     return { allowInaccuracy: saved.allowInaccuracy !== false };
   } catch {
     return { ...DEFAULT_ASSIST_PREFS };
+  }
+}
+
+function loadSpeech(): SpeechPrefs {
+  const fallback = { ...DEFAULT_SPEECH_PREFS };
+  try {
+    const raw = localStorage.getItem(SPEECH_KEY);
+    if (!raw) return fallback;
+    const saved = JSON.parse(raw) as Partial<SpeechPrefs>;
+    const rate = Number(saved.rate);
+    return {
+      enabled: saved.enabled === true,
+      lang: typeof saved.lang === "string" && saved.lang ? saved.lang : fallback.lang,
+      voiceUri: typeof saved.voiceUri === "string" ? saved.voiceUri : "",
+      rate: Number.isFinite(rate)
+        ? Math.max(0.5, Math.min(2, Math.round(rate * 100) / 100))
+        : fallback.rate
+    };
+  } catch {
+    return fallback;
   }
 }
 
@@ -307,7 +350,8 @@ export const useSettingsStore = defineStore("settings", {
     skin: loadSkin(),
     shortcuts: loadShortcuts(),
     review: loadReview(),
-    assist: loadAssist()
+    assist: loadAssist(),
+    speech: loadSpeech()
   }),
   actions: {
     setBoard(patch: Partial<BoardPrefs>) {
@@ -353,6 +397,14 @@ export const useSettingsStore = defineStore("settings", {
     resetAssist() {
       this.assist = { ...DEFAULT_ASSIST_PREFS };
       localStorage.setItem(ASSIST_KEY, JSON.stringify(this.assist));
+    },
+    setSpeech(patch: Partial<SpeechPrefs>) {
+      this.speech = { ...this.speech, ...patch };
+      localStorage.setItem(SPEECH_KEY, JSON.stringify(this.speech));
+    },
+    resetSpeech() {
+      this.speech = { ...DEFAULT_SPEECH_PREFS };
+      localStorage.setItem(SPEECH_KEY, JSON.stringify(this.speech));
     }
   }
 });
