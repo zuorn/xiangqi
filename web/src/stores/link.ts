@@ -65,7 +65,7 @@ const MODE_KEY = "ui.linkMode";
 
 export const DEFAULT_LINK_SETTINGS: LinkConfig = {
   scanTime: 200,
-  clickDelay: 200,
+  clickDelay: 100,
   moveDelay: 200,
   animation: true,
   animationDelay: 200,
@@ -328,6 +328,7 @@ export const useLinkStore = defineStore("link", {
         this.applying = false;
       }
       await this.pushState();
+      this.queuePrewarm();
     },
     async handleMove(m: LinkMove) {
       const game = useGameStore();
@@ -355,6 +356,8 @@ export const useLinkStore = defineStore("link", {
         });
       }
       await this.pushState();
+      // 对方着法落地 = 轮到用户走：趁思考时间预搜走前基准
+      this.queuePrewarm();
     },
     /** 本地成功落子后的判定：观战模式进推演（辅助走子在 setLocalMoveHook 里同步处理） */
     observeLocalMove() {
@@ -464,6 +467,7 @@ export const useLinkStore = defineStore("link", {
         this.applying = false;
       }
       await this.pushState();
+      this.queuePrewarm();
     },
     checkAutoStop() {
       if (!this.running || this.applying) return;
@@ -533,6 +537,21 @@ export const useLinkStore = defineStore("link", {
       }
     },
     /* ---------------- 辅助走子 ---------------- */
+
+    /**
+     * 轮到用户走时预搜当前局面：落子后只需补搜走后一个局面，评分快一倍。
+     * 延到宏任务再查状态：让 startFen 变化触发的 liveReview.reset 先跑完，
+     * 预搜结果才不会被重置作废。
+     */
+    queuePrewarm() {
+      if (this.mode !== "assist" || this.status !== "linked") return;
+      window.setTimeout(() => {
+        const game = useGameStore();
+        if (this.mode !== "assist" || this.status !== "linked") return;
+        if (this.assistBusy || game.gameOver || game.replayMode || game.trialMode) return;
+        useLiveReviewStore().prewarm(game.fen);
+      }, 0);
+    },
 
     /**
      * 落子成功的第一时间挂闸门（由 game.play 同步调用）。
@@ -657,6 +676,8 @@ export const useLinkStore = defineStore("link", {
       const ok = await game.undoAssistMove();
       game.assistLocked = false;
       if (!ok) game.message = "悔棋失败";
+      // 撤回到走前局面：重新预搜，用户重走时照样快
+      if (ok) this.queuePrewarm();
     },
     /** 后端回报：点出去的那一手已经在画面上落地 */
     handleSynced(m: LinkMove) {

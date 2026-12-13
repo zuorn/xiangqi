@@ -47,6 +47,16 @@ interface QueueStep {
   red: boolean;
   fenBefore: string;
   afterFen: string;
+  /** 预搜好的走前基准：有它就只补搜走后一个局面 */
+  before?: WarmBefore;
+}
+
+/** 预搜缓存：分析没开时，趁用户思考先把走前局面算好（按 FEN 索引） */
+interface WarmBefore {
+  fen: string;
+  cp: number | null;
+  mate: number | null;
+  bestMv: string | null;
 }
 
 /** 一手已经算出来的评价：棋盘角标、棋谱列表与辅助走子的判定共用同一份数据 */
@@ -78,6 +88,10 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
   let stagedFen = "";
   let pending: Pending | null = null;
   let settleTimer: number | null = null;
+  /** 预搜缓存与在飞标记：结果只对同 FEN 的那一手有效 */
+  let warmBefore: WarmBefore | null = null;
+  let prewarming = false;
+  let prewarmSeq = 0;
   /** 补搜队列：同一时刻只跑一个，还在排队的旧任务会被更新的一手顶掉 */
   let queued: QueueStep | null = null;
   let queueBusy = false;
@@ -104,10 +118,45 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     stagedFen = "";
     pending = null;
     queued = null;
+    warmBefore = null;
+    prewarmSeq++;
     records.value = {};
     lastRatedPly.value = -1;
     epoch++;
     flushWaiters(null);
+  }
+
+  /**
+   * 预搜走前局面（辅助走子连线中，轮到用户走时调用）。
+   * 分析开着时走实时定档，不需要预搜；闸门被占（busy）就直接放弃——
+   * 预搜只是锦上添花，落子时没有基准就退回双局面补搜，不会更差。
+   */
+  async function prewarm(fen: string) {
+    if (!inTauri() || !fen) return;
+    const cfg = engine.selectedConfig;
+    if (!cfg || engine.analyzing) return;
+    if (warmBefore?.fen === fen || prewarming) return;
+    prewarming = true;
+    const seq = ++prewarmSeq;
+    const mark = epoch;
+    try {
+      const r = await reviewIpc.probe({
+        fen,
+        enginePath: cfg.path,
+        options: cfg.options ?? {},
+        protocol: cfg.protocol,
+        depth: 8
+      });
+      if (seq !== prewarmSeq || mark !== epoch) return;
+      warmBefore = { fen, cp: r.cp, mate: r.mate, bestMv: r.bestMv };
+      if (import.meta.env.DEV) {
+        console.debug("[live-review] 预搜就绪", { fen, cp: r.cp, mate: r.mate });
+      }
+    } catch {
+      // busy / 被打断 / 引擎起不来：都不影响主路径
+    } finally {
+      prewarming = false;
+    }
   }
 
   /**
@@ -242,8 +291,12 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
       void settle(false);
       return;
     }
-    // 没有实时基准（引擎没在分析）：临时起一次补搜，约 1 秒后出结果
-    stepRate(ply, mv, red, fenBefore, afterFen);
+    // 用户一落子，还在跑的预搜立刻打断，给正式评分腾出会话与闸门
+    if (prewarming) void reviewIpc.probeCancel().catch(() => {});
+    // 分析没开但预搜命中：带上走前基准，只补搜走后一个局面（约 0.3–0.6 秒）
+    const warm = warmBefore && warmBefore.fen === fenBefore ? warmBefore : undefined;
+    warmBefore = null;
+    stepRate(ply, mv, red, fenBefore, afterFen, warm);
   }
 
   /** 走成杀棋：不用等引擎，直接算最佳 */
@@ -327,9 +380,10 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     mv: string,
     red: boolean,
     fenBefore: string,
-    afterFen: string
+    afterFen: string,
+    before?: WarmBefore
   ) {
-    queued = { ply, mv, red, fenBefore, afterFen };
+    queued = { ply, mv, red, fenBefore, afterFen, before };
     void drainStepQueue();
   }
 
@@ -365,7 +419,10 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
           options: cfg.options ?? {},
           protocol: cfg.protocol,
           depth: 8,
-          limits: useSettingsStore().review.limits
+          limits: useSettingsStore().review.limits,
+          before: job.before
+            ? { cp: job.before.cp, mate: job.before.mate, bestMv: job.before.bestMv }
+            : null
         });
         if (mark !== epoch) return;
         if (import.meta.env.DEV) {
@@ -373,11 +430,13 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
             ply: job.ply,
             mv: job.mv,
             loss: rate.loss,
-            class: rate.class
+            class: rate.class,
+            single: !!job.before
           });
         }
         write(job.ply, job.mv, job.red, CLASS_TEXT[rate.class], CLASS_TONE[rate.class], rate.class, {
-          loss: rate.loss
+          loss: rate.loss,
+          bestMv: job.before?.bestMv ?? null
         });
         publishEval(job.ply, job.red, rate.after);
         return;
@@ -417,6 +476,9 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
         staged = null;
         stagedFen = "";
         queued = null;
+        warmBefore = null;
+        prewarmSeq++;
+        if (prewarming) void reviewIpc.probeCancel().catch(() => {});
         flushWaiters(null);
       }
       const cur = records.value;
@@ -492,6 +554,7 @@ export const useLiveReviewStore = defineStore("liveReview", () => {
     markBest,
     drop,
     reset,
-    waitRate
+    waitRate,
+    prewarm
   };
 });

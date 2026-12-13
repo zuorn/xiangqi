@@ -494,7 +494,7 @@ fn probe(
     fen: &str,
     depth: u32,
     search_moves: Option<&[String]>,
-    cancel: &Arc<AtomicBool>,
+    cancel: &AtomicBool,
 ) -> Result<ProbeOutcome, String> {
     session
         .send(&format!("position fen {fen}"))
@@ -692,8 +692,89 @@ impl BookContext<'_> {
 
 // ---------- 单步即时评级（走一步就出分，不落盘、不积累） ----------
 
-/// 补算会话的并发闸门：同一时刻只跑一个，连走时后来者直接放弃，避免引擎进程堆积。
+/// 补算会话的并发闸门：同一时刻只跑一个，预搜与正式评分共用。
 static STEP_BUSY: AtomicBool = AtomicBool::new(false);
+
+/// 预搜中断标志：用户一落子，正式评分就把它立起来，让预搜停搜让位。
+/// 预搜是可有可无的活，被打断不损失任何正式结果。
+static PROBE_CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// 拿到闸门后负责在退出时放掉（含提前 return / panic 路径）。
+struct StepGuard;
+impl Drop for StepGuard {
+    fn drop(&mut self) {
+        STEP_BUSY.store(false, Ordering::SeqCst);
+    }
+}
+
+/// 保温的补搜会话：连走时复用同一个引擎进程，省掉每手「起进程→握手→设参数」。
+struct Warm {
+    session: EngineSession,
+    rx: Receiver<String>,
+    /// 引擎路径 + 协议 + 参数的指纹：换引擎或改参数就拆掉重建
+    key: String,
+    last_used: Instant,
+}
+
+static WARM: Mutex<Option<Warm>> = Mutex::new(None);
+
+/// 闲置 2 分钟自动退位：不下棋时不留一个引擎进程常驻。
+const WARM_IDLE: Duration = Duration::from_secs(120);
+
+fn warm_key(path: &str, protocol: &str, options: &BTreeMap<String, String>) -> String {
+    format!("{path}\u{1}{protocol}\u{1}{options:?}")
+}
+
+/// 取一个可用的保温会话（调用方必须已持有 STEP_BUSY）。
+/// 指纹不符 / 闲置超时 / 进程已死时重建；重建失败返回 Err，旧进程由 Drop 收掉。
+fn warm_acquire(
+    path: &str,
+    protocol: &str,
+    options: &BTreeMap<String, String>,
+) -> Result<std::sync::MutexGuard<'static, Option<Warm>>, String> {
+    let mut guard = WARM.lock().unwrap_or_else(|e| e.into_inner());
+    let key = warm_key(path, protocol, options);
+    let usable = guard
+        .as_mut()
+        .map(|w| w.key == key && w.last_used.elapsed() < WARM_IDLE && w.session.is_alive())
+        .unwrap_or(false);
+    if !usable {
+        *guard = None;
+        let (mut session, rx) = EngineSession::start(OsStr::new(path), &[])
+            .map_err(|e| format!("start_engine_failed: {e}"))?;
+        handshake(&mut session, &rx, protocol)?;
+        apply_options(&mut session, &rx, protocol, options)?;
+        *guard = Some(Warm {
+            session,
+            rx,
+            key,
+            last_used: Instant::now(),
+        });
+    }
+    Ok(guard)
+}
+
+/// 释放保温会话：应用退出时调用，不留孤儿引擎进程。
+pub fn warm_shutdown() {
+    *WARM.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// stop 打断搜索后，等引擎把 bestmove 吐出来清空管道，会话才能接着复用。
+fn drain_bestmove(rx: &Receiver<String>) -> bool {
+    let deadline = Instant::now() + Duration::from_millis(2000);
+    while let Some(remain) = deadline.checked_duration_since(Instant::now()) {
+        match rx.recv_timeout(remain.min(Duration::from_millis(100))) {
+            Ok(line) => {
+                if parse_bestmove(&line).is_some() {
+                    return true;
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => return false,
+        }
+    }
+    false
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -723,6 +804,19 @@ pub struct StepRateRequest {
     pub depth: Option<u32>,
     #[serde(default)]
     pub limits: Option<Limits>,
+    /// 预搜好的走前基准：带上它就只搜走后一个局面，耗时近乎减半
+    #[serde(default)]
+    pub before: Option<BeforeScore>,
+}
+
+/// 走前局面的预搜基准（行棋方视角），来自 review_probe。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BeforeScore {
+    pub cp: Option<i32>,
+    pub mate: Option<i32>,
+    #[serde(default)]
+    pub best_mv: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -779,32 +873,119 @@ fn step_rate(req: StepRateRequest) -> Result<RateResult, String> {
     if req.engine_path.trim().is_empty() {
         return Err("no_engine".into());
     }
+    // 预搜可有可无：正式评分一进场就立中断旗，让正在跑的预搜停搜让位
+    PROBE_CANCEL.store(true, Ordering::SeqCst);
+    // 闸门被占（多半是预搜正在让位）时短暂等待而不是直接失败：
+    // 预搜 50ms 内响应 stop，一般百来毫秒就能交出闸门
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    while STEP_BUSY.swap(true, Ordering::SeqCst) {
+        if Instant::now() >= deadline {
+            return Err("busy".into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _guard = StepGuard;
+
+    let depth = req.depth.unwrap_or(12).clamp(6, 30);
+    let cancel = AtomicBool::new(false);
+    let mut warm = warm_acquire(&req.engine_path, &req.protocol, &req.options)?;
+    let w = warm.as_mut().expect("warm session just acquired");
+    let result = (|| -> Result<(ProbeOutcome, ProbeOutcome), String> {
+        let before = match &req.before {
+            Some(b) => ProbeOutcome {
+                score: Score::from_parts(b.cp, b.mate).ok_or("bad_before_score")?,
+                best: b.best_mv.clone(),
+                second: None,
+            },
+            None => probe(&mut w.session, &w.rx, &req.fen_before, depth, None, &cancel)?,
+        };
+        let after = probe(&mut w.session, &w.rx, &req.fen_after, depth, None, &cancel)?;
+        Ok((before, after))
+    })();
+    w.last_used = Instant::now();
+    match result {
+        Ok((before, after)) => {
+            let is_best = before.best.as_deref() == Some(req.mv.as_str());
+            Ok(rate_of(
+                before.score,
+                after.score,
+                is_best,
+                req.limits.unwrap_or_default(),
+            ))
+        }
+        Err(e) => {
+            // 搜索中途出错：管道状态不明，弃掉会话，下一手重建
+            *warm = None;
+            Err(e)
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeRequest {
+    pub fen: String,
+    pub engine_path: String,
+    #[serde(default)]
+    pub options: BTreeMap<String, String>,
+    #[serde(default)]
+    pub protocol: String,
+    #[serde(default)]
+    pub depth: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeResult {
+    pub cp: Option<i32>,
+    pub mate: Option<i32>,
+    pub best_mv: Option<String>,
+    pub depth: u32,
+}
+
+/// 预搜单个局面：辅助走子趁用户思考时先把走前基准算好。
+/// 与正式评分共用保温会话和闸门；闸门被占就直接放弃——预搜只是锦上添花。
+#[tauri::command]
+pub async fn review_probe(req: ProbeRequest) -> Result<ProbeResult, String> {
+    tauri::async_runtime::spawn_blocking(move || probe_one(req))
+        .await
+        .map_err(|e| format!("join_failed: {e}"))?
+}
+
+fn probe_one(req: ProbeRequest) -> Result<ProbeResult, String> {
+    if req.engine_path.trim().is_empty() {
+        return Err("no_engine".into());
+    }
     if STEP_BUSY.swap(true, Ordering::SeqCst) {
         return Err("busy".into());
     }
-    struct Guard;
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            STEP_BUSY.store(false, Ordering::SeqCst);
+    let _guard = StepGuard;
+    PROBE_CANCEL.store(false, Ordering::SeqCst);
+
+    let depth = req.depth.unwrap_or(8).clamp(4, 30);
+    let mut warm = warm_acquire(&req.engine_path, &req.protocol, &req.options)?;
+    let w = warm.as_mut().expect("warm session just acquired");
+    let out = probe(&mut w.session, &w.rx, &req.fen, depth, None, &PROBE_CANCEL);
+    w.last_used = Instant::now();
+    match out {
+        Ok(o) => Ok(ProbeResult {
+            cp: cp_of(o.score),
+            mate: mate_of(o.score),
+            best_mv: o.best,
+            depth,
+        }),
+        Err(e) => {
+            // 被正式评分打断：等 bestmove 清空管道，会话保持温热；清不干净就弃掉
+            if !(e == "cancelled" && drain_bestmove(&w.rx)) {
+                *warm = None;
+            }
+            Err(e)
         }
     }
-    let _guard = Guard;
+}
 
-    let depth = req.depth.unwrap_or(12).clamp(6, 30);
-    let cancel = Arc::new(AtomicBool::new(false));
-    let (mut session, rx) = EngineSession::start(OsStr::new(&req.engine_path), &[])
-        .map_err(|e| format!("start_engine_failed: {e}"))?;
-    handshake(&mut session, &rx, &req.protocol)?;
-    apply_options(&mut session, &rx, &req.protocol, &req.options)?;
-    let before = probe(&mut session, &rx, &req.fen_before, depth, None, &cancel)?;
-    let after = probe(&mut session, &rx, &req.fen_after, depth, None, &cancel)?;
-    let _ = session.send("quit");
-
-    let is_best = before.best.as_deref() == Some(req.mv.as_str());
-    Ok(rate_of(
-        before.score,
-        after.score,
-        is_best,
-        req.limits.unwrap_or_default(),
-    ))
+/// 中断正在跑的预搜：用户落子瞬间调用，给正式评分腾出会话与闸门。
+#[tauri::command]
+pub fn review_probe_cancel() {
+    PROBE_CANCEL.store(true, Ordering::SeqCst);
 }

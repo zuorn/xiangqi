@@ -155,6 +155,8 @@ engine::engine_set_option,
             review::review_cancel,
             review::review_rate,
             review::review_step_rate,
+            review::review_probe,
+            review::review_probe_cancel,
             recognition::recognize_image
         ])
         .build(tauri::generate_context!())
@@ -165,6 +167,8 @@ engine::engine_set_option,
             use tauri::Manager;
             app_handle.state::<link::LinkManager>().stop();
             app_handle.state::<engine::EngineManager>().shutdown();
+            // 保温的补搜引擎进程也要收掉，不留孤儿
+            review::warm_shutdown();
         }
     });
 }

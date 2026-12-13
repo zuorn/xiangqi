@@ -11,6 +11,7 @@ import ImportDialog from "./components/ImportDialog.vue";
 import BoardContextMenu from "./components/BoardContextMenu.vue";
 import ManualPanel from "./components/ManualPanel.vue";
 import NavBar from "./components/NavBar.vue";
+import NoEngineDialog from "./components/NoEngineDialog.vue";
 import ReviewPanel from "./components/ReviewPanel.vue";
 import PuzzlePage from "./components/PuzzlePage.vue";
 import ScoreChart from "./components/ScoreChart.vue";
@@ -60,6 +61,8 @@ const settingsOpen = ref(false);
 const saveOpen = ref(false);
 /** 快捷键一览弹窗（按「?」在页面中央弹出） */
 const shortcutsOpen = ref(false);
+/** 尚未添加引擎的引导弹窗：无引擎时点执红 / 执黑 / 分析 / 出着弹出 */
+const noEngineOpen = ref(false);
 /** 保存按钮的屏幕位置，弹窗锚定在其下方 */
 const saveAnchor = ref<DOMRect | undefined>(undefined);
 /** 导入棋谱弹窗 */
@@ -577,6 +580,7 @@ onBeforeUnmount(() => {
         @open-save="openSavePanel"
         @open-import="openImport"
         @toggle-edit="toggleEdit"
+        @need-engine="noEngineOpen = true"
       />
       <div
         v-show="page.current === 'analysis' && !settingsOpen"
@@ -685,6 +689,11 @@ onBeforeUnmount(() => {
     <UpdateDialog v-if="updates.open" @close="updates.close()" />
     <AssistPrompt />
     <ShortcutsDialog v-if="shortcutsOpen" @close="shortcutsOpen = false" @edit="editShortcuts" />
+    <NoEngineDialog
+      v-if="noEngineOpen"
+      @close="noEngineOpen = false"
+      @open-settings="noEngineOpen = false; openSettings('engine')"
+    />
     <SaveShareDialog v-if="saveOpen" :anchor="saveAnchor" @close="closeSavePanel" />
     <ImportDialog v-if="importOpen" :anchor="importAnchor" @close="closeImport" />
     <BoardContextMenu

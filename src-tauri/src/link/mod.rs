@@ -4,7 +4,7 @@
 //! 本里程碑只实现前台模式（截屏 + 鼠标点击）与 YOLO 识别。
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -84,7 +84,9 @@ fn default_scan_time() -> u64 {
     200
 }
 fn default_click_delay() -> u64 {
-    200
+    // 按下到抬起的保持时长：100ms 足够平台识别单击；
+    // 判拖拽主要看两次点击的间距（INTER_CLICK_GAP_MS），与这里无关
+    100
 }
 fn default_move_delay() -> u64 {
     200
@@ -126,6 +128,8 @@ struct LinkState {
     last_click_move: Option<(i32, i32, i32, i32)>,
     /// 已经点出去、但还没在画面上看到落地的那一手：识别回同一局面时回执给前端
     awaiting_ack: Option<(i32, i32, i32, i32)>,
+    /// link_update 的代数：每收一次前端局面自增，扫描线程据此「有新局面立刻醒」
+    update_seq: u64,
 }
 
 impl LinkState {
@@ -145,27 +149,35 @@ impl LinkState {
             last_click: None,
             last_click_move: None,
             awaiting_ack: None,
+            update_seq: 0,
         }
     }
 }
 
 pub struct LinkManager {
     inner: Arc<Mutex<LinkState>>,
+    /// 与 inner 配对的唤醒铃：update 写入新局面 / 停止连线时敲一下，
+    /// 扫描线程不用干等满一个扫描间隔
+    wake: Arc<Condvar>,
 }
 
 impl LinkManager {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(Mutex::new(LinkState::new())),
+            wake: Arc::new(Condvar::new()),
         }
     }
 
     pub fn stop(&self) {
-        let mut state = lock(&self.inner);
-        state.stop.store(true, Ordering::SeqCst);
-        state.running = false;
-        state.hwnd = None;
-        state.board = None;
+        {
+            let mut state = lock(&self.inner);
+            state.stop.store(true, Ordering::SeqCst);
+            state.running = false;
+            state.hwnd = None;
+            state.board = None;
+        }
+        self.wake.notify_all();
     }
 }
 
@@ -264,8 +276,9 @@ pub fn link_start(
     inner.awaiting_ack = None;
     let session = inner.session;
     let shared = state.inner.clone();
+    let wake = state.wake.clone();
     drop(inner);
-    thread::spawn(move || run(app, shared, stop, session));
+    thread::spawn(move || run(app, shared, wake, stop, session));
     Ok(())
 }
 
@@ -298,6 +311,10 @@ pub fn link_update(
     inner.thinking = thinking;
     inner.watch = watch;
     inner.robot_black = robot_black;
+    inner.update_seq += 1;
+    drop(inner);
+    // 新局面（尤其是辅助走子放行后的走后盘面）立刻开扫，不等下一拍
+    state.wake.notify_all();
     Ok(())
 }
 
@@ -337,7 +354,13 @@ fn click_ready(
     true
 }
 
-fn run(app: AppHandle, shared: Arc<Mutex<LinkState>>, stop: Arc<AtomicBool>, session: u64) {
+fn run(
+    app: AppHandle,
+    shared: Arc<Mutex<LinkState>>,
+    wake: Arc<Condvar>,
+    stop: Arc<AtomicBool>,
+    session: u64,
+) {
     emit_status(&app, "picking", "请点击目标窗口");
     let Some(hwnd) = win::pick_window(&stop) else {
         end_session(&app, &shared, session, None);
@@ -391,19 +414,32 @@ fn run(app: AppHandle, shared: Arc<Mutex<LinkState>>, stop: Arc<AtomicBool>, ses
             }
         }
 
+        let mut seen_seq = lock(&shared).update_seq;
         loop {
-            let scan_time = {
+            // 等下一轮：前端写入新局面就立刻醒（辅助走子放行后不必干等扫描间隔），
+            // 没有新数据才等满一个扫描周期。代数在同一把锁下比对，不会漏唤醒。
+            {
                 let inner = lock(&shared);
                 if inner.session != session {
                     return;
                 }
-                inner.config.scan_time
-            };
-            if !sleep_stop(&stop, scan_time.max(1)) {
+                let scan_time = inner.config.scan_time.max(1);
+                let mut guard = inner;
+                while guard.update_seq == seen_seq && !stop.load(Ordering::SeqCst) {
+                    let (g, timeout) = wake
+                        .wait_timeout(guard, Duration::from_millis(scan_time))
+                        .unwrap_or_else(|e| e.into_inner());
+                    guard = g;
+                    if timeout.timed_out() {
+                        break;
+                    }
+                }
+            }
+            if stop.load(Ordering::SeqCst) {
                 return;
             }
             round += 1;
-            let (config, thinking, watch, robot_black, engine_board, rect) = {
+            let (config, thinking, watch, robot_black, engine_board, rect, seq) = {
                 let inner = lock(&shared);
                 if inner.session != session {
                     return;
@@ -415,8 +451,10 @@ fn run(app: AppHandle, shared: Arc<Mutex<LinkState>>, stop: Arc<AtomicBool>, ses
                     inner.robot_black,
                     inner.engine_board,
                     inner.board,
+                    inner.update_seq,
                 )
             };
+            seen_seq = seq;
             let Some(rect) = rect else {
                 break;
             };
@@ -1266,10 +1304,10 @@ mod tests {
     }
 
     #[test]
-    fn default_link_config_is_200ms() {
+    fn default_link_config_timing() {
         let c = LinkConfig::default();
         assert_eq!(c.scan_time, 200);
-        assert_eq!(c.click_delay, 200);
+        assert_eq!(c.click_delay, 100);
         assert_eq!(c.move_delay, 200);
         assert_eq!(c.animation_delay, 200);
     }

@@ -11,6 +11,7 @@ const emit = defineEmits<{
   (e: "open-save", anchor?: DOMRect): void;
   (e: "open-import", anchor?: DOMRect): void;
   (e: "toggle-edit"): void;
+  (e: "need-engine"): void;
 }>();
 
 /** 保存 / 导入弹窗是否打开：按钮右侧的小箭头跟着展开、收起；
@@ -158,8 +159,9 @@ const canSave = computed(
 const linkBlocksPlay = computed(() => link.running && link.mode === "auto");
 // 摆棋时棋局本身被冻结：执红/执黑、分析、出着、换着、新局一律不可用，
 // 避免摆到一半被引擎或新局覆盖。
+// 没有引擎时执红/执黑不置灰：点击弹「添加引擎」引导弹窗（need-engine）。
 const sideDisabled = computed(
-  () => !game.ready || !engine.selected || manual.open || linkBlocksPlay.value || editing.value
+  () => !game.ready || manual.open || linkBlocksPlay.value || editing.value
 );
 const canPlayNow = computed(
   () =>
@@ -183,9 +185,23 @@ async function restart() {
   await game.restart();
 }
 
+/** 执红 / 执黑：没有引擎时不置灰，点击弹「添加引擎」引导弹窗 */
+function toggleSide(side: "red" | "black") {
+  if (!engine.selected) {
+    emit("need-engine");
+    return;
+  }
+  void game.toggleEngineSide(side);
+}
+
 async function toggleAnalyze() {
   if (engine.analyzing) {
     await engine.stop();
+    return;
+  }
+  // 没有引擎时点分析：弹「添加引擎」引导弹窗，而不是只在面板里报错
+  if (!engine.selected) {
+    emit("need-engine");
     return;
   }
   await engine.start(game.fen, game.history, {
@@ -207,6 +223,11 @@ const analyzeTitle = computed(() =>
 
 async function playNow() {
   if (!canPlayNow.value) return;
+  // 没有引擎时点出着：弹「添加引擎」引导弹窗
+  if (!engine.selected) {
+    emit("need-engine");
+    return;
+  }
   // 启动引擎只走一步；思考中再次点击则立即取当前最佳着法
   await game.playOneMove();
 }
@@ -288,10 +309,10 @@ function swapMove() {
     <button
       class="tool-btn-outer tool-btn-red"
       type="button"
-      title="引擎执红"
+      :title="engine.selected ? '引擎执红' : '引擎执红（尚未添加引擎，点击添加）'"
       :class="{ active: game.engineRed }"
       :disabled="sideDisabled"
-      @click="game.toggleEngineSide('red')"
+      @click="toggleSide('red')"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
         <rect x="4" y="5" width="16" height="11" rx="1.5" />
@@ -303,10 +324,10 @@ function swapMove() {
     <button
       class="tool-btn-outer"
       type="button"
-      title="引擎执黑"
+      :title="engine.selected ? '引擎执黑' : '引擎执黑（尚未添加引擎，点击添加）'"
       :class="{ active: game.engineBlack }"
       :disabled="sideDisabled"
-      @click="game.toggleEngineSide('black')"
+      @click="toggleSide('black')"
     >
       <svg class="tool-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
         <rect x="4" y="5" width="16" height="11" rx="1.5" />

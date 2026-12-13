@@ -102,6 +102,31 @@ export interface StepRateRequest {
   protocol: string;
   depth?: number | null;
   limits?: ReviewLimits | null;
+  /** 预搜好的走前基准：带上它就只搜走后一个局面，耗时近乎减半 */
+  before?: BeforeScore | null;
+}
+
+/** 走前局面的预搜基准（行棋方视角），来自 probe */
+export interface BeforeScore {
+  cp: number | null;
+  mate: number | null;
+  bestMv: string | null;
+}
+
+/** 单局面预搜入参：辅助走子趁用户思考时先算走前基准 */
+export interface ProbeRequest {
+  fen: string;
+  enginePath: string;
+  options: Record<string, string>;
+  protocol: string;
+  depth?: number | null;
+}
+
+export interface ProbeResult {
+  cp: number | null;
+  mate: number | null;
+  bestMv: string | null;
+  depth: number;
 }
 
 export interface RateResult {
@@ -119,6 +144,10 @@ export const reviewIpc = {
   rate: (req: RateRequest) => invoke<RateResult>("review_rate", { req }),
   /** 引擎没在分析时，临时补搜两个局面来算这一步的好坏 */
   stepRate: (req: StepRateRequest) => invoke<RateResult>("review_step_rate", { req }),
+  /** 预搜单个局面（可被 probeCancel 打断）；闸门被占时返回 busy，直接放弃即可 */
+  probe: (req: ProbeRequest) => invoke<ProbeResult>("review_probe", { req }),
+  /** 中断正在跑的预搜：用户落子瞬间调用，给正式评分腾出会话 */
+  probeCancel: () => invoke<void>("review_probe_cancel"),
   onScan: (cb: (scan: ReviewScan) => void) =>
     listen<ReviewScan>("review://scan", (e) => cb(e.payload)),
   onProgress: (cb: (progress: ReviewProgress) => void) =>
