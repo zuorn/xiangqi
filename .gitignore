@@ -5,12 +5,7 @@ src-tauri/gen/schemas/
 .secrets/
 *.local
 .DS_Store
-src/*
 dist/
-tools/
-MANUAL.md
-pom.xml
-.workbuddy/
 docs/
 TODO.md
 release-artifacts/

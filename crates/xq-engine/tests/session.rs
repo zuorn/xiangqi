@@ -5,10 +5,8 @@ use std::time::{Duration, Instant};
 use xq_engine::{parse_bestmove, parse_info, probe, EngineSession};
 
 fn script() -> String {
-    format!(
-        "{}/../../tools/fake-engine/mock-uci.mjs",
-        env!("CARGO_MANIFEST_DIR")
-    )
+    // mock 引擎随测试一起入库：任何克隆都能跑，不再依赖 gitignore 掉的 tools/ 目录
+    format!("{}/tests/mock-uci.mjs", env!("CARGO_MANIFEST_DIR"))
 }
 
 fn node() -> &'static OsStr {
