@@ -64,11 +64,11 @@ const SETTINGS_KEY = "ui.linkSettings";
 const MODE_KEY = "ui.linkMode";
 
 export const DEFAULT_LINK_SETTINGS: LinkConfig = {
-  scanTime: 200,
-  clickDelay: 100,
-  moveDelay: 200,
+  scanTime: 10,
+  clickDelay: 10,
+  moveDelay: 10,
   animation: true,
-  animationDelay: 200,
+  animationDelay: 10,
   mixed: true
 };
 

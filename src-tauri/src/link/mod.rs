@@ -81,21 +81,21 @@ pub struct LinkConfig {
 }
 
 fn default_scan_time() -> u64 {
-    200
+    10
 }
 fn default_click_delay() -> u64 {
-    // 按下到抬起的保持时长：100ms 足够平台识别单击；
-    // 判拖拽主要看两次点击的间距（INTER_CLICK_GAP_MS），与这里无关
-    100
+    // 按下到抬起的保持时长：平台判定单击主要看两次点击的间距（INTER_CLICK_GAP_MS），
+    // 与这里无关，10ms 足够
+    10
 }
 fn default_move_delay() -> u64 {
-    200
+    10
 }
 fn default_animation() -> bool {
     true
 }
 fn default_animation_delay() -> u64 {
-    200
+    10
 }
 
 impl Default for LinkConfig {
@@ -103,7 +103,7 @@ impl Default for LinkConfig {
         Self {
             scan_time: default_scan_time(),
             click_delay: default_click_delay(),
-            move_delay: 200,
+            move_delay: default_move_delay(),
             animation: default_animation(),
             animation_delay: default_animation_delay(),
             mixed: false,
@@ -1306,10 +1306,10 @@ mod tests {
     #[test]
     fn default_link_config_timing() {
         let c = LinkConfig::default();
-        assert_eq!(c.scan_time, 200);
-        assert_eq!(c.click_delay, 100);
-        assert_eq!(c.move_delay, 200);
-        assert_eq!(c.animation_delay, 200);
+        assert_eq!(c.scan_time, 10);
+        assert_eq!(c.click_delay, 10);
+        assert_eq!(c.move_delay, 10);
+        assert_eq!(c.animation_delay, 10);
     }
 
     #[test]

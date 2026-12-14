@@ -1576,7 +1576,7 @@ function openIssues() {
 
             <footer class="panel-foot">
               <button class="btn ghost" type="button" @click="resetLink">恢复默认</button>
-              <span class="panel-tip">默认：扫描 / 点击 / 走法 / 确认 均为 200ms</span>
+              <span class="panel-tip">默认：扫描 / 点击 / 走法 / 确认 均为 10ms</span>
             </footer>
           </div>
 
